@@ -35,7 +35,7 @@ export const OPTION_LISTS = {
   physio_activities: { group: "physio", label: "กิจกรรมกายภาพ", hint: "ปุ่มเลือกกิจกรรมตอนบันทึกกายภาพ", defaults: ACTIVITIES },
   physio_mobility: { group: "physio", label: "ระดับการเคลื่อนไหว", hint: "ปุ่มเลือกระดับการเคลื่อนไหวตอนบันทึกกายภาพ", defaults: MOBILITY },
   physio_slots: { group: "physio", label: "ช่วงเวลานัด", hint: "ปุ่มเวลาตอนจ่ายเคส (เช่น 08:00) · เลือกเวลาอื่นเองได้เหมือนเดิม", defaults: TIME_SLOTS, kind: "time" },
-  physio_minutes: { group: "physio", label: "ความยาวต่อครั้ง (นาที)", hint: "ปุ่มเลือกความยาวตอนจ่ายเคส", defaults: ["30", "45", "60", "90"], kind: "minutes" },
+  physio_minutes: { group: "physio", label: "ความยาวต่อครั้ง (นาที)", hint: "ปุ่มเลือกความยาวตอนจ่ายเคส", defaults: ["30", "60"], kind: "minutes" },
   physio_close_reasons: { group: "physio", label: "เหตุผลปิดคอร์ส", hint: "ปุ่มเหตุผลตอนปิดคอร์สก่อนครบ", defaults: ["ผู้รับบริการย้ายออก", "ญาติขอหยุดคอร์ส", "จบการรักษา อาการดีขึ้น", "เปลี่ยนเป็นคอร์สใหม่", "ส่งต่อโรงพยาบาล"] },
 } satisfies Record<string, OptListDef>;
 export type OptList = keyof typeof OPTION_LISTS;

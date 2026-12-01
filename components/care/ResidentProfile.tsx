@@ -64,23 +64,24 @@ const limitLines = (k: keyof Vitals) => {
   return out;
 };
 
-const TABS = ["ภาพรวม", "แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "กายภาพ", "เวชภัณฑ์", "งานดูแลและนัดหมาย", "สมุดส่งเวร", "ค่าใช้จ่าย"];
+const TABS = ["งานวันนี้", "ภาพรวม", "แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "กายภาพ", "เวชภัณฑ์", "งานดูแล", "นัดหมาย", "สมุดส่งเวร", "ค่าใช้จ่าย"];
 /** แท็บแบ่ง 2 แถวตามกลุ่ม ไม่ต้องเลื่อนซ้ายขวา */
 const TAB_GROUPS = [
-  { label: "ข้อมูลทั่วไป", tabs: ["ภาพรวม", "งานดูแลและนัดหมาย", "สมุดส่งเวร"] },
+  { label: "ข้อมูลทั่วไป", tabs: ["งานวันนี้", "ภาพรวม", "งานดูแล", "นัดหมาย", "สมุดส่งเวร"] },
   // แรกรับ/ประเมิน = งานของพยาบาล ต้องบันทึกก่อนเขียนบันทึกอื่น (รับเข้าใหม่) จึงอยู่หน้าสุดของกลุ่มการพยาบาล
   { label: "การพยาบาลและดูแลรายวัน", tabs: ["แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "กายภาพ", "เวชภัณฑ์"] },  { label: "การเงิน", tabs: ["ค่าใช้จ่าย"], money: true },
 ];
-/** มือถือ: 4 หัวข้อหลักบนแถบ [แท็บ, ชื่อสั้น, ไอคอน] · ที่เหลืออยู่ในแผ่น "อื่น ๆ" */
-const MOBILE_MAIN: [string, string, string][] = [["ภาพรวม", "ภาพรวม", "heart"], ["สัญญาณชีพ", "สัญญาณชีพ", "pulse"], ["ยาและการให้ยา", "ยา", "pill"], ["บันทึกพยาบาล", "บันทึก", "doc"]];
+/** มือถือ: 5 หัวข้อหลักบนแถบ (งานวันนี้ขึ้นก่อน) [แท็บ, ชื่อสั้น, ไอคอน] · ที่เหลืออยู่ในแผ่น "อื่น ๆ" */
+const MOBILE_MAIN: [string, string, string][] = [["งานวันนี้", "งานวันนี้", "check"], ["ภาพรวม", "ภาพรวม", "heart"], ["สัญญาณชีพ", "สัญญาณชีพ", "pulse"], ["ยาและการให้ยา", "ยา", "pill"], ["บันทึกพยาบาล", "บันทึก", "doc"]];
 /** มือถือ: ปุ่ม "บันทึก" รวม 2 หน้า สลับด้วยปุ่มด้านบน · เปิดหน้าของตำแหน่งตัวเองก่อน (ผู้ช่วยพยาบาล = บันทึกผู้ช่วยพยาบาล) */
 const NOTE_TABS = ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล"];
-const TAB_ICON: Record<string, string> = { "แรกรับ/ประเมิน": "files", "งานดูแลและนัดหมาย": "calendar", "สมุดส่งเวร": "book", "บันทึกผู้ช่วยพยาบาล": "user", "แผล": "alert", "กายภาพ": "trophy", "เวชภัณฑ์": "tag", "ค่าใช้จ่าย": "receipt" };
+const TAB_ICON: Record<string, string> = { "งานวันนี้": "check", "แรกรับ/ประเมิน": "files", "งานดูแล": "check", "นัดหมาย": "calendar", "สมุดส่งเวร": "book", "บันทึกผู้ช่วยพยาบาล": "user", "แผล": "alert", "กายภาพ": "trophy", "เวชภัณฑ์": "tag", "ค่าใช้จ่าย": "receipt" };
 const CLINICAL: Record<string, ClinicalTab> = { "แรกรับ/ประเมิน": "admission", "บันทึกพยาบาล": "nursing", "บันทึกผู้ช่วยพยาบาล": "aide", "กายภาพ": "physio", "เวชภัณฑ์": "supplies" };
 
 /** ประวัติรายบุคคล: กดชื่อผู้รับบริการแล้วเห็นทุกอย่างในหน้าเดียว (พิมพ์เป็นเอกสารได้) */
-/** initialTab = เปิดที่แท็บนี้ (เช่น "กายภาพ" จากหน้าตารางกายภาพ) · startAdmission = เปิดแท็บแรกรับพร้อมฟอร์มบันทึกแรกรับ (ป้ายรอแรกรับ) */
-export default function ResidentProfile({ id, onClose, initialTab, startAdmission }: { id: string | null; onClose: () => void; initialTab?: string; startAdmission?: boolean }) {
+/** initialTab = เปิดที่แท็บนี้ (เช่น "กายภาพ" จากหน้าตารางกายภาพ) · startAdmission = เปิดแท็บแรกรับพร้อมฟอร์มบันทึกแรกรับ (ป้ายรอแรกรับ)
+ *  taskAction = ปุ่มของงานวันนี้แต่ละงานในแท็บภาพรวม (KinApp ส่งมา เช่น "ส่งงาน") · ไม่ส่ง = แสดงสถานะอย่างเดียว */
+export default function ResidentProfile({ id, onClose, initialTab, startAdmission, taskAction }: { id: string | null; onClose: () => void; initialTab?: string; startAdmission?: boolean; taskAction?: (taskId: string) => { label: string; run: () => void } | null }) {
   const [p, setP] = useState<Profile | null>(null);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState(TABS[0]);
@@ -145,6 +146,13 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
     return [str(m.at), str(m.meal), str(m.name), m.skip_reason ? "-" : `${num(m.qty)}${u}`, str(m.by),
       m.void_reason ? `ยกเลิก (${str(m.void_reason)})` : m.skip_reason ? `ไม่ได้ให้: ${str(m.skip_reason)}` : "ให้แล้ว"];
   }), [p]);
+  // งานดูแลวันนี้ (วันทำงานเปลี่ยนตอน 07:00 เหมือน KinApp) · เรียงตามเวลาของวัน เช้าสุดก่อน งานหลังเที่ยงคืนอยู่ท้าย
+  const workDay = new Date(Date.now()).toISOString().slice(0, 10);
+  const hmNow = new Date(Date.now() + 7 * 3600e3).toISOString().slice(11, 16);
+  const ordT = (t: string) => (/^\d{2}:\d{2}/.test(t) ? (+t.slice(0, 2) * 60 + +t.slice(3, 5) - 420 + 1440) % 1440 : 9999);
+  const todayTasks = (p?.daily ?? []).filter((t) => String(t.work_date) === workDay).map((t) => ({ id: String(t.id), time: String(t.time ?? "").slice(0, 5), end: String(t.end_time ?? "").slice(0, 5), name: String(t.task_name ?? ""), who: str(t.done_by ?? t.assignee), shift: str(t.shift), status: String(t.status ?? "รอทำ"), sent: String(t.sent ?? "").slice(0, 5) }))
+    .sort((a, b) => ordT(a.time) - ordT(b.time));
+  const upAppts = (p?.appts ?? []).filter((a) => String(a.date ?? "") >= today).sort((a, b) => `${a.date} ${a.time ?? ""}`.localeCompare(`${b.date} ${b.time ?? ""}`));
   const nextAppt = (p?.appts ?? []).filter((a) => String(a.date ?? "") >= today).sort((a, b) => String(a.date).localeCompare(String(b.date)))[0];
   // ---------- แถบหัวข้อบนมือถือ ----------
   const [sheet, setSheet] = useState(false);
@@ -172,7 +180,8 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
     if (t === "บันทึกผู้ช่วยพยาบาล") return last("aide") ? `ล่าสุด ${last("aide")}` : "";
     if (t === "กายภาพ") { const a = (c?.courses ?? []).filter((x) => x.status !== "ปิดคอร์ส" && x.used < x.total); return a.length ? `คอร์สเหลือ ${a.reduce((n, x) => n + (x.total - x.used), 0)} ครั้ง` : ""; }
     if (t === "เวชภัณฑ์") return c?.supplies[0] ? `เบิกล่าสุด ${c.supplies[0].at}` : "";
-    if (t === "งานดูแลและนัดหมาย") return nextAppt ? `นัด ${thDate(String(nextAppt.date), false)} ${String(nextAppt.time ?? "").slice(0, 5)}` : "";
+    if (t === "งานดูแล") return todayTasks.length ? `วันนี้ค้าง ${todayTasks.filter((x) => x.status === "รอทำ").length} งาน` : "";
+    if (t === "นัดหมาย") return nextAppt ? `นัด ${thDate(String(nextAppt.date), false)} ${String(nextAppt.time ?? "").slice(0, 5)}` : "";
     if (t === "สมุดส่งเวร") return hoN ? `${hoN} เรื่อง` : "";
     return "";
   };
@@ -212,10 +221,10 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
           </div>
           {allergy.length > 0 && <p role="alert" className="care-allergy"><Icon name="alert" className="h-5 w-5 shrink-0" /><span><b>ระวัง · {allergy.join(" · ")}</b><small>ข้อมูลจากสัญญา · ตรวจก่อนให้ยาและอาหารทุกครั้ง</small></span></p>}
 
-          {/* มือถือ: แถบ 4 หัวข้อหลัก + อื่น ๆ ติดหัวจอตอนเลื่อน · ตัวเลข = เรื่องค้าง · อื่น ๆ = แผ่นเลื่อนขึ้นจากล่าง (หัวข้อที่เหลือ จัดกลุ่ม พร้อมสถานะล่าสุด) */}
+          {/* มือถือ: แถบ 5 หัวข้อหลัก (งานวันนี้ก่อน) + อื่น ๆ ติดหัวจอตอนเลื่อน · ตัวเลข = เรื่องค้าง · อื่น ๆ = แผ่นเลื่อนขึ้นจากล่าง (หัวข้อที่เหลือ จัดกลุ่ม พร้อมสถานะล่าสุด) */}
           <nav className="pf-tabs print-hide md:hidden" aria-label="หัวข้อ">
             {mainTabs.map(([t, short, ic]) => {
-              const n = t === "สัญญาณชีพ" ? vdN : t === "ยาและการให้ยา" ? medLeft : 0;
+              const n = t === "สัญญาณชีพ" ? vdN : t === "ยาและการให้ยา" ? medLeft : t === "งานวันนี้" ? todayTasks.filter((x) => x.status === "รอทำ").length : 0;
               const on = tab === t || (NOTE_TABS.includes(t) && NOTE_TABS.includes(tab));
               return <button key={t} type="button" aria-current={on ? "page" : undefined} className={on ? "is-on" : ""} onClick={() => { setTab(t); setSheet(false); }}>
                 <Icon name={ic} className="h-[19px] w-[19px]" />{short}{n > 0 && <i className="pf-n">{n}</i>}</button>;
@@ -248,7 +257,33 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
             <button key={t} type="button" aria-pressed={tab === t} className={tab === t ? "is-on" : ""} onClick={() => setTab(t)}>{t}</button>))}</div>}
           {tab === "แผล" && id && <WoundLog residentId={id} />}
           {tab === "ค่าใช้จ่าย" && canMoney && <ResidentBilling name={r.full_name} hn={r.hn as string | null | undefined} />}
-          {tab === TABS[0] && (
+          {tab === "งานวันนี้" && (
+            <div className="grid gap-4">
+              <section className="profile-box">
+                <h4>งานดูแลวันนี้ {todayTasks.length > 0 && <span className="text-xs font-normal text-gold-500">ค้าง {todayTasks.filter((t) => t.status === "รอทำ").length} จาก {todayTasks.length} งาน · เช้าสุดอยู่บน</span>}</h4>
+                {todayTasks.length ? <ul className="rp-tasks">{todayTasks.map((t) => {
+                  const done = t.status !== "รอทำ", late = !done && !!t.time && ordT(t.time) < ordT(hmNow);
+                  const act = !done && taskAction ? taskAction(t.id) : null;
+                  return (
+                    <li key={t.id} className={done ? "is-done" : late ? "is-late" : ""}>
+                      <span className="rp-t-time">{t.time || "–"}{t.end ? `–${t.end}` : ""}</span>
+                      <span className="rp-t-main"><b>{t.name}</b><small>{done ? `${t.status}${t.sent ? ` ${t.sent} น.` : ""}${t.who && t.who !== "-" ? ` · ${t.who}` : ""}` : `${late ? "เลยเวลา · " : ""}${t.who && t.who !== "-" ? t.who : `ทีม${t.shift !== "-" ? t.shift : "เวร"}`}`}</small></span>
+                      {act ? <button type="button" className={`${act.label === "ส่งงาน" ? "btn-primary" : "btn-soft"} !px-3 !py-1.5 text-sm`} onClick={act.run}>{act.label}</button>
+                        : <span className={`rp-t-st ${done ? "is-ok" : late ? "is-bad" : ""}`}>{done ? "✓ เสร็จ" : late ? "เลยเวลา" : "รอทำ"}</span>}
+                    </li>
+                  );
+                })}</ul> : <p className="text-sm text-gold-500">วันนี้ไม่มีงานดูแลของคนนี้</p>}
+              </section>
+              <section className="profile-box">
+                <h4>นัดหมายวันนี้</h4>
+                {upAppts.filter((a) => String(a.date) === today).length ? <ul className="rp-tasks">{upAppts.filter((a) => String(a.date) === today).map((a) => (
+                  <li key={String(a.id)}><span className="rp-t-time">{String(a.time ?? "").slice(0, 5) || "–"}</span><span className="rp-t-main"><b>{str(a.purpose)}</b>{a.caregiver ? <small>{str(a.caregiver)}</small> : null}</span></li>))}</ul>
+                  : <p className="text-sm text-gold-500">วันนี้ไม่มีนัดหมาย{upAppts[0] ? ` · นัดถัดไป ${thDate(upAppts[0].date, false)} ${String(upAppts[0].time ?? "").slice(0, 5)} ${str(upAppts[0].purpose)}` : ""}</p>}
+              </section>
+            </div>
+          )}
+
+          {tab === "ภาพรวม" && (
             <div className="grid gap-4 md:grid-cols-2">
               {intake && <section className="profile-box md:col-span-2 !border-sky-200 !bg-sky-50/60">
                 <h4>รับเข้าใหม่ · เหลือ {intake.filter((s) => s.keep && !s.done).length} ขั้นตอน <span className="text-xs font-normal text-gold-500">เข้าทะเบียน {thDate(created, false)}</span></h4>
@@ -287,9 +322,13 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
                 {activeMeds.length ? <ul className="space-y-1 text-sm text-gold-800">{activeMeds.slice(0, 6).map((m) => <li key={String(m.id)}>• {str(m.drug_name)} <span className="text-xs text-gold-500">{str(m.meals)}</span></li>)}</ul> : <p className="text-sm text-gold-500">ไม่มีรายการยา</p>}
               </section>
               <section className="profile-box">
-                <h4>นัดหมายถัดไป / ส่งเวรล่าสุด</h4>
-                <p className="text-sm text-gold-800">{nextAppt ? `${thDate(nextAppt.date, false)} ${String(nextAppt.time ?? "").slice(0, 5)} · ${str(nextAppt.purpose)}` : "ไม่มีนัดหมาย"}</p>
-                {p.handovers[0] && <p className="mt-2 text-sm text-gold-700">ส่งเวร: {str(p.handovers[0].detail)} <span className="text-xs text-gold-500">({str(p.handovers[0].written_by)})</span></p>}
+                <h4>นัดหมาย</h4>
+                {upAppts.length ? <ul className="space-y-1.5 text-sm">{upAppts.slice(0, 4).map((a) => <li key={String(a.id)} className="text-gold-800"><b className={String(a.date) === today ? "text-gold-900" : "font-medium"}>{String(a.date) === today ? "วันนี้" : thDate(a.date, false)} {String(a.time ?? "").slice(0, 5)}</b> · {str(a.purpose)}{a.caregiver ? <span className="text-xs text-gold-500"> ({str(a.caregiver)})</span> : null}</li>)}</ul>
+                  : <p className="text-sm text-gold-500">ไม่มีนัดหมาย</p>}
+              </section>
+              <section className="profile-box">
+                <h4>ส่งเวรล่าสุด</h4>
+                {p.handovers[0] ? <p className="text-sm text-gold-800">{str(p.handovers[0].detail)} <span className="text-xs text-gold-500">({str(p.handovers[0].written_by)})</span></p> : <p className="text-sm text-gold-500">ยังไม่มีบันทึกส่งเวร</p>}
               </section>
               {p.contracts.length > 0 && <section className="profile-box md:col-span-2">
                 <h4>สัญญาและแผนดูแล</h4>
@@ -339,12 +378,20 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
             </div>
           )}
 
-          {tab === "งานดูแลและนัดหมาย" && (
+          {tab === "นัดหมาย" && (
             <div className="space-y-5">
-              <div><h4 className="profile-sub">นัดหมาย</h4>
-                <DataTable search={false} columns={["วันที่", "เวลา", "วัตถุประสงค์", "ผู้ดูแล"]} empty="ไม่มีนัดหมาย"
-                  rows={p.appts.map((a) => [thDate(a.date, false), String(a.time ?? "-").slice(0, 5), str(a.purpose), str(a.caregiver)])} /></div>
-              <div><h4 className="profile-sub">งานดูแลประจำวัน</h4>
+              <div><h4 className="profile-sub">นัดหมายที่จะถึง</h4>
+                <DataTable search={false} columns={["วันที่", "เวลา", "วัตถุประสงค์", "ผู้ดูแล"]} empty="ไม่มีนัดหมายที่จะถึง"
+                  rows={upAppts.map((a) => [String(a.date) === today ? "วันนี้" : thDate(a.date, false), String(a.time ?? "-").slice(0, 5), str(a.purpose), str(a.caregiver)])} /></div>
+              {p.appts.some((a) => String(a.date ?? "") < today) && <div><h4 className="profile-sub">นัดหมายที่ผ่านมา</h4>
+                <DataTable search={false} columns={["วันที่", "เวลา", "วัตถุประสงค์", "ผู้ดูแล"]} empty="-"
+                  rows={p.appts.filter((a) => String(a.date ?? "") < today).sort((a, b) => String(b.date).localeCompare(String(a.date))).map((a) => [thDate(a.date, false), String(a.time ?? "-").slice(0, 5), str(a.purpose), str(a.caregiver)])} /></div>}
+            </div>
+          )}
+
+          {tab === "งานดูแล" && (
+            <div className="space-y-5">
+              <div><h4 className="profile-sub">งานดูแลย้อนหลัง</h4>
                 <DataTable search={false} columns={["วันที่", "เวลา", "งาน", "ผู้รับผิดชอบ", "กะ", "สถานะ"]} empty="ไม่มีงานดูแล"
                   rows={[...p.daily.map((t) => [thDate(t.work_date, false), String(t.time ?? "-").slice(0, 5), str(t.task_name), str(t.assignee), str(t.shift), str(t.status)]),
                     ...p.tasks.map((t) => [thDate(t.date, false), String(t.time ?? "-").slice(0, 5), str(t.task_name), str(t.performed_by), str(t.category), str(t.status)])]} /></div>

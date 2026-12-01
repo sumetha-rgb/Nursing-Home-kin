@@ -37,7 +37,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
   /** เลือกวันเอง (YYYY-MM-DD) · มีค่า = ใช้แทนวันในสัปดาห์ */
   const [dates, setDates] = useState<string[]>([]);
   const [time, setTime] = useState("");
-  const [minutes, setMinutes] = useState(45);
+  const [minutes, setMinutes] = useState(60);
   const [ym, setYm] = useState(today.slice(0, 7));
   const [busy, setBusy] = useState(false);
   /** คนทำประจำวัน: "0"–"6" → รหัสนักกายภาพ (ไม่มี = ผู้รับผิดชอบหลัก) */
@@ -49,7 +49,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
     const team = therapists.filter((t) => t.branch === c.branch_name); // ค่าเริ่มต้น: สาขานี้มีคนเดียว = เลือกให้
     // เคสใหม่ที่สาขามีนักกายภาพคนเดียว = เลือกให้เลย
     setTid(c.therapist_id ?? (team.length === 1 ? team[0].id : "")); setDays(c.plan_days ?? []); setDates(c.plan_dates ?? []); setTime(c.plan_time ?? "");
-    setMinutes(c.plan_minutes ?? courseMinutes(c) ?? 45); setWhy(""); setYm(today.slice(0, 7));
+    setMinutes(c.plan_minutes ?? courseMinutes(c) ?? 60); setWhy(""); setYm(today.slice(0, 7));
     setDowT(Object.fromEntries(Object.entries(c.plan_slots?.dow ?? {}).map(([k, v]) => [k, v.id])));
     setCrew((c.plan_slots?.team ?? []).map((x) => x.id).filter((x) => x !== c.therapist_id));
   }, [c]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -185,7 +185,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
                   </button>
                 );
               })}
-                <label className={`pa-other ${time && !TIME_SLOTS.includes(time) ? "is-on" : ""}`}>เวลาอื่น<input type="time" step={900} value={TIME_SLOTS.includes(time) ? "" : time} onChange={(e) => setTime(e.target.value)} /></label>
+                <label className={`pa-other ${time && !TIME_SLOTS.includes(time) ? "is-on" : ""}`}>เวลาอื่น<select value={TIME_SLOTS.includes(time) ? "" : time} onChange={(e) => e.target.value && setTime(e.target.value)} aria-label="เวลาอื่น (24 ชม.)"><option value="">เลือก</option>{Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, "0")}:${String((i % 4) * 15).padStart(2, "0")}`).filter((t) => !TIME_SLOTS.includes(t)).map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
               </div>
               {clash.length > 0 && <div role="alert" className="pa-stop">
                 <b>⛔ เวลา {time} ไม่ว่าง</b>

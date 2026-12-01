@@ -42,7 +42,7 @@ import { seesAllBranches } from "@/lib/roles";
 import { can } from "@/lib/perms";
 import { findRoom, freeBed, RoomInfo, roomInfos, roomKey, roomProblem, staying, withRoom } from "@/lib/rooms";
 import { Avatar } from "../Avatar";
-import { BlankForm, DataTable, Field, ThaiDateInput, FieldDef, FormDialog, MenuButton, Modal, MetricGrid, PageHeader, PrintSignatures, Section, Select, StatFilter, Tabs } from "../ui";
+import { BlankForm, DataTable, Field, ThaiDateInput, FieldDef, FormDialog, MenuButton, Modal, MetricGrid, PageHeader, PrintSignatures, Section, Select, StatFilter, Tabs, DateField } from "../ui";
 
 /* ---------- ขั้นตอนการทำงาน ---------- */
 /** link ว่าง = ขั้นที่ไม่มีเมนูให้ไป (เช่น กระดิ่งแจ้งเตือนมุมขวาบน) */
@@ -730,7 +730,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
             {!lockNames && (oldRes ? <PastBox c={oldRes} pulled={pulledRes} kind="res" onPull={() => pickResident(oldRes[2])} /> : null)}</Field>
           <Field label="เลขที่บัตรประชาชนผู้รับบริการ" className={hide}><DigitsInput kind="id" name="resident_id" defaultValue={d(12)} /></Field>
           <Field label="อายุ (ปี) ผู้รับบริการ"><input name="age" type="number" min={0} max={130} placeholder="เช่น 78" defaultValue={dn(13)} /></Field>
-          {booking && <Field label="วันที่จะเข้าพัก (ใส่ทีหลังได้)" required={!booking}><input type="date" required={!booking} value={start} onChange={(e) => setStart(e.target.value)} aria-label="วันเริ่มสัญญา" />
+          {booking && <Field label="วันที่จะเข้าพัก (ใส่ทีหลังได้)" required={!booking}><DateField required={!booking} value={start} onChange={(e) => setStart(e.target.value)} aria-label="วันเริ่มสัญญา" />
             {booking && <div className="mt-2 flex flex-wrap items-center gap-2">
               {start ? <button type="button" onClick={() => setStart("")} className="rounded-full px-3 py-1 text-xs text-gold-500 underline-offset-2 hover:underline">ล้างวันที่ (ยังไม่กำหนด)</button>
                 : <button type="button" onClick={() => setStart(todayIso())} className="rounded-full border border-cream-300 bg-white px-3 py-1 text-xs text-gold-700 hover:border-gold-300">ใส่วันนี้</button>}
@@ -1046,7 +1046,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
                 </div>
                 <div className="mt-4 grid gap-4 md:grid-cols-2">
                   {payBy.method !== "เงินสด" && <div className="md:col-span-2"><AccountChoice kind={ACCT_KIND[payBy.method as keyof typeof ACCT_KIND] ?? "card"} value={payBy.account ?? ""} onChange={(v) => setPayBy({ ...payBy, account: v })} /></div>}
-                  <Field label="วันที่รับเงิน"><input type="date" value={payBy.date} max={todayIso()} onChange={(e) => setPayBy({ ...payBy, date: e.target.value })} /></Field>
+                  <Field label="วันที่รับเงิน"><DateField value={payBy.date} max={todayIso()} onChange={(e) => setPayBy({ ...payBy, date: e.target.value })} /></Field>
                   {payBy.method === "โอนเงิน" && <Field label="หลักฐานการโอนเงิน" required className="md:col-span-2"><PhotoPicker value={payBy.slip} onChange={(v) => setPayBy({ ...payBy, slip: v })} label="ถ่ายหรือเลือกรูปสลิป" /></Field>}
                 </div>
               </section>}
@@ -1564,7 +1564,7 @@ export function Contracts() {
         {dc && dcRow && <div className="space-y-4">
           <p className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-700">{dcRow[2]} · สัญญา {dcRow[0]} · ห้อง {dcRow[6] || "-"} · สาขา{dcRow[1]}</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="วันที่ D/C"><input type="date" value={dc.date} onChange={(e) => setDc({ ...dc, date: e.target.value })} /></Field>
+            <Field label="วันที่ D/C"><DateField value={dc.date} onChange={(e) => setDc({ ...dc, date: e.target.value })} /></Field>
             <Field label="เหตุผล"><select value={dc.reason} onChange={(e) => setDc({ ...dc, reason: e.target.value })}>{DC_REASONS.map((x) => <option key={x}>{x}</option>)}</select></Field>
           </div>
           {unbilledN > 0 && unbilled && <div role="alert" className="room-warn">
@@ -1786,9 +1786,9 @@ export function TasksTable() {
         </>} />
       <Section>
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <input type="date" aria-label="ตั้งแต่วันที่" className="!w-auto" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+          <DateField aria-label="ตั้งแต่วันที่" className="!w-auto" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} />
           <span className="text-sm text-gold-600">ถึง</span>
-          <input type="date" aria-label="ถึงวันที่" className="!w-auto" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
+          <DateField aria-label="ถึงวันที่" className="!w-auto" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} />
           <span className="text-xs text-gold-500">ดูย้อนหลังได้ครั้งละไม่เกิน 3 เดือน</span>
         </div>
         {err && <p role="alert" className="mb-3 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{err}</p>}

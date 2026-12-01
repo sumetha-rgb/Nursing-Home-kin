@@ -28,7 +28,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
   const base = c.plan_slots?.dow?.[String(dowOf(date))] ?? (c.therapist_id ? { id: c.therapist_id, name: c.therapist_name ?? "-" } : null);
   const covered = !!c.plan_slots?.date?.[date];
   const others = cases.filter((x) => x.id !== c.id);
-  const busyOf = (id: string) => (c.plan_time ? clashes(others, id, { dates: [date] }, c.plan_time, c.plan_minutes || 45) : []);
+  const busyOf = (id: string) => (c.plan_time ? clashes(others, id, { dates: [date] }, c.plan_time, c.plan_minutes || 60) : []);
   // ทีมประจำเคสขึ้นก่อน (ส่งใครไปก็ได้) · แล้วคนอื่นในสาขา · สาขาอื่น
   const crewIds = new Set((c.plan_slots?.team ?? []).map((x) => x.id));
   const crew = therapists.filter((t) => crewIds.has(t.id));
@@ -67,7 +67,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
       <div className="space-y-3">
         <div className="pa-slothead">
           <b>{DAY_FULL[dowOf(date)]} {dayLabel(date).replace(/^\S+ /, "")} · {timeOn(c, date) || "-"} น.</b>
-          <span>{c.name}{/นาที/.test(c.name) ? "" : ` · ครั้งละ ${c.plan_minutes ?? 45} นาที`}</span>
+          <span>{c.name}{/นาที/.test(c.name) ? "" : ` · ครั้งละ ${c.plan_minutes ?? 60} นาที`}</span>
           <span>คนทำนัดนี้: <b>{now?.name ?? "-"}</b>{covered ? ` (ทำแทน ${base?.name ?? ""})` : " (คนประจำ)"}</span>
           {/* ย้าย / แก้แผน อยู่ในกล่องหัว (ปุ่มล่างเหลือ ยกเลิกนัด · ปิด · บันทึก ไม่ตกบรรทัด) */}
           <span className="ps-acts">
@@ -111,7 +111,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
           <div className="pc-date"><small>{DAY_TH[dowOf(date)]}</small><b>{Number(date.slice(8, 10))}</b><span>{TH_MON[Number(date.slice(5, 7)) - 1]}</span></div>
           <div className="pc-info">
             <b>{c.resident_name}</b>
-            <span>{timeOn(c, date) || "-"} น. · {c.plan_minutes ?? 45} นาที</span>
+            <span>{timeOn(c, date) || "-"} น. · {c.plan_minutes ?? 60} นาที</span>
             <span>นักกายภาพ: {now?.name ?? "-"}</span>
           </div>
           <em className="pc-tag">จะถูกยกเลิก</em>

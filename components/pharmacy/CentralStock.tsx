@@ -8,7 +8,7 @@ import { money } from "@/lib/billing";
 import { MEALS } from "@/lib/pharmacy";
 import { refreshData } from "@/lib/store";
 import { useAutoRefresh } from "@/lib/autoRefresh";
-import { DataTable, Field, Modal, PageHeader, Section, Select, StatFilter } from "../ui";
+import { DataTable, Field, Modal, PageHeader, Section, Select, StatFilter, DateField } from "../ui";
 import { SearchSelect } from "../SearchSelect";
 
 /**
@@ -122,7 +122,7 @@ export default function CentralStock() {
         footer={<><button className="btn-soft" onClick={() => setRecv(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={() => recv && run({ op: "receive", drugId: recv.drug.id, qty: Number(recv.qty), lot: recv.lot, expiry: recv.expiry, cost: recv.cost === "" ? null : Number(recv.cost), branch }, `รับยาเข้าคลังกลางแล้ว · ${recv.drug.name} ${recv.qty} ${recv.drug.unit}`, () => setRecv(null))}>บันทึกรับเข้า</button></>}>
         {recv && <div className="form-grid">
           <Field label={`จำนวนที่รับเข้า (${recv.drug.unit})`} required><input type="number" min={0} value={recv.qty} onChange={(e) => setRecv({ ...recv, qty: e.target.value })} /></Field>
-          <Field label="วันหมดอายุ"><input type="date" value={recv.expiry} onChange={(e) => setRecv({ ...recv, expiry: e.target.value })} /></Field>
+          <Field label="วันหมดอายุ"><DateField value={recv.expiry} onChange={(e) => setRecv({ ...recv, expiry: e.target.value })} /></Field>
           <Field label="เลขล็อต (Lot No.)"><input value={recv.lot} onChange={(e) => setRecv({ ...recv, lot: e.target.value })} /></Field>
           <Field label="ราคาทุนต่อหน่วย (บาท · ไม่บังคับ)"><input type="number" min={0} value={recv.cost} onChange={(e) => setRecv({ ...recv, cost: e.target.value })} /></Field>
         </div>}

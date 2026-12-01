@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Field, Modal } from "../ui";
+import { Field, Modal, DateField } from "../ui";
 import { useApp } from "@/lib/app";
 import { addDays, blockText, dayLabel, DAY_TH, dowOf, PhysioBlock } from "@/lib/physio";
 
@@ -66,8 +66,8 @@ export default function PhysioBlockDialog({ target, blocks, today, onClose, onSa
       footer={<>{problem && <span className="pb-miss">{problem}</span>}<button className="btn-soft" onClick={onClose}>ปิด</button><button className="btn-primary" disabled={!!problem || busy} onClick={save}>{busy ? "กำลังบันทึก…" : "ตั้งไม่ว่าง"}</button></>}>
       <div className="pb-form">
         <div className="pb-row">
-          <Field label="ตั้งแต่วันที่" required><input type="date" value={date} min={today} onChange={(x) => setDate(x.target.value)} aria-label="วันที่เริ่มไม่ว่าง" /></Field>
-          <Field label={`ถึงวันที่ · ${span.length > 1 ? `รวม ${span.length} วัน` : "วันเดียว"}`}><input type="date" value={to} min={date} onChange={(x) => setTo(x.target.value)} aria-label="ถึงวันที่" /></Field>
+          <Field label="ตั้งแต่วันที่" required><DateField value={date} min={today} onChange={(x) => setDate(x.target.value)} aria-label="วันที่เริ่มไม่ว่าง" /></Field>
+          <Field label={`ถึงวันที่ · ${span.length > 1 ? `รวม ${span.length} วัน` : "วันเดียว"}`}><DateField value={to} min={date} onChange={(x) => setTo(x.target.value)} aria-label="ถึงวันที่" /></Field>
         </div>
         <div className="pbk-quick">
           <span>ตั้งเร็ว:</span>

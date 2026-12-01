@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Icon from "@/components/Icon";
-import { Modal, PageHeader, Section, Select, StatFilter } from "@/components/ui";
+import { Modal, PageHeader, Section, Select, StatFilter, DateField } from "@/components/ui";
 import { ACTION_GROUPS, ACTION_LABEL, AREA_LABEL, areaLabel, displayValue, FIELD_LABEL, normValue } from "@/lib/auditLabels";
 import { ROLE_INFO, Role } from "@/lib/roles";
 
@@ -113,7 +113,7 @@ export function AuditLog() {
           <select value={area} onChange={(e) => setArea(e.target.value)} aria-label="ส่วนของระบบ">{AREAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           {global && <div><Select aria-label="สาขา" placeholder="ทุกสาขา" options={data?.branches ?? []} value={branch} onChange={setBranch} /></div>}
           <div className="al-date">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="วันที่" />
+            <DateField value={date} onChange={(e) => setDate(e.target.value)} aria-label="วันที่" />
             {date && <button className="btn-soft shrink-0" onClick={() => setDate("")}>ทุกวัน</button>}
           </div>
         </div>

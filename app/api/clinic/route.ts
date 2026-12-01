@@ -106,8 +106,8 @@ async function busyOn(who: { id: string; name: string }, dates: string[], a0: nu
       : wh?.days?.length && !wh.days.includes(dowOf(d)) ? `ไม่เข้างานวัน${DAY[dowOf(d)]}`
       : wh && (a0 < wh.s || a1 > wh.e) ? `นอกเวลางาน (${hmOf(wh.s)}–${hmOf(wh.e)})` : "";
     if (!why) {
-      const hit = ks.filter((x) => onDate(schedOf(x), d) && whoOn(x, d)?.id === who.id).find((x) => { const s = minOf(timeOn(x, d)); return !Number.isNaN(s) && s < a1 && a0 < s + (x.plan_minutes || 45); });
-      if (hit) { const s = minOf(timeOn(hit, d)); why = `มีนัด ${hit.resident_name} ${hmOf(s)}–${hmOf(s + (hit.plan_minutes || 45))} (ยังทำไม่จบ)`; }
+      const hit = ks.filter((x) => onDate(schedOf(x), d) && whoOn(x, d)?.id === who.id).find((x) => { const s = minOf(timeOn(x, d)); return !Number.isNaN(s) && s < a1 && a0 < s + (x.plan_minutes || 60); });
+      if (hit) { const s = minOf(timeOn(hit, d)); why = `มีนัด ${hit.resident_name} ${hmOf(s)}–${hmOf(s + (hit.plan_minutes || 60))} (ยังทำไม่จบ)`; }
     }
     if (why) out.push({ date: d, why });
   }
@@ -286,6 +286,24 @@ export async function GET(req: NextRequest) {
             (SELECT to_char(max(n.created_at) AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id) AS last_used
           FROM physio_courses c ${br ? "WHERE c.branch_name = $1" : ""} ORDER BY c.created_at DESC LIMIT 500`, br ? [br] : []);
         return NextResponse.json({ items: rows });
+      }
+      case "own_supplies": {
+        // เวชภัณฑ์ของผู้ป่วย (ญาตินำมา) · ?resident=ID = คนเดียว (รายการ + ประวัติ 100 ครั้งล่าสุด) · ไม่ส่ง = ทุกคนในสาขา (หน้าตรวจสอบ)
+        if (!canRead(me) && !can(me, "app.pharmacy")) return forbidden();
+        const rid = q.get("resident") ?? "";
+        if (rid) {
+          const o = await residentOf(me, rid);
+          if (!o.r) return o.res;
+          const items = await sql(`SELECT id, name, unit, stock::float, note, ${TH_AT("updated_at")} AS at FROM resident_supplies WHERE resident_id = $1 ORDER BY (stock > 0) DESC, name`, [o.r.id]);
+          const moves = await sql(`SELECT id, supply_id, name, unit, kind, qty::float, stock_after::float, note, by_name, ${TH_AT("created_at")} AS at FROM resident_supply_moves WHERE resident_id = $1 ORDER BY created_at DESC LIMIT 100`, [o.r.id]);
+          return NextResponse.json({ items, moves });
+        }
+        const br = scoped(me) ? me.branch : null;
+        const items = await sql(`SELECT s.id, s.branch_name, s.resident_id, s.resident_name, r.room, s.name, s.unit, s.stock::float, ${TH_AT("s.updated_at")} AS at,
+            (SELECT ${TH_AT("m.created_at")} FROM resident_supply_moves m WHERE m.supply_id = s.id AND m.kind = 'ตรวจนับ' ORDER BY m.created_at DESC LIMIT 1) AS counted_at
+          FROM resident_supplies s LEFT JOIN residents r ON r.id = s.resident_id
+          WHERE coalesce(r.status, '') NOT LIKE 'ย้ายออก%' ${br ? "AND s.branch_name = $1" : ""} ORDER BY s.resident_name, s.name LIMIT 2000`, br ? [br] : []);
+        return NextResponse.json({ items });
       }
       case "supplies": {
         if (!canRead(me) && !can(me, "app.pharmacy")) return forbidden();
@@ -626,7 +644,7 @@ export async function POST(req: NextRequest) {
           next = { id: tid, name: t.full_name };
         }
         if (next.id !== prev.id) {
-          const tt = timeOn(c, date), a0 = minOf(tt), busy = await busyOn(next, [date], a0, a0 + (c.plan_minutes || 45), c.id);
+          const tt = timeOn(c, date), a0 = minOf(tt), busy = await busyOn(next, [date], a0, a0 + (c.plan_minutes || 60), c.id);
           if (busy.length) return NextResponse.json({ error: `${next.name} ไม่ว่าง ${dayLabel(date)} ${tt}: ${busy[0].why} · เลือกคนอื่น`, busy: busy[0].why }, { status: 409 });
         }
         const dmap = { ...(c.plan_slots?.date ?? {}) };
@@ -702,7 +720,7 @@ export async function POST(req: NextRequest) {
           const hits: string[] = [];
           for (const d of list) for (const k of ks) {
             if (!onDate(schedOf(k), d) || whoOn(k, d)?.id !== tid) continue;
-            const t0 = toM(timeOn(k, d)), t1 = t0 + (k.plan_minutes || 45);
+            const t0 = toM(timeOn(k, d)), t1 = t0 + (k.plan_minutes || 60);
             if (s0 == null || Number.isNaN(t0) || (t0 < e0! && s0 < t1)) hits.push(`${dayLabel(d)} ${timeOn(k, d) || ""} ${k.resident_name}`.replace(/\s+/g, " "));
           }
           if (hits.length) return NextResponse.json({ error: `${t.full_name} มีนัดอยู่แล้ว ${hits.length} นัดในช่วงนี้: ${hits.slice(0, 5).join(" · ")}${hits.length > 5 ? ` และอีก ${hits.length - 5} นัด` : ""}`, booked: hits }, { status: 409 });
@@ -771,7 +789,7 @@ export async function POST(req: NextRequest) {
         // นัดทับเวลา: นัดอื่นของนักกายภาพคนนี้วันนั้นที่ช่วงเวลาซ้อนกัน (ตามวันเวลาจริงของแต่ละนัด) · ยืนยันแล้ว (force) จึงบันทึก
         // นักกายภาพไม่ว่าง (ลา · ไม่เข้างาน · นอกเวลางาน · มีนัดอื่นทับ) = ลงไม่ได้
         if (t2) {
-          const a0 = minOf(t2), busy = await busyOn(who, [to], a0, a0 + (c.plan_minutes ?? 45), c.id);
+          const a0 = minOf(t2), busy = await busyOn(who, [to], a0, a0 + (c.plan_minutes ?? 60), c.id);
           if (busy.length) return NextResponse.json({ error: `${who.name} ไม่ว่าง ${dayLabel(to)} ${t2}: ${busy[0].why} · เลือกเวลา วัน หรือนักกายภาพคนอื่น`, busy: busy[0].why }, { status: 409 });
         }
         if (t2 && t2 !== planTime) at[to] = t2; else delete at[to];
@@ -779,7 +797,7 @@ export async function POST(req: NextRequest) {
         if (who.id !== base.id) dmap[to] = who; else delete dmap[to];
         const slots = packSlots({ ...ps, date: dmap, at, req: rq, add: add.filter((x) => x >= todayIso), skip: skip.filter((x) => x >= new Date(Date.parse(`${todayIso}T00:00:00Z`) - 120 * 864e5).toISOString().slice(0, 10)).sort() });
         await sql`UPDATE physio_courses SET plan_dates = ${explicitPlan ? (dates!.length ? dates : null) : c.plan_dates}, plan_slots = ${slots ? JSON.stringify(slots) : null}::jsonb,
-          therapist_id = ${main.id}, therapist_name = ${main.name}, plan_time = ${planTime || null}, plan_minutes = ${c.plan_minutes ?? 45} WHERE id = ${c.id}`;
+          therapist_id = ${main.id}, therapist_name = ${main.name}, plan_time = ${planTime || null}, plan_minutes = ${c.plan_minutes ?? 60} WHERE id = ${c.id}`;
         const lbl = (d: string, t: string) => `${["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."][dowOf(d)]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))} ${t} น.`;
         const notify = [...new Set([who.id, ...(was && was.id !== who.id ? [was.id] : [])])];
         await pushTo(notify, { title: isMove ? "ย้ายนัดกายภาพ" : "นัดกายภาพเพิ่ม", body: `${c.resident_name} · ${isMove ? `${lbl(from, oldTime)} → ` : ""}${lbl(to, t2)}${was && was.id !== who.id ? ` · ${who.name} ทำ` : ""}`, url: "/staff", tag: `physio-${c.id}-${to}` });
@@ -802,7 +820,7 @@ export async function POST(req: NextRequest) {
         }
         const days = [...new Set((Array.isArray(b.days) ? b.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
         const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.time ?? "")) ? String(b.time) : null;
-        const minutes = Math.min(180, Math.max(10, Math.round(Number(b.minutes) || 45)));
+        const minutes = Math.min(180, Math.max(10, Math.round(Number(b.minutes) || 60)));
         // ความยาวต่อครั้งล็อกตามที่ซื้อ (courseMinutes) · ต่างจากที่ซื้อ: เฉพาะผู้จัดการสาขา/ผู้บริหาร และต้องมีเหตุผล
         //  ค่าที่ผู้จัดการเคยตั้งไว้แล้ว (plan_minutes เดิม) คนอื่นบันทึกซ้ำได้ (เช่น ฝ่ายขายเปลี่ยนวัน) แต่เปลี่ยนเป็นค่าอื่นไม่ได้
         const bought = courseMinutes({ price_code: c.price_code as string | null, name: c.name as string });
@@ -919,6 +937,56 @@ export async function POST(req: NextRequest) {
                   VALUES (${id}, ${o.r.branch_name}, ${o.r.id}, ${o.r.full_name}, ${it.id}, ${it.name}, ${it.unit}, ${qty}, ${it.price}, ${me.name})`;
         await audit(req, me, [{ area: "supplies", action: "update", recordId: id, summary: `เบิก ${it.name} ${qty} ${it.unit} · ${o.r.full_name}`, branch: o.r.branch_name }]);
         return NextResponse.json({ ok: true, id, stock: it.stock });
+      }
+      case "own_supply_in": {
+        // รับเวชภัณฑ์ที่ญาตินำมา · รายการเดิม (supplyId หรือชื่อ+หน่วยเดียวกัน) = เพิ่มจำนวน · ไม่มี = สร้างใหม่
+        if (!canRead(me) && !can(me, "app.pharmacy")) return forbidden();
+        const o = await residentOf(me, String(b.residentId ?? ""));
+        if (!o.r) return o.res;
+        const qty = Math.round(Number(b.qty) * 100) / 100;
+        if (!(qty > 0 && qty <= 100000)) return bad("กรุณาระบุจำนวนที่รับ");
+        const name = text(b.name, 120), unit = text(b.unit, 30) || "ชิ้น", note = text(b.note, 300) || null;
+        let [it] = (b.supplyId ? await sql`SELECT id, name, unit FROM resident_supplies WHERE id = ${String(b.supplyId)} AND resident_id = ${o.r.id}`
+          : await sql`SELECT id, name, unit FROM resident_supplies WHERE resident_id = ${o.r.id} AND lower(name) = lower(${name}) AND coalesce(unit, '') = ${unit} LIMIT 1`) as { id: string; name: string; unit: string }[];
+        if (!it) {
+          if (!name) return bad("กรุณากรอกชื่อเวชภัณฑ์");
+          const id = randomUUID();
+          await sql`INSERT INTO resident_supplies (id, branch_name, resident_id, resident_name, name, unit, stock, created_by) VALUES (${id}, ${o.r.branch_name}, ${o.r.id}, ${o.r.full_name}, ${name}, ${unit}, 0, ${me.name})`;
+          it = { id, name, unit };
+        }
+        const [after] = (await sql`UPDATE resident_supplies SET stock = stock + ${qty}, updated_at = now() WHERE id = ${it.id} RETURNING stock::float`) as { stock: number }[];
+        await sql`INSERT INTO resident_supply_moves (id, supply_id, branch_name, resident_id, resident_name, name, unit, kind, qty, stock_after, note, by_name)
+                  VALUES (${randomUUID()}, ${it.id}, ${o.r.branch_name}, ${o.r.id}, ${o.r.full_name}, ${it.name}, ${it.unit}, 'รับเข้า', ${qty}, ${after.stock}, ${note}, ${me.name})`;
+        await audit(req, me, [{ area: "supplies", action: "update", recordId: it.id, summary: `รับเวชภัณฑ์จากญาติ ${it.name} ${qty} ${it.unit} · ${o.r.full_name} (คงเหลือ ${after.stock})`, branch: o.r.branch_name }]);
+        return NextResponse.json({ ok: true, id: it.id, stock: after.stock });
+      }
+      case "own_supply_use":
+      case "own_supply_count": {
+        // เบิกใช้ (ตัดคงเหลือ · ของไม่พอ = ไม่ตัด) / ตรวจนับ (ตั้งคงเหลือตามที่นับจริง บันทึกส่วนต่าง)
+        if (!canRead(me) && !can(me, "app.pharmacy")) return forbidden();
+        const [it] = (await sql`SELECT id, branch_name, resident_id, resident_name, name, unit, stock::float FROM resident_supplies WHERE id = ${String(b.supplyId ?? "")}`) as { id: string; branch_name: string; resident_id: string; resident_name: string; name: string; unit: string; stock: number }[];
+        if (!it) return bad("ไม่พบรายการ", 404);
+        if (scoped(me) && it.branch_name !== me.branch) return forbidden();
+        const note = text(b.note, 300) || null;
+        let qty: number, after: number;
+        if (b.op === "own_supply_use") {
+          qty = Math.round(Number(b.qty) * 100) / 100;
+          if (!(qty > 0 && qty <= 100000)) return bad("กรุณาระบุจำนวนที่เบิก");
+          const r = (await sql`UPDATE resident_supplies SET stock = stock - ${qty}, updated_at = now() WHERE id = ${it.id} AND stock >= ${qty} RETURNING stock::float`) as { stock: number }[];
+          if (!r.length) return bad(`ของไม่พอ · คงเหลือ ${it.stock} ${it.unit}`, 409);
+          after = r[0].stock;
+        } else {
+          const counted = Math.round(Number(b.counted) * 100) / 100;
+          if (!(counted >= 0 && counted <= 100000) || b.counted === "" || b.counted == null) return bad("กรุณาใส่จำนวนที่นับได้จริง");
+          qty = Math.round((counted - it.stock) * 100) / 100;
+          if (qty !== 0 && !note) return bad("จำนวนไม่ตรงกับในระบบ · กรุณาใส่หมายเหตุ เช่น ญาตินำกลับ หรือใช้ไปแล้วไม่ได้บันทึก");
+          await sql`UPDATE resident_supplies SET stock = ${counted}, updated_at = now() WHERE id = ${it.id}`;
+          after = counted;
+        }
+        await sql`INSERT INTO resident_supply_moves (id, supply_id, branch_name, resident_id, resident_name, name, unit, kind, qty, stock_after, note, by_name)
+                  VALUES (${randomUUID()}, ${it.id}, ${it.branch_name}, ${it.resident_id}, ${it.resident_name}, ${it.name}, ${it.unit}, ${b.op === "own_supply_use" ? "เบิกใช้" : "ตรวจนับ"}, ${qty}, ${after}, ${note}, ${me.name})`;
+        await audit(req, me, [{ area: "supplies", action: "update", recordId: it.id, summary: b.op === "own_supply_use" ? `เบิกใช้เวชภัณฑ์ของผู้ป่วย ${it.name} ${qty} ${it.unit} · ${it.resident_name} (คงเหลือ ${after})` : `ตรวจนับเวชภัณฑ์ของผู้ป่วย ${it.name} · ${it.resident_name} · ในระบบ ${it.stock} นับได้ ${after}${qty ? ` (ต่าง ${qty > 0 ? "+" : ""}${qty})` : " (ตรงกัน)"}`, branch: it.branch_name }]);
+        return NextResponse.json({ ok: true, stock: after, diff: b.op === "own_supply_count" ? qty : undefined });
       }
       case "supply_bill": {
         if (!can(me, "billing") && !can(me, "contracts")) return forbidden();

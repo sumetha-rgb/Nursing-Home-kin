@@ -29,7 +29,7 @@ import { seesAllBranches, readOnlyRole } from "@/lib/roles";
 import { staying } from "@/lib/rooms";
 import { apptIso, apptKey, apptTh, nowTh } from "@/lib/appointments";
 import { evaluateVitals, implausible, Level, LEVEL_TH, levelOf, parseVitals, Vitals } from "@/lib/vitals";
-import { BlankForm, DataTable, Field, FieldDef, FormDialog, MenuButton, Modal, PageHeader, Section, Select, Tabs } from "../ui";
+import { BlankForm, DataTable, Field, FieldDef, FormDialog, MenuButton, Modal, PageHeader, Section, Select, Tabs, DateField } from "../ui";
 import { RangePicker } from "../PeriodPicker";
 import SalesByCategory from "../dash/SalesByCategory";
 import KpiCharts, { CountKpi, PctKpi } from "../dash/KpiCharts";
@@ -573,7 +573,7 @@ const partKeys = (p: string): (keyof Vitals)[] => (/^BP/i.test(p) ? ["sys", "dia
 function DateBox({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) {
   return (
     <span className="date-box">
-      <input type="date" aria-label={label} className={value ? "" : "is-empty"} value={value} onChange={(e) => onChange(e.target.value)} />
+      <DateField aria-label={label} className={value ? "" : "is-empty"} value={value} onChange={(e) => onChange(e.target.value)} />
       {!value && <span className="date-ph" aria-hidden>{label}</span>}
     </span>
   );
@@ -808,7 +808,7 @@ export function OfficialDocs() {
           <Field label="ชื่อเอกสาร" required className="md:col-span-2"><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="เช่น ใบอนุญาตประกอบกิจการสถานดูแลผู้สูงอายุ" /></Field>
           <Field label="ประเภท"><select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{DOC_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
           <Field label="สถานะ"><select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{DOC_STATUS.map((x) => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="วันที่"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+          <Field label="วันที่"><DateField value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
           <Field label="ไฟล์แนบ (รูปหรือ PDF ไม่เกิน 4 MB)"><input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => pick(e.target.files?.[0])} />
             {f.fileName && <small className="mt-1 block text-gold-600">เลือกแล้ว: {f.fileName}</small>}
             {!f.fileName && f.i !== null && rows[f.i][5] && rows[f.i][5] !== "-" && <small className="mt-1 block text-gold-600">ไฟล์เดิม: {rows[f.i][5]} (เลือกไฟล์ใหม่เพื่อแทน)</small>}</Field>

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Field, Modal } from "../ui";
+import { Field, Modal, DateField } from "../ui";
 import { useApp } from "@/lib/app";
 import { blockHit, blockText, dayLabel, hoursOn, leftOf, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, teamOf, Therapist, timeOn, whoOn } from "@/lib/physio";
 
@@ -36,12 +36,12 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
   const c = useMemo(() => (target?.mode === "move" ? target.c : cases.find((x) => x.id === cid) ?? null), [target, cases, cid]);
   if (!target) return null;
   const isMove = target.mode === "move";
-  const minutes = c?.plan_minutes || 45;
+  const minutes = c?.plan_minutes || 60;
   /** นัดของนักกายภาพคนนี้ที่ทับช่วงเวลาที่เลือก (ตามวันเวลาจริงของแต่ละนัด รวมนัดที่ย้ายแล้ว) */
   const busyOf = (id: string) => {
     const a = toMin(time); if (!date || Number.isNaN(a)) return [];
     return cases.filter((k) => k.id !== c?.id && onDate(schedOf(k), date) && whoOn(k, date)?.id === id).filter((k) => {
-      const s = toMin(timeOn(k, date)); return !Number.isNaN(s) && s < a + minutes && a < s + (k.plan_minutes || 45);
+      const s = toMin(timeOn(k, date)); return !Number.isNaN(s) && s < a + minutes && a < s + (k.plan_minutes || 60);
     });
   };
   // นักกายภาพ: ทีมของเคสก่อน · สาขาเดียวกัน · ที่ว่างก่อนไม่ว่าง
@@ -79,7 +79,7 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
       <div className="pb-form">
         {isMove && <p className="pb-from">จาก <b>{dayLabel(target.from)} {timeOn(target.c, target.from)} น.</b> · {whoOn(target.c, target.from)?.name ?? "-"}{target.from < today ? " · ไม่ได้ทำ (ย้ายเป็นนัดชดเชย)" : ""}</p>}
         <div className="pb-row">
-          <Field label="วันที่" required><input type="date" value={date} min={today} onChange={(e) => setDate(e.target.value)} aria-label="วันที่นัด" /></Field>
+          <Field label="วันที่" required><DateField value={date} min={today} onChange={(e) => setDate(e.target.value)} aria-label="วันที่นัด" /></Field>
           <Field label={`เวลา${end ? ` · ถึง ${end} น.` : ""}`} required><select value={time} onChange={(e) => setTime(e.target.value)} aria-label="เวลานัด"><option value="">— เวลา —</option>{timeOpts.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
         </div>
         <div className="pb-sec">

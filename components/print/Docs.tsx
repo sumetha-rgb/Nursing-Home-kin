@@ -150,13 +150,16 @@ export function ContractDoc({ r, hn, bed, branch, terms, by, copy, chronic }: { 
   const lines = contractLines(r);
   // ยอดต่อเดือนคิดแบบเดียวกับใบแจ้งหนี้ (รวม VAT ค่าห้อง) ให้สัญญาที่ลงนามตรงกับใบแจ้งหนี้และทะเบียนสัญญา
   const fee = numOf(r[4]), sum = contractMonthSum(r), total = sum.total, dep = numOf(r[27]), prepaid = numOf(r[18]), deposit = numOf(r[19]);
-  // แสดงราคาจริงที่ลูกค้าจ่าย (ค่าห้องรวม VAT แล้ว) ไม่แยกบรรทัด VAT · ยอดรวมเท่าเดิม (25 พ.ย. 2569)
-  const rate = contractVat(r), withVat = (n: number) => (rate ? Math.round(n * (100 + rate)) / 100 : n);
-  const feeShown = fee && sum.feeIn ? withVat(fee) : 0;
   /** ห้องพักระยะยาว (สัญญารายเดือน): ระยะเวลาสัญญากี่เดือน · ชำระล่วงหน้ากี่เดือน */
-  /** บรรทัดที่แสดงแยก: ส่วนของราคาห้อง (ค่าบริการทางการแพทย์) และค่าห้อง · ค่าบริการเพิ่มเติมอื่นรวมเป็นยอดเดียว ไม่แจกแจง (25 พ.ย. 2569) */
+  /** รูปแบบตารางค่าบริการ (30 พ.ย. 2569 ตามตัวอย่างสัญญา):
+   *   บรรทัดหัว = ชื่อโปรแกรม + ค่าห้องเต็มจำนวน (รวมค่าบริการทางการแพทย์และ VAT) · ใต้หัว = สิ่งที่รวมในค่าห้อง (ห้องพัก ของแถม) ไม่มีราคา
+   *   ค่าบริการเพิ่มเติม = แจกแจงทีละรายการพร้อมราคา · ท้ายตาราง = ยอดรวม → หักมัดจำห้อง → ชำระครั้งที่ 1 วันแรกรับ */
   const mainLine = (x: (typeof lines)[number]) => !!x.pkg || !!x.stay || isRoomLine(x.desc);
   const extras = lines.filter((x) => !mainLine(x) && x.price > 0), extraSum = Math.round(extras.reduce((n, x) => n + svcNet(x), 0) * 100) / 100;
+  /** สิ่งที่รวมในค่าห้อง: บรรทัดห้องพัก และรายการราคา 0 (ของแถม) · ไม่แสดงบรรทัดค่าบริการทางการแพทย์ (รวมในยอดหัวแล้ว) */
+  const included = lines.filter((x) => x.desc && !x.pkg && (isRoomLine(x.desc) || x.stay || !x.price));
+  const roomTotal = Math.round((total - extraSum) * 100) / 100;
+  const unitText = (x: (typeof lines)[number]) => (x.qty !== 1 || !["เดือน", "แพ็กเกจ"].includes(x.unit) ? ` (${x.qty.toLocaleString("en-US")} ${x.unit}${x.price ? ` × ${money(x.price)}` : ""})` : "");
   const months = isStayContract(r) ? 0 : contractMonths(r[7], r[22]), preMonths = prepaid > 0 && !isStayContract(r) ? prepaidMonthsOf(r) : 0;
   const net = Math.round((total - dep) * 100) / 100;
   const legal = branch?.legal || COMPANY.legal;
@@ -183,14 +186,14 @@ export function ContractDoc({ r, hn, bed, branch, terms, by, copy, chronic }: { 
       <div className="doc-tbl"><table>
         <thead><tr><th>รายการ</th><th className="n">จำนวนเงิน (บาท)</th></tr></thead>
         <tbody>
-          <tr><td><b>{val(r[21]) === "-" ? "ค่าบริการ" : r[21]}</b>{contractRoomTitle(r) && ` · ${contractRoomTitle(r)}`}{months > 0 && ` · ระยะเวลา ${months} เดือน (ราคาต่อเดือน)`}</td><td className="n">{feeShown ? money(feeShown) : ""}</td></tr>
-          {lines.filter(mainLine).map((x, i) => <tr key={i}><td>&nbsp;- {x.desc}{x.qty !== 1 || !["เดือน", "แพ็กเกจ"].includes(x.unit) ? ` (${x.qty.toLocaleString("en-US")} ${x.unit}${x.price ? ` × ${money(x.price)}` : ""})` : ""}{svcDiscount(x) ? ` ส่วนลด${x.pct ? ` ${x.pct}%` : ""} ${money(svcDiscount(x))}` : ""}</td><td className="n">{x.price ? money(isRoomLine(x.desc) ? withVat(svcNet(x)) : svcNet(x)) : "รวมในโปรแกรม"}</td></tr>)}
-          {extras.length > 0 && <tr><td>&nbsp;- ค่าบริการเพิ่มเติมรายเดือน</td><td className="n">{money(extraSum)}</td></tr>}
+          <tr className="doc-tr-head"><td><b>{val(r[21]) === "-" ? "ค่าบริการ" : r[21]}</b>{months > 0 && ` ระยะเวลา ${months} เดือน`}</td><td className="n"><b>{roomTotal ? money(roomTotal) : ""}</b></td></tr>
+          {(included.length ? included.map((x) => x.desc) : contractRoomTitle(r) ? [contractRoomTitle(r)] : []).map((d, i) => <tr key={`in${i}`} className="doc-tr-sub"><td>&nbsp;- {d}</td><td className="n" /></tr>)}
+          {extras.map((x, i) => <tr key={`ex${i}`}><td>&nbsp;- {x.desc}{unitText(x)}{svcDiscount(x) ? ` ส่วนลด${x.pct ? ` ${x.pct}%` : ""} ${money(svcDiscount(x))}` : ""}</td><td className="n">{money(svcNet(x))}</td></tr>)}
         </tbody>
         <tfoot>
           <tr><td>ยอดรวมทั้งหมด{months > 0 ? " ต่อเดือน" : ""}</td><td className="n">{money(total)}</td></tr>
-          {dep > 0 && <tr><td>หักค่ามัดจำห้องพัก</td><td className="n">-{money(dep)}</td></tr>}
-          {dep > 0 && <tr><td>ยอดรวมทั้งหมด ({bahtText(net)})</td><td className="n">{money(net)}</td></tr>}
+          {dep > 0 && <tr><td>หักค่ามัดจำห้องพัก</td><td className="n doc-neg">-{money(dep)}</td></tr>}
+          {(dep > 0 || !prepaid) && <tr className="doc-tr-pay"><td>ชำระครั้งที่ 1 วันแรกรับ ({bahtText(net)})</td><td className="n">{money(net)}</td></tr>}
         </tfoot>
       </table></div>
       {(prepaid > 0 || deposit > 0) && <p className="doc-note">ชำระแรกเข้า: {[prepaid ? `ค่าบริการล่วงหน้า${preMonths > 1 ? ` ${preMonths} เดือน` : ""} ${money(prepaid)} บาท` : "", deposit ? `เงินประกัน ${money(deposit)} บาท (คืนเมื่อสิ้นสุดสัญญา หักค่าใช้จ่ายค้างชำระ)` : ""].filter(Boolean).join(" · ")}</p>}

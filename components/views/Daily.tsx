@@ -13,7 +13,7 @@ import { fetchMonth, Month } from "@/lib/roster";
 import { hm, hourOf, nightAfterMidnight, shiftOfHour, shiftRange, type ShiftCfg } from "@/lib/shifts";
 import { useShiftCfg } from "@/lib/shiftsClient";
 import { staying } from "@/lib/rooms";
-import { DataTable, Field, FieldDef, FormDialog, MenuButton, Modal, PageHeader, RowAction, RowMenu, Section, StatusBadge, Tabs } from "../ui";
+import { DataTable, Field, MenuButton, Modal, PageHeader, RowAction, RowMenu, Section, StatusBadge, Tabs, DateField } from "../ui";
 import { OptionSettings, useOptions } from "../OptionSettings";
 import AssignDialog, { type AssignPlan, type AssignResult, type RoutineItem } from "./AssignDialog";
 import { DAYS_TH, effectiveTasks, parseRepeat, repeatText } from "@/lib/taskPlan";
@@ -96,7 +96,6 @@ export function DailyTasks() {
   const [i, setI] = useState<number | null>(null);
   const [star, setStar] = useState("5");
   const [note, setNote] = useState("");
-  const [addOpen, setAddOpen] = useState(false);
   const [assign, setAssign] = useState(false);
   const [routineOpen, setRoutineOpen] = useState(false);
   const { user: me } = useSession();
@@ -171,7 +170,7 @@ export function DailyTasks() {
   /** มีงานนี้อยู่แล้ว (ผู้รับบริการ + งาน + กะ · ระบุเวลา = ต้องตรงเวลาเริ่มด้วย งานเดียวกันหลายเวลาในกะเดียวได้) */
   const exists = (who: string, task: string, sh: string, time?: string) => rows.some((r) => r[0] === who && r[1] === task && r[4] === sh && (!time || String(r[3] ?? "").slice(0, 5) === time));
   /** มอบหมายงาน (หน้าต่างแบบใหม่ AssignDialog) · คืน false = มีงานนี้เวลานี้อยู่แล้ว */
-  const createTask = (p: AssignPlan) => { if (exists(p.who, p.name, p.sh, p.s)) return false; add(blankRow(p.who, p.name, p.s, p.sh, p.ins, "-", p.e)); return true; };
+  const createTask = (p: AssignPlan) => { if (exists(p.who, p.name, p.sh, p.s)) return false; add(blankRow(p.who, p.name, p.s, p.sh, p.ins, p.owner || "-", p.e)); return true; };
   const addRoutines = async (items: RoutineItem[]) => {
     // skipDate: วันนี้หน้าจอมอบหมายให้แล้ว · วันอื่นที่ระบบสร้างงานไปแล้ว (ถึง 14 วันข้างหน้า) server ใส่งานประจำใหม่ให้เอง
     const r = await fetch("/api/care", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "routines_add", items, skipDate: date }) });
@@ -184,6 +183,8 @@ export function DailyTasks() {
     r.skipped ? `ข้ามงานที่มีอยู่แล้ว ${r.skipped} งาน` : "",
     r.routineFail ? "ตั้งงานทำซ้ำไม่สำเร็จ" : r.routines ? `ตั้งทำซ้ำ ${r.routines} รายการ (ระบบสร้างให้เองตามวัน)` : "",
   ].filter(Boolean).join(" · "));
+  /** งานที่สาขามอบหมายบ่อย (งานของวันนี้ + งานประจำ) เรียงมาก→น้อย · หมวด "ใช้บ่อย" ในหน้าต่างมอบหมายงาน */
+  const popularTasks = useMemo(() => { const c = new Map<string, number>(); for (const r of rows) if (r[1]) c.set(r[1], (c.get(r[1]) ?? 0) + 1); for (const x of routines) c.set(x.task_name, (c.get(x.task_name) ?? 0) + 3); return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k); }, [rows, routines]);
   const assignPeople = useMemo(() => residents.filter((r) => staying(r.status ?? "")).map((r) => ({ name: r.full_name, room: r.room ?? "" })), [residents]);
 
   /** คัดลอกงานของวันก่อนหน้า (สถานะกลับเป็นรอทำ) */
@@ -231,14 +232,6 @@ export function DailyTasks() {
     finally { setNudging(false); }
   };
 
-  const ADD_FIELDS: FieldDef[] = [
-    { label: "ผู้รับบริการ", options: names, required: true, pick: "resident", requireRoom: true },
-    { label: "ชื่องาน", required: true },
-    { label: "เวลาเริ่ม", type: "time", required: true },
-    { label: "ถึงเวลา (ไม่บังคับ)", type: "time" },
-    { label: "คำสั่งงาน", area: true },
-    { label: "ผู้รับผิดชอบ", options: [ANYONE, ...people("กะเช้า"), ...people("กะดึก").filter((n) => !people("กะเช้า").includes(n))] },
-  ];
 
   return (
     <>
@@ -246,11 +239,10 @@ export function DailyTasks() {
         title="มอบหมายและตรวจงาน"
         sub={`${thaiDate(date)} · ตัดกะ ${hm(shStart.d)} น.`}
         actions={<>
-          <input type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="เลือกวันที่" className="!w-auto font-medium" />
+          <DateField value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="เลือกวันที่" className="!w-auto font-medium" />
           {date !== todayIso() && <button className="btn-soft" onClick={() => setDate(todayIso())}>วันนี้</button>}
           <MenuButton primary label="มอบหมายงาน" icon={<Icon name="plus" className="h-4 w-4" />} items={[
-            { label: "เลือกคนและงาน", hint: "พิมพ์งานเอง หรือจิ้มจากรายการ · หลายคนพร้อมกัน · ตั้งวันทำซ้ำ", onClick: () => setAssign(true) },
-            { label: "งานรายครั้ง", hint: "พิมพ์งานเอง", onClick: () => setAddOpen(true) },
+            { label: "มอบหมายงาน", hint: "เลือกคน งาน เวลา · ครั้งเดียวหรือทำซ้ำ", onClick: () => setAssign(true) },
             { label: "คัดลอกงานจากวันก่อน", onClick: copyPrev },
             { label: `งานประจำ (${routines.length})`, hint: "ดู / หยุดทำซ้ำ", onClick: () => { loadRoutines(); setRoutineOpen(true); } },
           ]} />
@@ -331,7 +323,7 @@ export function DailyTasks() {
       </Modal>
 
       {/* มอบหมายงาน: พิมพ์งานเอง หรือจิ้มจากรายการงาน · ครั้งเดียว / ทุกวัน / เลือกวัน */}
-      <AssignDialog open={assign} onClose={() => setAssign(false)} date={date} dateText={date === todayIso() ? "วันนี้" : thaiDate(date)} people={assignPeople} master={effectiveTasks(master.map((r) => ({ r })), seesAllBranches(me?.role) ? undefined : me?.branch).map((x) => x.r)} cfg={shStart}
+      <AssignDialog open={assign} onClose={() => setAssign(false)} date={date} dateText={date === todayIso() ? "วันนี้" : thaiDate(date)} people={assignPeople} staff={[...new Set([...people("กะเช้า"), ...people("กะดึก")])]} popular={popularTasks} master={effectiveTasks(master.map((r) => ({ r })), seesAllBranches(me?.role) ? undefined : me?.branch).map((x) => x.r)} cfg={shStart}
         onCreate={createTask} onRoutines={addRoutines} onDone={assignDone} />
 
       {/* งานประจำ */}
@@ -342,14 +334,7 @@ export function DailyTasks() {
           actions={[{ label: "หยุดทำซ้ำ", danger: true, onClick: (i) => stopRoutine(routines[i]) }]} />
       </Modal>
 
-      <FormDialog open={addOpen} mode="add" title="มอบหมายงานประจำวัน" fields={ADD_FIELDS} onClose={() => setAddOpen(false)} saveLabel="มอบหมายงาน"
-        onSave={(v) => {
-          if (!v[0] || !v[1].trim() || !v[2]) return toast("กรุณากรอกผู้รับบริการ ชื่องาน และเวลา");
-          const sh = shiftOf(v[2], shStart);
-          if (exists(v[0], v[1].trim(), sh, v[2])) return toast("มีงานนี้ของผู้รับบริการคนนี้ในกะนี้แล้ว");
-          if (v[3] && v[3] <= v[2] && sh === "กะเช้า") return toast("เวลาสิ้นสุดต้องหลังเวลาเริ่ม");
-          add(blankRow(v[0], v[1].trim(), v[2], sh, v[4], v[5] && v[5] !== ANYONE ? v[5] : "-", v[3] || "")); setAddOpen(false); toast(`มอบหมายงานแล้ว · ${v[1].trim()} · ${v[0]} · ${sh} ${v[2]} น. · ขึ้นใน KinApp แล้ว`);
-        }} />
+
 
       <Modal open={!!who} title="มอบหมายผู้รับผิดชอบ" onClose={() => setWho(null)}
         footer={<>

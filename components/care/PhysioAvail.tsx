@@ -74,10 +74,10 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
   }, [days, branch]);
   const c = cases.find((x) => x.id === cid) ?? null;
   useEffect(() => { if (c?.plan_time) setTime(c.plan_time); }, [cid]); // eslint-disable-line react-hooks/exhaustive-deps
-  const minutes = c?.plan_minutes || 45;
+  const minutes = c?.plan_minutes || 60;
   /** นัดของนักกายภาพคนนี้วันนั้น [เริ่ม, จบ] (นาที) */
   const booked = (tid: string, date: string, skip?: string) => cases.filter((k) => k.id !== skip && onDate(schedOf(k), date) && whoOn(k, date)?.id === tid)
-    .map((k) => { const s = toMin(timeOn(k, date)); return { k: k as PhysioCase | null, s, e: s + (k.plan_minutes || 45), b: null as PhysioBlock | null }; }).filter((x) => !Number.isNaN(x.s))
+    .map((k) => { const s = toMin(timeOn(k, date)); return { k: k as PhysioCase | null, s, e: s + (k.plan_minutes || 60), b: null as PhysioBlock | null }; }).filter((x) => !Number.isNaN(x.s))
     .concat(blockHit(blocks, tid, date).filter((b) => b.s != null && b.e != null).map((b) => ({ k: null, s: b.s!, e: b.e!, b }))).sort((a, b) => a.s - b.s);
   /** ตั้งไม่ว่างทั้งวัน */
   const allDay = (tid: string, date: string) => blockHit(blocks, tid, date).find((b) => b.s == null || b.e == null) ?? null;

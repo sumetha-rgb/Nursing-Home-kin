@@ -24,7 +24,7 @@ export type PhysioCase = {
  * ความยาวต่อครั้งตามที่ซื้อ (นาที) · null = ไม่ได้ระบุ เลือกได้อิสระ
  *  ตามใบราคา: PT-01 กายภาพพื้นฐานรายครั้ง 30 · PT-02 ทีมฟื้นฟูวิชาชีพรายครั้ง 60 · PT-11–19 แพ็กเกจเสริมความแข็งแรง 25 · PT-21–29 Package Extra 60
  *  อ้อมกอด: PT-30 นักกายภาพบำบัด 60 · PT-31 กายภาพพื้นฐาน 30 (27 พ.ย. 2569 ใช้เหมือนสาขาอื่นไปก่อน)
- *  ไม่มีรหัส (คอร์สพิมพ์ชื่อเอง) = ตัวเลขในชื่อ เช่น "กายภาพบำบัด (ครั้งละ 45 นาที)" = 45
+ *  ไม่มีรหัส (คอร์สพิมพ์ชื่อเอง) = ตัวเลขในชื่อ เช่น "กายภาพบำบัด (ครั้งละ 60 นาที)" = 60
  *  ใช้ทั้งหน้าจ่ายเคส (ล็อกปุ่ม) และ server (/api/clinic course_plan: เปลี่ยนจากที่ซื้อได้เฉพาะผู้จัดการ พร้อมเหตุผล)
  */
 export function courseMinutes(c: { price_code?: string | null; name?: string | null }): number | null {
@@ -245,7 +245,7 @@ export function clashes(cases: PhysioCase[], therapistId: string, sched: Sched, 
   if (!therapistId || !time) return [];
   const a = mins(time), b = a + minutes;
   return cases.filter((c) => { if (c.id === self || !c.plan_time) return false; const s = schedFor(c, therapistId); return !!s && sharesDay(s, sched); })
-    .filter((c) => { const x = mins(c.plan_time!), y = x + (c.plan_minutes || 45); return x < b && a < y; });
+    .filter((c) => { const x = mins(c.plan_time!), y = x + (c.plan_minutes || 60); return x < b && a < y; });
 }
 /** จำนวนครั้งต่อสัปดาห์ของแผน (เลือกวันเอง = เฉลี่ยตามช่วงวันที่) */
 function perWeek(c: { plan_days: number[] | null; plan_dates?: string[] | null }) {
@@ -266,7 +266,7 @@ export function schedFor(c: SlotCase & { plan_days: number[] | null; plan_dates?
 /** ภาระงานต่อสัปดาห์ของนักกายภาพ: จำนวนเคส (ที่อยู่ในทีม) และชั่วโมง (เฉพาะนัดของคนนี้) */
 export function loadOf(cases: PhysioCase[], therapistId: string) {
   const mine = cases.filter((c) => inCase(c, therapistId));
-  const minutes = mine.reduce((n, c) => { const s = schedFor(c, therapistId); return n + (s ? perWeek({ plan_days: s.days ?? null, plan_dates: s.dates }) * (c.plan_minutes || 45) : 0); }, 0);
+  const minutes = mine.reduce((n, c) => { const s = schedFor(c, therapistId); return n + (s ? perWeek({ plan_days: s.days ?? null, plan_dates: s.dates }) * (c.plan_minutes || 60) : 0); }, 0);
   return { cases: mine.length, hours: Math.round((minutes / 60) * 10) / 10 };
 }
 /** วันในสัปดาห์ของวันที่ YYYY-MM-DD */

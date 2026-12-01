@@ -332,7 +332,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gold-600">ใช้คอร์สทีละครั้งพร้อมบันทึก Progress note · เหลือ 2 ครั้งระบบเตือนให้แจ้งญาติต่อคอร์ส</p>
         <div className="flex flex-wrap gap-2">
-          {canSell && <button className="btn-primary !py-2" onClick={() => setBuy({ name: "กายภาพบำบัด (ครั้งละ 45 นาที)", total: "10", price: "", free: false, why: "" })}><Icon name="plus" className="h-4 w-4" /> ซื้อคอร์ส</button>}
+          {canSell && <button className="btn-primary !py-2" onClick={() => setBuy({ name: "กายภาพบำบัด (ครั้งละ 60 นาที)", total: "10", price: "", free: false, why: "" })}><Icon name="plus" className="h-4 w-4" /> ซื้อคอร์ส</button>}
         </div>
       </div>
       {free > 0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">ทำกายภาพไปแล้ว {free} ครั้งโดยยังไม่มีคอร์ส · แจ้งญาติเปิดคอร์ส · แคชเชียร์กำหนดราคาครั้งที่ทำไปแล้วตอนออกใบแจ้งหนี้</p>}
@@ -397,6 +397,105 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
 }
 
 /* ---------- เวชภัณฑ์ ---------- */
+type OwnItem = { id: string; name: string; unit: string; stock: number; note: string | null; at: string };
+type OwnMove = { id: string; supply_id: string; name: string; unit: string; kind: "รับเข้า" | "เบิกใช้" | "ตรวจนับ"; qty: number; stock_after: number | null; note: string | null; by_name: string | null; at: string };
+const qtyText = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0$/, ""));
+/**
+ * เวชภัณฑ์ของผู้ป่วย (ญาตินำมา · 30 พ.ย. 2569): แยกจากคลังสาขา ไม่คิดเงิน
+ *  รับของจากญาติ (รายการเดิม = เพิ่มจำนวน) · เบิกใช้ (ตัดคงเหลือ) · ตรวจนับ (ใส่จำนวนที่นับได้จริง ต่างจากระบบต้องใส่หมายเหตุ) · ประวัติทุกครั้ง
+ */
+function OwnSupplies({ id, branchItems }: { id: string; branchItems: string[] }) {
+  const { toast } = useApp();
+  const [items, setItems] = useState<OwnItem[]>([]);
+  const [moves, setMoves] = useState<OwnMove[]>([]);
+  const [recv, setRecv] = useState<{ name: string; unit: string; qty: string; note: string } | null>(null);
+  const [act, setAct] = useState<{ it: OwnItem; mode: "use" | "count"; v: string; note: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const load = useCallback(() => { call<{ items: OwnItem[]; moves: OwnMove[] }>(`/api/clinic?op=own_supplies&resident=${encodeURIComponent(id)}`).then((d) => { setItems(d.items); setMoves(d.moves); }).catch(() => {}); }, [id]);
+  useEffect(load, [load]);
+  const names = [...new Set([...items.map((x) => x.name), ...branchItems])];
+  const post = async (body: object, ok: string) => {
+    setBusy(true);
+    try { await call("/api/clinic", body); toast(ok); load(); return true; } catch (e) { toast((e as Error).message); return false; } finally { setBusy(false); }
+  };
+  const saveRecv = async () => {
+    if (!recv) return;
+    const qty = Number(recv.qty);
+    if (!recv.name.trim()) return toast("กรุณากรอกชื่อเวชภัณฑ์");
+    if (!(qty > 0)) return toast("กรุณาระบุจำนวนที่รับ");
+    if (await post({ op: "own_supply_in", residentId: id, name: recv.name.trim(), unit: recv.unit.trim() || "ชิ้น", qty, note: recv.note }, `รับของจากญาติแล้ว · ${recv.name.trim()} ${qty} ${recv.unit || "ชิ้น"}`)) setRecv(null);
+  };
+  const saveAct = async () => {
+    if (!act) return;
+    const n = Number(act.v);
+    if (act.mode === "use") {
+      if (!(n > 0)) return toast("กรุณาระบุจำนวนที่เบิก");
+      if (n > act.it.stock) return toast(`ของไม่พอ · คงเหลือ ${qtyText(act.it.stock)} ${act.it.unit}`);
+      if (await post({ op: "own_supply_use", supplyId: act.it.id, qty: n, note: act.note }, `เบิกใช้แล้ว · ${act.it.name} ${qtyText(n)} ${act.it.unit}`)) setAct(null);
+    } else {
+      if (act.v === "" || !(n >= 0)) return toast("กรุณาใส่จำนวนที่นับได้จริง");
+      if (n !== act.it.stock && !act.note.trim()) return toast("จำนวนไม่ตรงกับในระบบ · กรุณาใส่หมายเหตุ");
+      if (await post({ op: "own_supply_count", supplyId: act.it.id, counted: n, note: act.note }, n === act.it.stock ? `ตรวจนับแล้ว · ${act.it.name} ตรงกับในระบบ` : `ตรวจนับแล้ว · ${act.it.name} ปรับเป็น ${qtyText(n)} ${act.it.unit}`)) setAct(null);
+    }
+  };
+  const shown = showAll ? moves : moves.slice(0, 8);
+  return (
+    <section className="own-sup">
+      <div className="own-sup-h">
+        <div><h4 className="profile-sub !mb-0">ของผู้ป่วย (ญาตินำมา)</h4><p className="text-xs text-gold-500">แยกจากคลังสาขา · ไม่คิดเงิน · รับเข้า เบิกใช้ และตรวจนับได้ มีประวัติทุกครั้ง</p></div>
+        <button type="button" className="btn-primary !py-2" onClick={() => setRecv({ name: "", unit: "ชิ้น", qty: "", note: "" })}><Icon name="plus" className="h-4 w-4" /> รับของจากญาติ</button>
+      </div>
+      {items.length === 0 ? <p className="own-sup-empty">ยังไม่มีของที่ญาตินำมา · กด "รับของจากญาติ" เมื่อญาตินำผ้าอ้อม แผ่นรองซับ หรือเวชภัณฑ์อื่นมาให้</p> : (
+        <ul className="own-sup-list">{items.map((it) => (
+          <li key={it.id} className={it.stock <= 0 ? "is-out" : it.stock <= 5 ? "is-low" : ""}>
+            <span className="own-sup-name"><b>{it.name}</b><small>อัปเดต {it.at}</small></span>
+            <span className="own-sup-qty"><b>{qtyText(it.stock)}</b> {it.unit}{it.stock <= 0 ? <em>หมด</em> : it.stock <= 5 ? <em>เหลือน้อย</em> : null}</span>
+            <span className="own-sup-act">
+              <button type="button" className="btn-primary !px-3 !py-1.5 text-sm" disabled={it.stock <= 0} onClick={() => setAct({ it, mode: "use", v: "1", note: "" })}>เบิกใช้</button>
+              <button type="button" className="btn-soft !px-3 !py-1.5 text-sm" onClick={() => setAct({ it, mode: "count", v: qtyText(it.stock), note: "" })}>ตรวจนับ</button>
+              <button type="button" className="btn-soft !px-3 !py-1.5 text-sm" onClick={() => setRecv({ name: it.name, unit: it.unit, qty: "", note: "" })}>+ รับเพิ่ม</button>
+            </span>
+          </li>))}</ul>)}
+      {moves.length > 0 && <div>
+        <p className="mb-1.5 text-xs font-semibold text-gold-600">ประวัติ (ใหม่สุดอยู่บน)</p>
+        <ul className="own-sup-moves">{shown.map((m) => (
+          <li key={m.id}><span className={`own-k is-${m.kind === "รับเข้า" ? "in" : m.kind === "เบิกใช้" ? "out" : "count"}`}>{m.kind}</span>
+            <span className="own-mv"><b>{m.name}</b> {m.kind === "ตรวจนับ" ? (m.qty === 0 ? "ตรงกับในระบบ" : `ปรับ ${m.qty > 0 ? "+" : ""}${qtyText(m.qty)}`) : `${m.kind === "รับเข้า" ? "+" : "−"}${qtyText(m.qty)}`} {m.unit}{m.stock_after != null ? ` · คงเหลือ ${qtyText(m.stock_after)}` : ""}{m.note ? <small> · {m.note}</small> : null}</span>
+            <small className="own-by">{m.by_name ?? "-"} · {m.at}</small></li>))}</ul>
+        {moves.length > 8 && <button type="button" className="mt-1 text-xs font-semibold text-gold-700 underline" onClick={() => setShowAll(!showAll)}>{showAll ? "ย่อ" : `ดูทั้งหมด (${moves.length})`}</button>}
+      </div>}
+
+      <Modal open={!!recv} title="รับเวชภัณฑ์จากญาติ" onClose={() => setRecv(null)}
+        footer={<><button className="btn-soft" onClick={() => setRecv(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={saveRecv}>{busy ? "กำลังบันทึก…" : "บันทึกรับของ"}</button></>}>
+        {recv && <div className="grid gap-3">
+          <Field label="ชื่อเวชภัณฑ์" required>
+            <input list="own-sup-names" value={recv.name} onChange={(e) => setRecv({ ...recv, name: e.target.value })} placeholder="เช่น ผ้าอ้อมผู้ใหญ่ ไซซ์ L" autoFocus />
+            <datalist id="own-sup-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="จำนวน" required><input type="number" min={0} step="any" inputMode="decimal" value={recv.qty} onChange={(e) => setRecv({ ...recv, qty: e.target.value })} placeholder="เช่น 30" /></Field>
+            <Field label="หน่วย"><input list="own-sup-units" value={recv.unit} onChange={(e) => setRecv({ ...recv, unit: e.target.value })} /><datalist id="own-sup-units">{["ชิ้น", "แพ็ก", "ห่อ", "กล่อง", "ขวด", "หลอด", "ม้วน", "คู่"].map((u) => <option key={u} value={u} />)}</datalist></Field>
+          </div>
+          <Field label="หมายเหตุ (ไม่บังคับ)"><input value={recv.note} onChange={(e) => setRecv({ ...recv, note: e.target.value })} placeholder="เช่น ลูกสาวนำมา" /></Field>
+          <p className="text-xs text-gold-500">ชื่อและหน่วยตรงกับของที่มีอยู่แล้ว = เพิ่มจำนวนให้รายการเดิม</p>
+        </div>}
+      </Modal>
+      <Modal open={!!act} title={act?.mode === "use" ? `เบิกใช้ · ${act?.it.name ?? ""}` : `ตรวจนับ · ${act?.it.name ?? ""}`} onClose={() => setAct(null)}
+        footer={<><button className="btn-soft" onClick={() => setAct(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={saveAct}>{busy ? "กำลังบันทึก…" : act?.mode === "use" ? "บันทึกเบิกใช้" : "บันทึกตรวจนับ"}</button></>}>
+        {act && <div className="grid gap-3">
+          <p className="rounded-xl bg-cream-50 px-3 py-2 text-sm text-gold-800">คงเหลือในระบบ <b>{qtyText(act.it.stock)} {act.it.unit}</b></p>
+          <Field label={act.mode === "use" ? `จำนวนที่ใช้ (${act.it.unit})` : `จำนวนที่นับได้จริง (${act.it.unit})`} required>
+            <input type="number" min={0} step="any" inputMode="decimal" value={act.v} onChange={(e) => setAct({ ...act, v: e.target.value })} autoFocus /></Field>
+          {act.mode === "count" && act.v !== "" && Number(act.v) !== act.it.stock && <p className="pa-warn">ต่างจากในระบบ {Number(act.v) - act.it.stock > 0 ? "+" : ""}{qtyText(Number(act.v) - act.it.stock)} {act.it.unit} · ใส่หมายเหตุว่าเพราะอะไร</p>}
+          <Field label={act.mode === "count" && act.v !== "" && Number(act.v) !== act.it.stock ? "หมายเหตุ" : "หมายเหตุ (ไม่บังคับ)"} required={act.mode === "count" && act.v !== "" && Number(act.v) !== act.it.stock}>
+            <input value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} placeholder={act.mode === "use" ? "เช่น เปลี่ยนผ้าอ้อมเวรเช้า" : "เช่น ญาตินำกลับ 5 ชิ้น"} /></Field>
+        </div>}
+      </Modal>
+    </section>
+  );
+}
+
 function Supplies({ id, c, reload }: P) {
   const { toast } = useApp();
   const { user } = useSession();
@@ -409,8 +508,9 @@ function Supplies({ id, c, reload }: P) {
   const unbilled = c.supplies.filter((s) => !s.invoice_id);
   return (
     <div className="space-y-5">
+      <OwnSupplies id={id} branchItems={items.map((x) => x.name)} />
       <section className="space-y-3">
-        <h4 className="profile-sub">เบิกเวชภัณฑ์ให้ผู้รับบริการ</h4>
+        <h4 className="profile-sub">เบิกจากคลังของสาขา (คิดเงิน)</h4>
         <div className="grid gap-2 sm:grid-cols-[1fr_100px_auto]">
           <SearchSelect value={pick.item} onChange={(v) => setPick({ ...pick, item: v })} ariaLabel="เวชภัณฑ์" placeholder="พิมพ์ค้นหา เช่น ผ้าอ้อม"
             items={items.map((x) => ({ value: x.id, label: x.name, sub: `${money(x.price)} บาท / ${x.unit}`, disabled: x.stock < 1,

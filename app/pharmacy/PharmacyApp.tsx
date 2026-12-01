@@ -1240,7 +1240,7 @@ function Manual() {
   return (
     <>
       <PageHeader title="วิธีใช้งาน" sub="ทำทีละขั้น ตั้งแต่รับยาเข้าจนถึงให้ยา · ไม่มีขั้นจัดซองและตรวจซองแล้ว" />
-      <div className="mb-6"><TutorialVideos only={[5, 4]} /></div>
+      <div className="mb-6"><TutorialVideos only={[9, 4, 5]} /></div>
       <div className="grid gap-4 lg:grid-cols-2">{parts.map(([t, p]) => <section key={t} className="card p-6"><h2 className="text-[17px] font-medium text-gold-800">{t}</h2><p className="mt-2 text-sm leading-7 text-gold-600">{p}</p></section>)}</div>
     </>
   );

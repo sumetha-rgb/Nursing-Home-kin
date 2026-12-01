@@ -22,7 +22,7 @@ import { invoiceDocsCsv } from "@/lib/exportsCsv";
 import Receivables from "../billing/Receivables";
 import { copyToClipboard, lineMessage } from "@/lib/lineMessage";
 import { exportInvoiceLines, exportPayments, usePaidDays } from "@/lib/billingExport";
-import { DataTable, Field, MenuButton, Modal, PageHeader, Section, StatFilter, StatusBadge, Tabs } from "../ui";
+import { DataTable, Field, MenuButton, Modal, PageHeader, Section, StatFilter, StatusBadge, Tabs, DateField } from "../ui";
 import { ResidentPicker } from "../SearchSelect";
 import { courseOptText, fillFromCourse, lineCode, physioCourses, pickName, rateCode, rateText, roomPartByCode, rooms as priceRooms, searchPrices } from "@/lib/priceList";
 import { ServicePicker } from "../ServicePicker";
@@ -644,7 +644,7 @@ export function Billing() {
             { label: "การรับเงิน", hint: "แยกเงินสด โอน บัตร", onClick: () => exportPayments("", "การเงิน-การรับเงินรายงวด").then((n) => toast(`ส่งออกการรับเงินแล้ว ${n} งวด`)).catch((e) => toast((e as Error).message)) },
           ]} />
           <button className="btn-soft" title="ดูหน้าตาใบเสร็จของแต่ละห้อง (ไม่บันทึกในระบบ)" onClick={() => setSampleOpen(true)}><Icon name="receipt" className="h-4 w-4" /> <span>ตัวอย่าง<span className="hidden sm:inline">ใบเสร็จ</span></span></button>
-          {!ro && <button className="btn-soft" onClick={() => setCourse({ who: "", name: "กายภาพบำบัด (ครั้งละ 45 นาที)", total: "10", price: "", busy: false })}><Icon name="plus" className="h-4 w-4" /> <span>ขายคอร์ส<span className="hidden sm:inline">กายภาพ</span></span></button>}
+          {!ro && <button className="btn-soft" onClick={() => setCourse({ who: "", name: "กายภาพบำบัด (ครั้งละ 60 นาที)", total: "10", price: "", busy: false })}><Icon name="plus" className="h-4 w-4" /> <span>ขายคอร์ส<span className="hidden sm:inline">กายภาพ</span></span></button>}
           {!ro && <button className="btn-primary" onClick={startNew}><Icon name="plus" className="h-4 w-4" /> ออกใบแจ้งหนี้</button>}
         </>} />
       {due.length > 0 && <Section title="ครบรอบบิล" sub={`${due.length} สัญญาครบรอบแล้วหรือจะครบภายใน ${DUE_AHEAD} วัน · ยังไม่มีใบของรอบนั้น · ออกเป็นใบร่างให้การเงินตรวจยอดก่อนส่งให้ญาติ`}
@@ -712,7 +712,7 @@ export function Billing() {
               {people.length > billable.length && <p className="field-hint">ไม่แสดง {people.length - billable.length} คนที่ชำระค่าบริการเดือนนี้แล้ว ({people.filter((r) => paidNow.has(r[0])).map((r) => r[0]).join(", ")})</p>}</Field>
             <Field label="ประเภท"><select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>{BILL_KINDS.map((k) => <option key={k}>{k}</option>)}</select><p className="field-hint">หมวดหลักของใบนี้ · ใบเดียวใส่ได้หลายรายการ เช่น ค่าห้อง + ค่ากายภาพ + เวชภัณฑ์</p></Field>
             <Field label="ชื่อผู้ชำระ" required><input value={form.payer} onChange={(e) => setForm({ ...form, payer: e.target.value })} /></Field>
-            <Field label="วันที่"><input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
+            <Field label="วันที่"><DateField value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
             <Field label="ที่อยู่ผู้ชำระ" className="md:col-span-2"><textarea rows={2} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
             {/* ผู้ชำระเป็นบริษัท: ใบกำกับภาษีต้องมีเลขผู้เสียภาษีและสำนักงานใหญ่/สาขาของผู้ซื้อ · บุคคลธรรมดาเว้นว่าง */}
             <Field label="เลขผู้เสียภาษีผู้ชำระ (เฉพาะบริษัท)">
@@ -949,7 +949,7 @@ export function Billing() {
           <p className={`rounded-xl px-4 py-2 text-sm ${now > left + 0.005 ? "bg-red-50 text-red-700" : "bg-gold-50 text-gold-800"}`}>
             รับเงินครั้งนี้ <b>{money(got)}</b> บาท{wht > 0 ? <> + หัก ณ ที่จ่าย <b>{money(wht)}</b> = ตัดยอด <b>{money(now)}</b> บาท</> : ""} · {now > left + 0.005 ? "เกินยอดคงเหลือ" : now >= left - 0.005 && got > 0 ? "ชำระครบ" : `คงเหลือหลังรับ ${money(Math.max(0, left - now))} บาท`}
           </p>
-          <Field label="วันที่รับชำระ"><input type="date" value={amt.date} onChange={(e) => setAmt({ ...amt, date: e.target.value })} /></Field>
+          <Field label="วันที่รับชำระ"><DateField value={amt.date} onChange={(e) => setAmt({ ...amt, date: e.target.value })} /></Field>
           {num(amt.transfer) > 0 && <PhotoPicker value={slip} onChange={setSlip} label="หลักฐานการโอนเงิน (สลิป)" hint="แนบท้ายใบเสร็จเป็นหน้าที่ 2" />}
         </div>}
       </Modal>

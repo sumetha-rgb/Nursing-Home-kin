@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Field, Modal, Section } from "../ui";
+import { Field, Modal, Section, ThaiDateInput, TimeInput } from "../ui";
 import Icon from "../Icon";
 import PhotoPicker from "../PhotoPicker";
 import { useApp } from "@/lib/app";
@@ -48,7 +48,7 @@ export function IncidentReport({ open, residents, onClose, onDone, compact }: { 
           {residents.map((r) => <option key={r.id} value={r.id}>{r.name}{r.room && r.room !== "-" ? ` · ห้อง ${r.room}` : ""}</option>)}</select></Field>
         <Field label="ประเภท" required><Seg list={INCIDENT_KINDS} v={f.kind} set={(kind) => setF({ ...f, kind })} label="ประเภทเหตุการณ์" /></Field>
         <Field label="ความรุนแรง" required><Seg list={INCIDENT_LEVELS} v={f.level} set={(level) => setF({ ...f, level })} label="ความรุนแรง" /></Field>
-        <Field label="เวลาที่เกิด"><input type="datetime-local" value={f.at} max={nowLocal()} onChange={(e) => setF({ ...f, at: e.target.value })} /></Field>
+        <Field label="วันและเวลาที่เกิด"><div className="th-dt"><ThaiDateInput label="วันที่เกิด" value={f.at.slice(0, 10)} max={nowLocal().slice(0, 10)} onChange={(d) => d && setF({ ...f, at: `${d}T${f.at.slice(11, 16) || "00:00"}` })} /><TimeInput value={f.at.slice(11, 16)} onChange={(t) => t && setF({ ...f, at: `${f.at.slice(0, 10)}T${t}` })} /></div></Field>
         <Field label="สิ่งที่เกิดขึ้น และสิ่งที่ทำไปแล้ว" required><textarea rows={3} value={f.detail} onChange={(e) => setF({ ...f, detail: e.target.value })} placeholder="เช่น ลื่นในห้องน้ำ มีรอยถลอกที่เข่าซ้าย ทำแผลแล้ว วัดสัญญาณชีพปกติ" /></Field>
         <PhotoPicker value={f.photo} onChange={(photo) => setF({ ...f, photo })} label="แนบรูป (ถ้ามี)" hint="เช่น บาดแผล จุดที่เกิดเหตุ" />
         {err && <p role="alert" className="form-error"><Icon name="alert" className="h-4 w-4 shrink-0" />{err}</p>}

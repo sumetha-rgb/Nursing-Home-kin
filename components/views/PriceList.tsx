@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import CsvIcon from "../CsvIcon";
-import { Field, Modal, PageHeader, Tabs } from "../ui";
+import { Field, Modal, PageHeader, Tabs, DateField } from "../ui";
 import { useApp } from "@/lib/app";
 import { downloadCsv } from "@/lib/store";
 import { CAT_IDS, CATS, CatId, CODE_RE, codeProblem, PriceItem, PriceSub, Rate, RATE_UNITS, rateCode, RateUnit, roomPartOf, roomShareOf, setPrices, setSubs, subRange, subsOf, suggestCode } from "@/lib/priceList";
@@ -568,7 +568,7 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
                 <p className="pl-step-h">ราคาใหม่มีผล</p>
                 <div className="flex flex-wrap items-center gap-3">
                   <Tabs tabs={["ทันที", "ตั้งวันที่"]} value={whenMode === "now" ? "ทันที" : "ตั้งวันที่"} onChange={(v) => setWhenMode(v === "ทันที" ? "now" : "date")} />
-                  {whenMode === "date" && <input type="date" value={when} min={tomorrowIso()} onChange={(e) => setWhen(e.target.value)} className="!w-auto" aria-label="วันที่มีผล" />}
+                  {whenMode === "date" && <DateField value={when} min={tomorrowIso()} onChange={(e) => setWhen(e.target.value)} className="!w-auto" aria-label="วันที่มีผล" />}
                 </div>
               </>}
               <div className="pl-impact">

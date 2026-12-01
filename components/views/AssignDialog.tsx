@@ -1,27 +1,31 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
-import Icon from "../Icon";
+import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../ui";
-import { hourOf, shiftOfHour, suggestTimes, type ShiftCfg } from "@/lib/shifts";
-import { DAYS_TH, isoDow, normTime, parseRepeat, parseWindows, repeatText, type Repeat } from "@/lib/taskPlan";
+import { hourOf, shiftOfHour, type ShiftCfg } from "@/lib/shifts";
+import { DAYS_TH, isoDow, parseRepeat, parseWindows, repeatText, type Repeat } from "@/lib/taskPlan";
 
 /**
- * มอบหมายงาน (26 พ.ย. 2569 · แบบใหม่) · ใช้ได้ทั้งจอคอมและมือถือ
- *  1 ใครบ้าง: แตะชื่อ (ค้นหาชื่อ/เลขห้อง) · 2 งานอะไร: พิมพ์อิสระ (ใส่เวลาต่อท้ายได้ "ตัดเล็บ 9.30" "ทานอาหาร 7-8") หรือจิ้มงานจากตั้งค่ารายการงาน
- *  3 การ์ดงาน: ครั้งเดียว / ทุกวัน / เลือกวัน (จ–อา) · เวลาเริ่ม–สิ้นสุด เลือกจาก dropdown (ทีละ 30 นาที แบ่งกะเช้า/กะดึก) · + เวลา · ลบ
- *  จอคอม: ซ้าย = รายชื่อ (แถวยาว) · ขวา = งานและเวลา · มือถือ: เรียงลงล่าง รายชื่อเลื่อนในกล่อง ปุ่มมอบหมายติดล่าง
- *  พิมพ์งานค้างไว้แล้วกดมอบหมายได้เลย (ไม่ต้องกดเพิ่ม) · งานจากรายการงานใช้เวลาแนะนำและ "ทำเมื่อไร" ที่ตั้งไว้
- *  วันนี้ (วันที่ของหน้า) สร้างงานทันที · เลือกวันแล้ววันนี้ไม่ตรง = ไม่สร้างวันนี้ ตั้งเป็นงานประจำอย่างเดียว
+ * มอบหมายงาน (30 พ.ย. 2569 · ออกแบบใหม่ให้ง่าย) · ทำทีละขั้น กดเลือกเป็นหลัก แทบไม่ต้องพิมพ์
+ *  จอคอม: 3 คอลัมน์ในหน้าเดียว (ดูแลใคร | งานอะไร + คำสั่งงาน | ทำวันไหน + เวลา) · ใครเป็นคนทำ (ไม่บังคับ) อยู่ใต้ "ดูแลใคร" · แถบขั้นตอน 1–4 ล่างหน้าต่างบอกว่าทำขั้นไหนแล้ว กดแล้วเลื่อนไปที่ขั้นนั้น · รายการยาวเลื่อนในกล่องของตัวเอง · มือถือ: เรียงลงล่าง
+ *  1 ให้ใคร: ยังไม่แสดงรายชื่อทุกคน · แตะห้องเพื่อดูคนในห้องนั้น (มีปุ่มเลือกทั้งห้อง) หรือพิมพ์ชื่อ/เลขห้องแล้วค่อยขึ้นรายชื่อ · คนที่เลือกขึ้นเป็นป้ายด้านบน (แตะ ✕ เอาออก)
+ *  2 งานอะไร: แตะหมวดก่อน (ใช้บ่อย = งานที่สาขามอบหมายบ่อย) แล้วเลือกงานจาก dropdown ของหมวดนั้น · หรือพิมพ์ชื่องานเอง
+ *    ครั้งละ 1 งาน · งานจากรายการงานเติมเวลา วันทำซ้ำ และคำสั่งงานให้
+ *  4 เวลา: แตะชั่วโมง (เลือกได้หลายเวลา) · เวลาอื่นทีละ 30 นาที · ใช้เวลานานเท่าไร
+ *  3 ทำวันไหน: เฉพาะวันนี้ / ทุกวัน / เลือกวัน
+ *  รายละเอียดเพิ่ม (ไม่บังคับ): คำสั่งงาน · ผู้รับผิดชอบ (ใช้กับงานของวันนี้)
  */
-/** เวลาเก็บตามที่พิมพ์ (อ่านค่าด้วย normTime ตอนใช้) · พิมพ์ผิดก็ยังเห็นข้อความเดิมให้แก้ */
-type Time = { s: string; e: string };
-type Card = { id: number; name: string; ins: string; rep: Repeat; times: Time[] };
-export type AssignPlan = { who: string; name: string; ins: string; s: string; e: string; sh: string };
+export type AssignPlan = { who: string; name: string; ins: string; s: string; e: string; sh: string; owner?: string };
 export type RoutineItem = { resident: string; task: string; ins: string; shift: string; time: string; end?: string; days?: number[] };
-
 export type AssignResult = { made: number; skipped: number; routines: number; routineFail: boolean };
 
-export default function AssignDialog({ open, onClose, date, dateText, people, master, cfg, onCreate, onRoutines, onDone }: {
+const DUR = [0, 30, 60, 120] as const;
+/** ป้ายงานที่แสดงต่อครั้ง (ไม่ต้องเลื่อน) */
+const MAX_SHOWN = 12;
+const durText = (m: number) => (!m ? "ไม่กำหนด" : m < 60 ? `${m} นาที` : m % 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} นาที` : `${m / 60} ชม.`);
+/** กำหนดเอง: ทุก 15 นาที ถึง 8 ชม. */
+const DUR_ALL = Array.from({ length: 32 }, (_, i) => (i + 1) * 15);
+
+export default function AssignDialog({ open, onClose, date, dateText, people, master, cfg, staff = [], staffSub = {}, popular = [], fixed, onCreate, onRoutines, onDone }: {
   open: boolean; onClose: () => void;
   /** วันที่ของหน้ามอบหมายงาน (YYYY-MM-DD) · ข้อความวันที่ */
   date: string; dateText: string;
@@ -29,6 +33,14 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
   /** แถวรายการงาน [รหัส, ชื่องาน, คำสั่งงาน, หมวด, กะ, สาขา, วิชาชีพ, เวลาแนะนำ, ทำเมื่อไร] */
   master: string[][];
   cfg: ShiftCfg;
+  /** พนักงานที่เลือกเป็นผู้รับผิดชอบได้ (ไม่ส่ง = ไม่มีช่องผู้รับผิดชอบ) */
+  staff?: string[];
+  /** คำอธิบายใต้ชื่อพนักงาน เช่น "เวรเช้า · พยาบาล" (คนที่เข้าเวรวันนี้ส่งมาก่อน) */
+  staffSub?: Record<string, string>;
+  /** ชื่องานที่สาขามอบหมายบ่อย เรียงมาก→น้อย (หมวด "ใช้บ่อย") */
+  popular?: string[];
+  /** มอบหมายให้คนนี้คนเดียว (เปิดจากหน้ารายคน เช่น KinApp) · ไม่ต้องเลือก "ให้ใคร" */
+  fixed?: { name: string; room: string };
   /** สร้างงานของวันนี้ทีละรายการ · คืน false = มีอยู่แล้ว (ข้าม) */
   onCreate: (p: AssignPlan) => boolean;
   /** ตั้งงานประจำ · คืนจำนวนที่ตั้งได้ */
@@ -37,198 +49,226 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
 }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [q, setQ] = useState("");
-  const [pending, setPending] = useState("");
-  const [cards, setCards] = useState<Card[]>([]);
+  /** ห้องที่เปิดดูรายชื่ออยู่ ("" = ยังไม่เปิด · "-" = ไม่มีห้อง) */
+  const [room, setRoom] = useState("");
+  const [task, setTask] = useState("");
+  const [ins, setIns] = useState("");
+  const [times, setTimes] = useState<string[]>([]);
+  const [dur, setDur] = useState(0);
+  /** เปิดตัวเลือกกำหนดเอง (ค่าที่ไม่ตรงปุ่มลัด = เปิดเอง) */
+  const [durOwn, setDurOwn] = useState(false);
+  const [rep, setRep] = useState<Repeat>({ rep: "once", days: [] });
+  const [owner, setOwner] = useState("");
+  /** หมวดงานที่กรองอยู่ ("" = ทั้งหมด) */
+  const [cat, setCat] = useState("");
   const [busy, setBusy] = useState(false);
-  const [moreQ, setMoreQ] = useState(false);
-  const seq = useRef(0);
-  /** id ของการ์ดจากช่องพิมพ์ (คงที่จนกดเพิ่ม/มอบหมาย · ไม่ให้ช่องเวลาหลุดโฟกัส) */
-  const pid = useRef(1_000_000);
-  useEffect(() => { if (open) { setPicked([]); setQ(""); setPending(""); setCards([]); setBusy(false); setMoreQ(false); } }, [open]);
+  useEffect(() => { if (open) { setPicked(fixed ? [fixed.name] : []); setQ(""); setRoom(""); setTask(""); setIns(""); setTimes([]); setDur(0); setDurOwn(false); setRep({ rep: "once", days: [] }); setOwner(""); setCat(""); setBusy(false); } }, [open]);
 
-  const sug = suggestTimes(cfg);
-  const lib = useMemo(() => {
-    const seen = new Set<string>();
-    return master.filter((r) => r[1] && !seen.has(r[1]) && seen.add(r[1]));
-  }, [master]);
-  const libOf = (name: string) => lib.find((r) => r[1] === name);
-  const shOf = (t: string | null) => (t ? shiftOfHour(hourOf(t), cfg) : "");
-  const toMin = (t: string) => { const h = hourOf(t); return Number.isNaN(h) ? NaN : Math.round(h * 60); };
+  const lib = useMemo(() => { const seen = new Set<string>(); return master.filter((r) => r[1] && !seen.has(r[1]) && seen.add(r[1])); }, [master]);
+  const d0 = Math.round(cfg.d * 60);
+  const toMin = (t: string) => Math.round(hourOf(t) * 60);
   const fmt = (m: number) => { const x = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(x / 60)).padStart(2, "0")}:${String(x % 60).padStart(2, "0")}`; };
-  /** ตัวเลือกเวลาเริ่ม: ทุก 30 นาที เริ่มที่ต้นกะเช้า วนครบวัน แบ่งกลุ่มกะเช้า/กะดึก (มีเวลาที่ไม่ตรงตาราง = แทรกให้) */
-  const startOpts = (cur: string) => {
-    const d0 = Math.round(cfg.d * 60), all = Array.from({ length: 48 }, (_, i) => fmt(d0 + i * 30));
-    if (cur && !all.includes(cur)) { all.push(cur); all.sort((a, b) => ((toMin(a) - d0 + 1440) % 1440) - ((toMin(b) - d0 + 1440) % 1440)); }
-    return [["กะเช้า", all.filter((t) => shOf(t) === "กะเช้า")], ["กะดึก", all.filter((t) => shOf(t) === "กะดึก")]] as const;
-  };
-  /** เปลี่ยนเวลาเริ่ม: เลื่อนเวลาสิ้นสุดตามไปให้ช่วงยาวเท่าเดิม (เช่น 07:00–08:00 → 07:30–08:30) */
-  const keepLen = (t: Time, v: string) => { const s0 = N(t.s), e0 = N(t.e); if (!s0 || !e0) return ""; const len = (toMin(e0) - toMin(s0) + 1440) % 1440; return len ? fmt(toMin(v) + len) : ""; };
-  /** ตัวเลือกเวลาสิ้นสุด: ไม่กำหนด หรือ หลังเวลาเริ่ม 30 นาที – 6 ชม. (บอกว่านานเท่าไร) */
-  const endOpts = (st: string, cur: string) => {
-    const a = toMin(st); if (Number.isNaN(a)) return [] as { v: string; l: string }[];
-    const dur = (m: number) => (m < 60 ? `${m} น.` : `${m / 60} ชม.`);
-    // งานกะเช้าไม่ข้ามเที่ยงคืน (นับเลยเวลาในวันเดียวกัน) · กะดึกข้ามได้
-    const o = Array.from({ length: 12 }, (_, i) => (i + 1) * 30).filter((m) => shOf(st) === "กะดึก" || a + m < 1440).map((m) => ({ v: fmt(a + m), l: `${fmt(a + m)} · ${dur(m)}` }));
-    if (cur && !o.some((x) => x.v === cur)) o.unshift({ v: cur, l: cur });
-    return o;
-  };
-  const N = (t: string) => normTime(t);
-
-  /** "ตัดเล็บ 9.30" → { name, s } · "ทานอาหาร 7-8" → 07:00–08:00 */
-  const split = (text: string): { name: string; s?: string; e?: string } => {
-    const t = text.trim();
-    const m = /^(.*?)\s+(\d{1,2}(?:[.:]\d{1,2})?|\d{3,4})(?:\s*(?:-|–|ถึง)\s*(\d{1,2}(?:[.:]\d{1,2})?|\d{3,4}))?\s*(?:น\.?)?$/.exec(t);
-    if (!m || !m[1].trim()) return { name: t };
-    const s = normTime(m[2]), e = m[3] ? normTime(m[3]) : "";
-    return s ? { name: m[1].trim(), s, e: e ?? "" } : { name: t };
-  };
-  /** เพิ่มงาน (จากที่พิมพ์ หรือจิ้มจากรายการงาน) · ชื่อซ้ำ = เพิ่มเวลาให้การ์ดเดิม */
-  const addTask = (list: Card[], text: string, id = ++seq.current): Card[] => {
-    const p = split(text);
-    if (!p.name) return list;
-    const had = list.find((c) => c.name === p.name);
-    if (had) return p.s && !had.times.some((x) => N(x.s) === p.s) ? list.map((c) => (c === had ? { ...c, times: [...c.times, { s: p.s!, e: p.e ?? "" }] } : c)) : list;
-    const r = libOf(p.name);
-    const wins = r ? parseWindows(r[7]) : [];
-    const sh = r?.[4] || "กะเช้า";
-    const times: Time[] = p.s ? [{ s: p.s, e: p.e ?? "" }] : wins.length ? wins : sh === "ทั้งสองกะ" ? [{ s: sug["กะเช้า"], e: "" }, { s: sug["กะดึก"], e: "" }] : [{ s: sh === "กะดึก" ? sug["กะดึก"] : sug["กะเช้า"], e: "" }];
-    const rep: Repeat = r ? parseRepeat(r[8]) : { rep: "once", days: [] };
-    return [...list, { id, name: p.name, ins: r && r[2] && r[2] !== "-" ? r[2] : "-", rep, times }];
-  };
-  const flushInto = (list: Card[]) => (pending.trim() ? addTask(list, pending, pid.current) : list);
-  /** ย้ายงานในช่องพิมพ์ลงรายการ */
-  const commit = (list: Card[]) => { setCards(list); setPending(""); pid.current++; };
-  const edit = (id: number, f: (c: Card) => Card) => setCards((l) => l.map((c) => (c.id === id ? f(c) : c)));
-
-  const all = flushInto(cards);
-  /** งานที่พิมพ์ค้างในช่อง (ตามแบบ HTML: ยังไม่ขึ้นการ์ด · นับในสรุป · มอบหมายให้ตอนกดมอบหมาย) */
-  const pendingCard = all.find((c) => !cards.some((x) => x.id === c.id));
-  const problem = (() => {
-    if (!picked.length) return "ยังไม่ได้เลือกผู้รับบริการ";
-    if (!all.length) return `เลือกแล้ว ${picked.length} คน · ต่อไปเลือกหรือพิมพ์งาน`;
-    for (const c of all) {
-      if (!c.times.length) return `${c.name}: ยังไม่มีเวลา`;
-      const t = c.times.map((x) => ({ s: N(x.s), e: N(x.e) }));
-      const bad = c.times.find((x, i) => t[i].s === null || t[i].e === null);
-      if (bad) return `${c.name}: อ่านเวลา "${t[c.times.indexOf(bad)].s === null ? bad.s : bad.e}" ไม่ออก · พิมพ์เช่น 7 · 730 · 19.30`;
-      if (t.some((x) => !x.s)) return `${c.name}: ใส่เวลาเริ่ม`;
-      if (t.some((x) => x.e && x.s && (x.e === x.s || (x.e < x.s && shOf(x.s) === "กะเช้า")))) return `${c.name}: เวลาสิ้นสุดต้องหลังเวลาเริ่ม`;
-      if (t.some((x, i) => t.findIndex((y) => y.s === x.s) !== i)) return `${c.name}: มีเวลาเริ่มซ้ำกัน`;
-      if (c.rep.rep === "days" && !c.rep.days.length) return `${c.name}: จิ้มเลือกวัน`;
-    }
-    return "";
-  })();
+  /** ลำดับในวันทำงาน (เริ่มต้นกะเช้า) */
+  const ord = (t: string) => (toMin(t) - d0 + 1440) % 1440;
+  const shOf = (t: string) => shiftOfHour(hourOf(t), cfg);
+  const hours = Array.from({ length: 24 }, (_, i) => fmt(d0 + i * 60));
+  const halfHours = Array.from({ length: 48 }, (_, i) => fmt(d0 + i * 30));
   const dow = isoDow(date);
-  const todayOf = (c: Card) => c.rep.rep !== "days" || c.rep.days.includes(dow);
-  const slotsToday = all.filter(todayOf).reduce((n, c) => n + c.times.length, 0);
-  const repN = all.filter((c) => c.rep.rep !== "once").length;
+
+  /** แตะงานจากรายการงาน: เติมเวลาแนะนำ วันทำซ้ำ และคำสั่งงาน */
+  const pickTask = (r: string[]) => {
+    setTask(r[1]);
+    setIns(r[2] && r[2] !== "-" ? r[2] : "");
+    const wins = parseWindows(r[7]);
+    if (wins.length) {
+      setTimes([...new Set(wins.map((w) => w.s))].sort((a, b) => ord(a) - ord(b)));
+      const w = wins[0]; const len = w.e ? (toMin(w.e) - toMin(w.s) + 1440) % 1440 : 0;
+      setDur(len > 0 && len <= 480 ? len : 0); setDurOwn(len > 0 && !DUR.includes(len as (typeof DUR)[number]));
+    }
+    const rp = parseRepeat(r[8]); setRep(rp.rep === "days" && !rp.days.length ? { rep: "once", days: [] } : rp);
+  };
+  const toggleTime = (t: string) => setTimes((l) => (l.includes(t) ? l.filter((x) => x !== t) : [...l, t].sort((a, b) => ord(a) - ord(b))));
+
+  const name = task.trim();
+  const todayToo = rep.rep !== "days" || rep.days.includes(dow);
+  const problem = !picked.length ? "ยังไม่ได้เลือกผู้รับบริการ (ขั้น 1)" : !name ? "ยังไม่ได้เลือกงาน (ขั้น 2)" : rep.rep === "days" && !rep.days.length ? "ยังไม่ได้เลือกวัน (ขั้น 3)" : !times.length ? "ยังไม่ได้เลือกเวลา (ขั้น 4)" : "";
+  const made = todayToo ? picked.length * times.length : 0;
+  const whenText = rep.rep === "once" ? dateText : rep.rep === "daily" ? "ทุกวัน" : `ทุกวัน${rep.days.map((d) => DAYS_TH[d - 1]).join(" ")}`;
 
   const go = async () => {
     if (problem || busy) return;
     setBusy(true);
-    let made = 0, skipped = 0;
+    let mk = 0, skipped = 0;
     const items: RoutineItem[] = [];
-    for (const who of picked) for (const c of all) for (const x of c.times) {
-      const s = N(x.s) as string, e = N(x.e) || "", sh = shOf(s);
-      if (todayOf(c)) { if (onCreate({ who, name: c.name, ins: c.ins, s, e, sh })) made++; else skipped++; }
-      if (c.rep.rep !== "once") items.push({ resident: who, task: c.name, ins: c.ins, shift: sh, time: s, ...(e ? { end: e } : {}), ...(c.rep.rep === "days" ? { days: c.rep.days } : {}) });
+    for (const who of picked) for (const s of times) {
+      const e = dur ? fmt(toMin(s) + dur) : "", sh = shOf(s);
+      if (todayToo) { if (onCreate({ who, name, ins: ins.trim() || "-", s, e, sh, owner: owner || undefined })) mk++; else skipped++; }
+      if (rep.rep !== "once") items.push({ resident: who, task: name, ins: ins.trim() || "-", shift: sh, time: s, ...(e ? { end: e } : {}), ...(rep.rep === "days" ? { days: rep.days } : {}) });
     }
     let routines = 0;
     try { if (items.length) routines = await onRoutines(items); } catch { /* แจ้งผลด้านล่าง */ }
     setBusy(false);
     onClose();
-    onDone({ made, skipped, routines, routineFail: items.length > 0 && routines === 0 });
+    onDone({ made: mk, skipped, routines, routineFail: items.length > 0 && routines === 0 });
   };
 
-  const shown = people.filter((p) => !q || p.name.includes(q) || p.room.toLowerCase().includes(q.toLowerCase()));
-  const quick = lib.filter((r) => !pending.trim() || r[1].includes(split(pending).name));
+  const roomOf = (p: { room: string }) => (p.room && p.room !== "-" ? p.room : "");
+  /** ห้องที่มีผู้รับบริการ (แตะห้อง = เลือก/เอาออกทุกคนในห้อง) · เรียงตามเลขห้อง */
+  const rooms = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const p of people) { const r = roomOf(p) || "-"; m.set(r, [...(m.get(r) ?? []), p.name]); }
+    return [...m.entries()].sort((a, b) => (a[0] === "-" ? 1 : b[0] === "-" ? -1 : a[0].localeCompare(b[0], "th", { numeric: true })));
+  }, [people]);
+  const toggleRoom = (names: string[]) => setPicked((l) => (names.every((n) => l.includes(n)) ? l.filter((x) => !names.includes(x)) : [...new Set([...l, ...names])]));
+  const qq = q.trim().toLowerCase();
+  const shown = people.filter((p) => (qq ? p.name.toLowerCase().includes(qq) || p.room.toLowerCase().includes(qq) : !!room && (roomOf(p) || "-") === room))
+    .sort((a, b) => (roomOf(a) || "￿").localeCompare(roomOf(b) || "￿", "th", { numeric: true }) || a.name.localeCompare(b.name, "th"));
+  const cats = useMemo(() => [...new Set(lib.map((r) => (r[3] || "").trim()).filter((x) => x && x !== "-"))], [lib]);
+  /** ใช้บ่อย: งานที่มอบหมายบ่อยก่อน แล้วเติมด้วยงานต้นรายการให้ครบ 12 */
+  const freq = useMemo(() => { const byName = new Map(lib.map((r) => [r[1], r])); const out = popular.map((n) => byName.get(n)).filter(Boolean) as string[][]; for (const r of lib) { if (out.length >= MAX_SHOWN) break; if (!out.includes(r)) out.push(r); } return out.slice(0, MAX_SHOWN); }, [lib, popular]);
+  /** งานในหมวดที่เลือก ("*" = ใช้บ่อย · "" = ยังไม่เลือกหมวด) */
+  const pool = cat === "*" ? freq : cat ? lib.filter((r) => (r[3] || "").trim() === cat) : [];
+  const fromLib = lib.find((r) => r[1] === name);
+  const extraTimes = times.filter((t) => !hours.includes(t));
 
   return (
     <Modal open={open} wide title="มอบหมายงาน" onClose={onClose}
-      footer={<div className="asg-f">
-        <span className="asg-sum">{problem ? <em>{problem}</em> : <>{dateText}: สร้าง <b>{picked.length * slotsToday} งาน</b>{slotsToday ? ` (${picked.length} คน × ${slotsToday} เวลา)` : ""}{repN ? ` · ทำซ้ำ ${repN} งาน` : ""}</>}</span>
-        <button type="button" className="btn-soft" onClick={onClose}>ยกเลิก</button>
-        <button type="button" className="btn-primary asg-go" disabled={!!problem || busy} onClick={go}>{busy ? "กำลังมอบหมาย…" : "มอบหมาย"}</button>
+      footer={<div className="as2-f">
+        <ol className="as2-steps" aria-label="ขั้นตอน">
+          {([["as2-s1", "ดูแลใคร", picked.length > 0], ["as2-s2", "งานอะไร", !!name], ["as2-s3", "ทำวันไหน", rep.rep !== "days" || rep.days.length > 0], ["as2-s4", "เวลา", times.length > 0]] as const).map(([id, l, ok], i) => (
+            <li key={id}><button type="button" className={ok ? "is-ok" : ""} onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "nearest" })}><i>{ok ? "✓" : i + 1}</i>{l}</button></li>))}
+        </ol>
+        <p className="as2-sum">{problem ? <em>{problem}</em> : <>
+          <b>{name}</b> · {picked.length} คน · {times.join(", ")}{dur ? ` (${durText(dur)})` : ""} · {whenText}
+          <small>{todayToo ? `${dateText}ได้ ${made} งาน` : `${dateText}ยังไม่มีงาน · เริ่มวันที่เลือก`}{rep.rep !== "once" ? " · วันต่อไปงานขึ้นให้เอง" : ""}</small>
+        </>}</p>
+        <div className="as2-btns">
+          <button type="button" className="btn-soft" onClick={onClose}>ยกเลิก</button>
+          <button type="button" className="btn-primary" disabled={!!problem || busy} onClick={go}>{busy ? "กำลังมอบหมาย…" : "มอบหมาย"}</button>
+        </div>
       </div>}>
-      <div className="asg">
-        <section className="asg-s asg-who" data-q={q.trim() ? "1" : undefined}>
-          <div className="asg-t"><span>1. ใครบ้าง {picked.length > 0 && <i className="asg-n">{picked.length}</i>}</span>
-            <button type="button" onClick={() => setPicked(picked.length === people.length ? [] : people.map((p) => p.name))}>{picked.length === people.length && people.length ? "ไม่เลือกทั้งหมด" : "เลือกทั้งหมด"}</button></div>
-          {/* มือถือ: แสดงเฉพาะคนที่เลือก (แตะ ✕ เอาออก) · พิมพ์ชื่อ/เลขห้องแล้วรายชื่อที่ตรงขึ้นให้แตะ · จอคอม: รายชื่อทั้งหมดด้านล่าง */}
-          {picked.length > 0 && <div className="asg-picked">{picked.map((n) => (
+      <div className="as2">
+        {/* 1 ให้ใคร (fixed = คนเดียวที่เลือกไว้แล้ว) */}
+        {fixed ? (
+          <section id="as2-s1" className="as2-s is-done as2-fixed">
+            <h3><i>1</i>งานของ <b>{fixed.name}</b>{fixed.room && fixed.room !== "-" && <span className="as2-opt">ห้อง {fixed.room}</span>}</h3>
+            {staff.length > 0 && <>
+              <p className="as2-tlabel">ใครเป็นคนทำ <span className="as2-opt">ไม่บังคับ</span></p>
+              <div className="as2-staff">
+                <button type="button" aria-pressed={!owner} onClick={() => setOwner("")}><span>ทุกคนในเวร</span><small>ใครว่างก็รับทำ</small></button>
+                {staff.map((x) => <button key={x} type="button" aria-pressed={owner === x} onClick={() => setOwner(owner === x ? "" : x)}><span>{owner === x ? "✓ " : ""}{x}</span>{staffSub[x] && <small>{staffSub[x]}</small>}</button>)}
+              </div>
+              <p className="as2-hint">{owner ? `งานจะขึ้นในรายการงานของ ${owner}` : "ทุกคนในเวรเห็นงานนี้ ใครว่างก็รับทำได้"}{owner && rep.rep !== "once" ? " · เฉพาะวันนี้ วันต่อไปงานขึ้นให้ทุกคนในเวร" : ""}</p>
+            </>}
+          </section>
+        ) : <>
+        <section id="as2-s1" className={`as2-s ${picked.length ? "is-done" : ""}`}>
+          <h3><i>1</i>ดูแลใคร {picked.length > 0 && <span className="as2-n">เลือกแล้ว {picked.length} คน</span>}
+            <button type="button" className="as2-link" onClick={() => setPicked(picked.length === people.length ? [] : people.map((p) => p.name))}>{picked.length === people.length && people.length ? "ล้างทั้งหมด" : "เลือกทุกคน"}</button></h3>
+          {picked.length > 0 && !picked.every((n) => shown.some((p) => p.name === n)) && <div className="as2-picked">{picked.map((n) => (
             <button key={n} type="button" onClick={() => setPicked((l) => l.filter((x) => x !== n))} aria-label={`เอา ${n} ออก`}>{n} <span aria-hidden>✕</span></button>))}</div>}
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="พิมพ์ชื่อหรือเลขห้อง" aria-label="ค้นหาผู้รับบริการ" />
-          <div className="asg-people">
-            {shown.map((p) => { const on = picked.includes(p.name); return (
-              <button key={p.name} type="button" className="asg-chip" aria-pressed={on} onClick={() => { setPicked((l) => (l.includes(p.name) ? l.filter((x) => x !== p.name) : [...l, p.name])); if (q.trim() && window.matchMedia("(max-width: 767px)").matches) setQ(""); }}>
-                {on ? "✓ " : ""}{p.name}{p.room && p.room !== "-" && <small>{p.room}</small>}</button>); })}
-            {!shown.length && <span className="asg-hint">{people.length ? "ไม่พบ" : "ยังไม่มีผู้รับบริการในสาขา"}</span>}
+          {rooms.length > 0 && <div className="as2-rooms" role="group" aria-label="เลือกห้อง">
+            {rooms.map(([r, names]) => { const n = names.filter((x) => picked.includes(x)).length; return (
+              <button key={r} type="button" aria-pressed={room === r && !qq} className={n ? "is-some" : ""} onClick={() => { setQ(""); setRoom(room === r && !qq ? "" : r); }}>
+                {r === "-" ? "ยังไม่ระบุห้อง" : `ห้อง ${r}`}<small>{n ? `เลือก ${n}/${names.length}` : `${names.length} คน`}</small>
+              </button>); })}
+          </div>}
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="หรือค้นหาชื่อ / เลขห้อง" aria-label="ค้นหาผู้รับบริการ" />
+          {(qq || room) ? <>
+            {!qq && room && (() => { const names = rooms.find(([r]) => r === room)?.[1] ?? []; const all = names.length > 0 && names.every((x) => picked.includes(x)); return (
+              <div className="as2-roomhead"><b>{room === "-" ? "ยังไม่ระบุห้อง" : `ห้อง ${room}`} · {names.length} คน</b>
+                <button type="button" className="btn-soft !px-3 !py-1.5 text-sm" onClick={() => toggleRoom(names)}>{all ? "เอาออกทั้งห้อง" : "เลือกทั้งห้อง"}</button></div>); })()}
+            <div className="as2-grid as2-people">
+              {shown.map((p) => { const on = picked.includes(p.name); return (
+                <button key={p.name} type="button" aria-pressed={on} onClick={() => setPicked((l) => (on ? l.filter((x) => x !== p.name) : [...l, p.name]))}>
+                  <span>{on ? "✓ " : ""}{p.name}</span>{roomOf(p) && <small>ห้อง {p.room}</small>}
+                </button>); })}
+              {!shown.length && <p className="as2-hint">ไม่พบชื่อนี้</p>}
+            </div>
+          </> : <p className="as2-hint">{people.length ? "แตะห้อง หรือพิมพ์ชื่อ แล้วเลือกคนจากรายชื่อ" : "ยังไม่มีผู้รับบริการในสาขา"}</p>}
+          {/* ให้ใครทำ: ต่อจาก "ให้ใคร" ในคอลัมน์เดียวกัน · ไม่บังคับ (ค่าเริ่มต้น = ทีมในเวร) */}
+          {staff.length > 0 && <div className="as2-who-do">
+            <label className="as2-inline">ใครเป็นคนทำ <span className="as2-opt">ไม่บังคับ</span>
+              <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="ผู้รับผิดชอบงานของวันนี้">
+                <option value="">ทุกคนในเวร (ใครว่างก็รับทำ)</option>
+                {staff.map((x) => <option key={x} value={x}>{x}{staffSub[x] ? ` · ${staffSub[x]}` : ""}</option>)}
+              </select></label>
+            {owner && <p className="as2-hint">งานขึ้นในรายการของ {owner}{rep.rep !== "once" ? " (เฉพาะวันนี้ · วันต่อไปขึ้นให้ทุกคนในเวร)" : ""}</p>}
+          </div>}
+        </section>
+
+        </>}
+        <div className="as2-col as2-col2">
+        {/* 2 งานอะไร */}
+        <section id="as2-s2" className={`as2-s ${name ? "is-done" : ""}`}>
+          <h3><i>2</i>งานอะไร</h3>
+          {cats.length > 0 && <div className="as2-cats" role="group" aria-label="หมวดงาน">
+            {["*", ...cats].map((c) => <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(cat === c ? "" : c)}>{c === "*" ? "ใช้บ่อย" : c.replace(/\s*\(.*\)$/, "")}</button>)}
+          </div>}
+          {cat ? <select className="as2-pick" value={fromLib && pool.includes(fromLib) ? name : ""} aria-label="เลือกงาน"
+              onChange={(e) => { const r = lib.find((x) => x[1] === e.target.value); if (r) pickTask(r); }}>
+              <option value="">เลือกงาน · {cat === "*" ? "ใช้บ่อย" : cat.replace(/\s*\(.*\)$/, "")} ({pool.length} งาน)</option>
+              {pool.map((r) => <option key={r[1]} value={r[1]}>{r[1]}</option>)}
+            </select>
+            : <p className="as2-hint">เลือกหมวดก่อน แล้วเลือกงาน</p>}
+          <input type="text" value={fromLib ? "" : task} onChange={(e) => setTask(e.target.value)} placeholder="ไม่มีในรายการ? พิมพ์ชื่องานเอง" aria-label="พิมพ์ชื่องานเอง" />
+          {name && <p className="as2-chosen">งานที่เลือก: <b>{name}</b>{!fromLib && <small> (พิมพ์เอง)</small>}
+            <button type="button" onClick={() => { setTask(""); setIns(""); }} aria-label="ล้างงานที่เลือก">✕</button></p>}
+        </section>
+
+
+        {/* คำสั่งงาน (ไม่บังคับ) */}
+        <section className="as2-s as2-extra">
+          <h3><i>✎</i>คำสั่งงาน <span className="as2-opt">ไม่บังคับ</span></h3>
+          <textarea rows={2} value={ins} onChange={(e) => setIns(e.target.value)} placeholder="เลือกงานแล้วขึ้นให้เอง แก้หรือพิมพ์เพิ่มได้ เช่น ใช้สบู่อ่อน ซับให้แห้ง" aria-label="คำสั่งงาน" />
+        </section>
+        </div>
+        <div className="as2-col">
+        {/* 3 ทำวันไหน */}
+        <section id="as2-s3" className="as2-s is-done">
+          <h3><i>3</i>ทำวันไหน</h3>
+          <div className="as2-seg as2-seg-lg">
+            {([["once", `เฉพาะ${dateText}`], ["daily", "ทุกวัน"], ["days", "เลือกวัน"]] as const).map(([k, l]) => (
+              <button key={k} type="button" aria-pressed={rep.rep === k} onClick={() => setRep((r) => ({ rep: k, days: k === "days" ? (r.days.length ? r.days : [dow]) : r.days }))}>{l}</button>))}
+          </div>
+          {rep.rep === "days" && <div className="as2-days">
+            {DAYS_TH.map((d, i) => { const on = rep.days.includes(i + 1); return (
+              <button key={d} type="button" aria-pressed={on} aria-label={`วัน${d}`} onClick={() => setRep((r) => ({ rep: "days", days: on ? r.days.filter((y) => y !== i + 1) : [...r.days, i + 1].sort((a, b) => a - b) }))}>{d}</button>); })}
+          </div>}
+          {rep.rep !== "once" && <p className="as2-hint">{rep.rep === "days" ? `${repeatText(rep, false)} · ` : ""}งานขึ้นให้เองทุกวันที่เลือก ดูหรือหยุดได้ที่ "งานประจำ"</p>}
+        </section>
+
+        {/* 4 เวลา */}
+        <section id="as2-s4" className={`as2-s ${times.length ? "is-done" : ""}`}>
+          <h3><i>4</i>เวลา {times.length > 0 && <span className="as2-n">{times.length} เวลา</span>}</h3>
+          <p className="as2-hint">เลือกได้มากกว่า 1 เวลา</p>
+          {(["กะเช้า", "กะดึก"] as const).map((g) => (
+            <div key={g} className="as2-tgroup">
+              <span className="as2-tlabel">{g === "กะเช้า" ? "เวรเช้า" : "เวรดึก"}</span>
+              <div className="as2-grid as2-times">
+                {hours.filter((t) => shOf(t) === g).map((t) => <button key={t} type="button" aria-pressed={times.includes(t)} onClick={() => toggleTime(t)}>{t}</button>)}
+              </div>
+            </div>))}
+          <div className="as2-row">
+            <label className="as2-inline">เวลาอื่น
+              <select value="" onChange={(e) => { if (e.target.value && !times.includes(e.target.value)) toggleTime(e.target.value); }} aria-label="เพิ่มเวลาอื่น">
+                <option value="">เลือกเวลา</option>
+                {halfHours.filter((t) => !hours.includes(t)).map((t) => <option key={t} value={t}>{t}</option>)}
+              </select></label>
+            {extraTimes.map((t) => <button key={t} type="button" className="as2-tag" onClick={() => toggleTime(t)} aria-label={`เอา ${t} ออก`}>{t} ✕</button>)}
+          </div>
+          <div className="as2-row">
+            <span className="as2-tlabel">ใช้เวลานานแค่ไหน</span>
+            <div className="as2-seg">
+              {DUR.map((m) => <button key={m} type="button" aria-pressed={!durOwn && dur === m} onClick={() => { setDur(m); setDurOwn(false); }}>{durText(m)}</button>)}
+              <button type="button" aria-pressed={durOwn} onClick={() => { setDurOwn(true); if (!dur || DUR.includes(dur as (typeof DUR)[number])) setDur(45); }}>กำหนดเอง</button>
+            </div>
+            {durOwn && <select className="as2-dur" value={dur} onChange={(e) => setDur(Number(e.target.value))} aria-label="ระยะเวลาที่ใช้">
+              {DUR_ALL.map((m) => <option key={m} value={m}>{durText(m)}</option>)}
+            </select>}
           </div>
         </section>
-        <section className="asg-s">
-          <div className="asg-t"><span>2. งานอะไร</span></div>
-          <div className="asg-add">
-            <input type="text" value={pending} onChange={(e) => setPending(e.target.value)} placeholder="พิมพ์งาน เช่น ตัดเล็บ 9.30" aria-label="พิมพ์งาน" enterKeyHint="done"
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(flushInto(cards)); } }} />
-            <button type="button" className="btn-soft" disabled={!pending.trim()} aria-label="เพิ่มงาน" onClick={() => commit(flushInto(cards))}><Icon name="plus" className="h-4 w-4" /><span>เพิ่ม</span></button>
-          </div>
-          <p className="asg-hint">{pendingCard ? <>กด มอบหมาย ได้เลย ({pendingCard.times.map((t) => `${N(t.s)}${N(t.e) ? `–${N(t.e)}` : ""}`).join(", ")} · {repeatText(pendingCard.rep)}) · กด + หรือ Enter เพื่อตั้งเวลาและวัน</> : "ใส่เวลาต่อท้ายได้ เช่น ทานอาหาร 7-8"}</p>
-        </section>
-        <section className="asg-s asg-s3">
-          <div className="asg-t"><span>3. เวลาและวัน</span></div>
-          {!cards.length ? <p className="asg-empty">{pending.trim() ? <>กด + หรือ Enter เพื่อตั้งเวลาและวัน · หรือกด มอบหมาย ได้เลย{split(pending).s ? ` (เวลา ${split(pending).s}${split(pending).e ? `–${split(pending).e}` : ""})` : ""}</> : "พิมพ์งานด้านบน หรือแตะงานจากรายการงาน"}</p> : (
-            <div className="asg-cards">
-              {cards.map((c) => {
-                const isPending = !cards.some((x) => x.id === c.id);
-                const upd = (f: (c: Card) => Card) => (isPending ? commit([...cards, f(c)]) : edit(c.id, f));
-                return (
-                  <div key={c.id} className={`asg-card ${isPending ? "is-pending" : ""}`}>
-                    <div className="top">
-                      <b>{c.name}{isPending && <small> · จากช่องพิมพ์</small>}</b>
-                      <button type="button" className="x" aria-label={`เอางาน ${c.name} ออก`} onClick={() => (isPending ? setPending("") : setCards(cards.filter((x) => x.id !== c.id)))}>✕</button>
-                      <span className="asg-seg" role="group" aria-label={`ทำ ${c.name} เมื่อไร`}>
-                        {([["once", "ครั้งเดียว"], ["daily", "ทุกวัน"], ["days", "เลือกวัน"]] as const).map(([k, l]) => (
-                          <button key={k} type="button" aria-pressed={c.rep.rep === k} onClick={() => upd((x) => ({ ...x, rep: { rep: k, days: k === "days" ? (x.rep.days.length ? x.rep.days : [dow]) : x.rep.days } }))}>{l}</button>))}
-                      </span>
-                    </div>
-                    {c.rep.rep === "days" && <div className="asg-days">
-                      {DAYS_TH.map((d, i) => { const on = c.rep.days.includes(i + 1); return (
-                        <button key={d} type="button" aria-pressed={on} aria-label={`วัน${d}`} onClick={() => upd((x) => ({ ...x, rep: { rep: "days", days: on ? x.rep.days.filter((y) => y !== i + 1) : [...x.rep.days, i + 1].sort((a, b) => a - b) } }))}>{d}</button>); })}
-                      <span className="lbl">{c.rep.days.length ? `${repeatText(c.rep)}${c.rep.days.includes(dow) ? "" : " · วันนี้ไม่สร้าง"}` : "จิ้มเลือกวัน"}</span>
-                    </div>}
-                    <div className="asg-tms">
-                      {c.times.map((x, i) => {
-                        const ns = N(x.s), bad = ns === null || N(x.e) === null, sh = bad ? "" : shOf(ns);
-                        return (
-                          <span key={i} className="asg-tm">
-                            <span className={`sh ${bad || !sh ? "q" : sh === "กะดึก" ? "n" : ""}`} title={sh || undefined}>{bad || !sh ? "?" : sh === "กะดึก" ? "ดึก" : "เช้า"}</span>
-                            <select value={ns ?? ""} aria-label={`เวลาเริ่ม ${c.name}`} aria-invalid={ns === null || undefined}
-                              onChange={(e) => { const v = e.target.value; upd((y) => ({ ...y, times: y.times.map((t, j) => (j === i ? { s: v, e: keepLen(t, v) } : t)) })); }}>
-                              {ns === null && <option value="">{x.s} ?</option>}
-                              {!ns && ns !== null && <option value="">เริ่ม</option>}
-                              {startOpts(ns ?? "").map(([g, list]) => <optgroup key={g} label={g}>{list.map((t) => <option key={t} value={t}>{t}</option>)}</optgroup>)}
-                            </select>
-                            <span className="to">–</span>
-                            <select value={N(x.e) ?? ""} aria-label={`เวลาสิ้นสุด ${c.name}`} disabled={!ns}
-                              onChange={(e) => { const v = e.target.value; upd((y) => ({ ...y, times: y.times.map((t, j) => (j === i ? { ...t, e: v } : t)) })); }}>
-                              <option value="">ไม่กำหนด</option>
-                              {endOpts(ns ?? "", N(x.e) ?? "").map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-                            </select>
-                            <button type="button" className="dx" aria-label="ลบเวลานี้" onClick={() => upd((y) => ({ ...y, times: y.times.filter((_, j) => j !== i) }))}>✕</button>
-                          </span>);
-                      })}
-                      <button type="button" className="asg-more" onClick={() => upd((y) => { const last = N(y.times[y.times.length - 1]?.s ?? ""); let t = last ? fmt(toMin(last) + 60) : sug["กะเช้า"]; while (y.times.some((z) => N(z.s) === t)) t = fmt(toMin(t) + 30); return { ...y, times: [...y.times, { s: t, e: "" }] }; })}>+ เวลา</button>
-                    </div>
-                  </div>);
-              })}
-            </div>)}
-        </section>
-        <section className="asg-s asg-lib">
-          <div className="asg-t"><span>เพิ่มจากรายการงาน</span>{pending.trim() && <span className="asg-hint">ตรงกับ “{split(pending).name}”</span>}</div>
-          {!quick.length ? <p className="asg-hint">ไม่มีงานที่ชื่อตรงกัน · กด + เพื่อเพิ่มงานที่พิมพ์</p> : <div className="asg-quick">
-            {quick.slice(0, moreQ ? undefined : 10).map((r) => <button key={r[1]} type="button" disabled={all.some((c) => c.name === r[1])} onClick={() => { setCards(addTask(cards, r[1])); if (pending.trim() && r[1].includes(split(pending).name)) setPending(""); }}>+ {r[1]}</button>)}
-            {quick.length > 10 && <button type="button" className="asg-qmore" onClick={() => setMoreQ(!moreQ)}>{moreQ ? "ย่อ" : `ดูทั้งหมด (${quick.length})`}</button>}</div>}
-        </section>
+        </div>
       </div>
     </Modal>
   );

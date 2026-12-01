@@ -1406,3 +1406,37 @@ CREATE TABLE IF NOT EXISTS physio_hours (
   updated_by   text,
   updated_at   timestamptz NOT NULL DEFAULT now()
 );
+
+-- เวชภัณฑ์ของผู้ป่วย (ญาตินำมา · 30 พ.ย. 2569): แยกจากคลังสาขา ไม่เรียกเก็บเงิน · รับเข้า / เบิกใช้ / ตรวจนับ มีประวัติทุกครั้ง
+CREATE TABLE IF NOT EXISTS resident_supplies (
+  id            text PRIMARY KEY,
+  branch_name   text,
+  resident_id   text REFERENCES residents(id) ON DELETE CASCADE,
+  resident_name text,
+  name          text NOT NULL,
+  unit          text,
+  stock         numeric(10,2) NOT NULL DEFAULT 0,
+  note          text,
+  created_by    text,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  updated_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS resident_supplies_res ON resident_supplies (resident_id);
+COMMENT ON TABLE resident_supplies IS 'เวชภัณฑ์ของผู้ป่วยที่ญาตินำมา (ไม่คิดเงิน)';
+-- kind: รับเข้า (qty บวก) · เบิกใช้ (qty = จำนวนที่ใช้) · ตรวจนับ (qty = ส่วนต่าง นับจริง − ในระบบ) · stock_after = คงเหลือหลังทำรายการ
+CREATE TABLE IF NOT EXISTS resident_supply_moves (
+  id            text PRIMARY KEY,
+  supply_id     text REFERENCES resident_supplies(id) ON DELETE CASCADE,
+  branch_name   text,
+  resident_id   text,
+  resident_name text,
+  name          text,
+  unit          text,
+  kind          text NOT NULL,
+  qty           numeric(10,2) NOT NULL,
+  stock_after   numeric(10,2),
+  note          text,
+  by_name       text,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS resident_supply_moves_res ON resident_supply_moves (resident_id, created_at DESC);

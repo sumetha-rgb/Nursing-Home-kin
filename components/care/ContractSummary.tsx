@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import CsvIcon from "../CsvIcon";
-import { MetricGrid, Section } from "../ui";
+import { MetricGrid, MonthField, Section } from "../ui";
 import { money } from "@/lib/billing";
 import { contractMonthTotal } from "../views/Billing";
 import { downloadCsv } from "@/lib/store";
@@ -82,7 +82,7 @@ export default function ContractSummary({ rows, onOpen }: { rows: string[][]; on
           <div className="segmented-tabs" role="group" aria-label="สรุปตาม">
             {([["day", "รายวัน"], ["month", "รายเดือน"], ["year", "รายปี"]] as const).map(([v, l]) => <button key={v} type="button" className={mode === v ? "is-selected" : ""} aria-pressed={mode === v} onClick={() => { setMode(v); setPick(null); }}>{l}</button>)}
           </div>
-          {mode === "day" && <input type="month" className="!w-auto" value={month} max={t.slice(0, 7)} aria-label="เลือกเดือน" onChange={(e) => { if (e.target.value) { setMonth(e.target.value); setPick(null); } }} />}
+          {mode === "day" && <MonthField className="!w-auto" value={month} max={t.slice(0, 7)} aria-label="เลือกเดือน" onChange={(e) => { if (e.target.value) { setMonth(e.target.value); setPick(null); } }} />}
           {mode === "month" && <select className="!w-auto" value={year} aria-label="เลือกปี" onChange={(e) => { setYear(e.target.value); setPick(null); }}>{years.map((y) => <option key={y} value={y}>ปี {Number(y) + 543}</option>)}</select>}
           {branches.length > 1 && <select className="!w-auto" value={branch} aria-label="เลือกสาขา" onChange={(e) => { setBranch(e.target.value); setPick(null); }}><option value="">ทุกสาขา</option>{branches.map((b) => <option key={b}>{b}</option>)}</select>}
         </div>

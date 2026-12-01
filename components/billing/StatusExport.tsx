@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import CsvIcon from "@/components/CsvIcon";
-import { Field, Modal } from "../ui";
+import { Field, Modal, DateField } from "../ui";
 import { docDate, Invoice, isCN, isOpen, money, PAID, todayIso } from "@/lib/billing";
 import { serviceLinesCsv, serviceLinesRows } from "@/lib/exportsCsv";
 import { useApp } from "@/lib/app";
@@ -63,8 +63,8 @@ export default function StatusExport({ open, onClose, list, contracts = [], bran
             {RANGES.map(([v, x]) => <button key={v} type="button" className={range === v ? "is-selected" : ""} aria-pressed={range === v} onClick={() => setRange(v)}>{x}</button>)}
           </div>
           {range === "custom" && <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="text-sm text-gold-700">ตั้งแต่<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-            <label className="text-sm text-gold-700">ถึง<input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+            <label className="text-sm text-gold-700">ตั้งแต่<DateField value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+            <label className="text-sm text-gold-700">ถึง<DateField value={to} onChange={(e) => setTo(e.target.value)} /></label>
           </div>}
         </Field>
         <div className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-700">

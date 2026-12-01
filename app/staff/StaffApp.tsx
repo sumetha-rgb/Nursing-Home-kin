@@ -1,6 +1,7 @@
 "use client";
 import { Fragment, useEffect, useState } from "react";
 import TutorialVideos from "@/components/TutorialVideos";
+import { tutorialsFor } from "@/lib/tutorials";
 import Link from "next/link";
 import Login from "@/components/Login";
 import AppSwitcher from "@/components/AppSwitcher";
@@ -23,6 +24,9 @@ import { daysLeft, Drug, DRUGS0, drugsFor, iso, MEALS, nowTh, Pack } from "@/lib
 import AlertsBell from "@/components/care/AlertsBell";
 import BranchNotice from "@/components/BranchNotice";
 import ResidentProfile from "@/components/care/ResidentProfile";
+import AssignDialog, { type AssignPlan, type AssignResult, type RoutineItem } from "@/components/views/AssignDialog";
+import { effectiveTasks } from "@/lib/taskPlan";
+import { MASTER_TASKS } from "@/lib/mock";
 import { IncidentReport } from "@/components/care/Incidents";
 import VitalsDialog from "@/components/care/VitalsDialog";
 import GiveMeds, { bkkToday as medDay, DaySlot, fetchDaySlots, mealByClock, MEDS_EVENT, slotOf } from "@/components/pharmacy/GiveMeds";
@@ -33,7 +37,7 @@ import PhotoPicker from "@/components/PhotoPicker";
 import { OfflineBar, usePwa } from "@/components/Pwa";
 import { usePush } from "@/lib/usePush";
 import { CheckInCard, StaffRoster } from "@/components/roster/StaffRoster";
-import { fetchToday, shortName, stampPhoto } from "@/lib/roster";
+import { fetchMonth, fetchToday, shortName, stampPhoto, type Month } from "@/lib/roster";
 import { hm, nightAfterMidnight, shiftRange, workDayOf } from "@/lib/shifts";
 import { useShiftCfg } from "@/lib/shiftsClient";
 import type { StaffReview } from "@/lib/reviews";
@@ -150,7 +154,22 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   /** ชั่วโมงเริ่มกะเช้าของสาขา (ตั้งที่หน้าตารางเวร · ไม่ได้ตั้ง = 7) */
   const shStart = useShiftCfg(user.branch);
   const workDay = workDayOf(now, shStart);
-  const { rows: drows, ids: dids, update: updDaily } = useCrud(`daily-${workDay}`, []);
+  const { rows: drows, ids: dids, update: updDaily, add: addDaily } = useCrud(`daily-${workDay}`, []);
+  /** มอบหมายงานจากหน้ารายคน (หัวหน้าพยาบาล / มีสิทธิ์มอบหมายและตรวจงาน) · ใช้หน้าต่างเดียวกับระบบจัดการ ใส่ชื่อคนไข้ให้แล้ว */
+  const canAssign = can(user, "tasks");
+  const { rows: masterRows } = useCrud("master", MASTER_TASKS);
+  const [assignFor, setAssignFor] = useState<{ name: string; room: string } | null>(null);
+  /** มอบหมายงานจากหน้างานวันนี้: เลือกห้อง/หลายคนพร้อมกัน (ไม่ล็อกคนไข้) */
+  const [assignAll, setAssignAll] = useState(false);
+  const assignOpen = !!assignFor || assignAll;
+  const closeAssign = () => { setAssignFor(null); setAssignAll(false); };
+  // รายชื่อทีมพยาบาลของสาขา (ตารางเวรเดือนนี้) · คนที่เข้าเวรวันนี้ขึ้นก่อน พร้อมบอกเวร · โหลดเมื่อเปิดหน้าต่างมอบหมาย
+  const [rosterM, setRosterM] = useState<Month | null>(null);
+  useEffect(() => { if (assignOpen && !rosterM) fetchMonth(workDay.slice(0, 7)).then(setRosterM).catch(() => {}); }, [assignOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const careTeam = (rosterM?.team ?? []).filter((t) => ["Nurse", "Nurse Aide", "Head Nurse"].includes(t.role));
+  const dutyOf = (n: string) => (rosterM?.shifts ?? []).filter((x) => x.date === workDay && x.staff_name === n).map((x) => `เวร${x.shift}`).join(" · ");
+  const staffSub = Object.fromEntries(careTeam.map((t) => [t.name, [dutyOf(t.name) || "ไม่มีเวรวันนี้", ROLE_INFO[t.role as keyof typeof ROLE_INFO]?.th ?? t.role].join(" · ")]));
+  const staffList = careTeam.map((t) => t.name).sort((a, b) => Number(!dutyOf(a)) - Number(!dutyOf(b)) || a.localeCompare(b, "th"));
   // รหัสงาน = รหัสแถวในฐานข้อมูล (ไม่ใช้ลำดับในรายการ เพราะลำดับเปลี่ยนได้เมื่อดึงข้อมูลใหม่)
   const tasks: Task[] = drows
     .map((r, k) => ({ id: dids[k], rid: dids[k], who: r[0], title: r[1], time: String(r[3] ?? "").slice(0, 5), end: /^\d{2}:\d{2}/.test(String(r[12] ?? "")) ? String(r[12]).slice(0, 5) : "", ins: r[6] && r[6] !== "-" ? r[6] : "ไม่มีคำสั่งงานเพิ่มเติม", done: r[5] && r[5] !== "รอทำ" ? (r[8] && r[8] !== "-" ? String(r[8]).slice(0, 5) : "ส่งแล้ว") : undefined, note: r[9] && r[9] !== "-" ? r[9] : "", shift: r[4], status: r[5], by: r[10] && r[10] !== "-" ? r[10] : undefined, owner: r[2] && r[2] !== "-" ? r[2] : undefined }))
@@ -167,7 +186,8 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   // งานส่วนกลาง: ทำแล้วถ่ายรูปส่ง (รอบละครั้ง ทุกวัน / ทุกสัปดาห์ / ทุกเดือน) · นับเป็นผลงานใน KPI
   type Fac = { id: string; name: string; category: string | null; schedule: string; instruction?: string | null; manual: boolean; assignee: string | null; done: boolean; late: boolean; last: { id: string; by: string; at: string; note: string | null } | null };
   const [fac, setFac] = useState<Fac[]>([]);
-  const loadFac = () => { fetch("/api/care?op=facility&mine=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(d.items)).catch(() => {}); };
+  // นักกายภาพ: เห็นเฉพาะงานส่วนกลางที่ระบุชื่อตัวเอง (งานส่วนกลางทั่วไปเป็นของทีมดูแล)
+  const loadFac = () => { fetch("/api/care?op=facility&mine=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(user.role === "Physio" ? (d.items as Fac[]).filter((x) => x.assignee === user.name) : d.items)).catch(() => {}); };
   useEffect(() => { loadFac(); const t = setInterval(() => { if (document.visibilityState === "visible") loadFac(); }, 60_000); return () => clearInterval(t); }, []);
   const [facPick, setFacPick] = useState<Fac | null>(null);
   const [facBusy, setFacBusy] = useState(false);
@@ -374,15 +394,16 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const [incOpen, setIncOpen] = useState(false);
   // รอบการวัดรายบุคคล: ใครถึงรอบวัดอะไร (นับจากครั้งล่าสุดที่บันทึกจริง) · ดึงใหม่หลังบันทึกสัญญาณชีพ
   const [vdue, setVdue] = useState<VitalDueRow[]>([]);
-  const loadVdue = () => { fetchVitalDue().then((d) => setVdue(d.items)).catch(() => {}); };
+  const loadVdue = () => { if (physio) return; fetchVitalDue().then((d) => setVdue(d.items)).catch(() => {}); };
   useEffect(() => { loadVdue(); window.addEventListener(VITAL_DUE_EVENT, loadVdue); return () => window.removeEventListener(VITAL_DUE_EVENT, loadVdue); }, []);
   useAutoRefresh(loadVdue);
   // รอแรกรับและตั้งรอบการวัด: คนรับเข้าใหม่ที่ยังไม่มีแบบประเมินแรกรับ · กดชื่อแล้วเปิดประวัติพร้อมฟอร์มแรกรับ
   const [intake, setIntake] = useState<Intake[]>([]);
-  const loadIntake = () => { fetchIntake().then(setIntake).catch(() => {}); };
+  const loadIntake = () => { if (physio) return; fetchIntake().then(setIntake).catch(() => {}); };
   useEffect(() => { loadIntake(); window.addEventListener(INTAKE_EVENT, loadIntake); return () => window.removeEventListener(INTAKE_EVENT, loadIntake); }, []);
   useAutoRefresh(loadIntake);
-  const needBy: Record<string, ReturnType<typeof needOf>> = Object.fromEntries(vdue.map((r) => [r.name, needOf(r)]).filter(([, n]) => (n as unknown[]).length));
+  // นักกายภาพ: ไม่เห็นงานของพยาบาล (ถึงรอบวัด · ยาค้าง · รอแรกรับ) · เห็นเฉพาะงานกายภาพและงานส่วนกลางที่มอบหมายให้
+  const needBy: Record<string, ReturnType<typeof needOf>> = physio ? {} : Object.fromEntries(vdue.map((r) => [r.name, needOf(r)]).filter(([, n]) => (n as unknown[]).length));
   const dueCount = Object.keys(needBy).length, overCount = Object.values(needBy).filter((n) => n.some((x) => x.due.cls === "over")).length;
   const goDue = () => { setTab("residents"); setResTodo("due"); setResQ(""); window.scrollTo(0, 0); };
   const goMeds = () => { setTab("meds"); window.scrollTo(0, 0); };
@@ -502,6 +523,11 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
               <button type="button" onClick={() => { setBonusWho(""); setBonusText("ภาพประทับใจส่งญาติ"); open("bonus"); }}><Icon name="camera" />{physio ? "ผลงานพิเศษ" : "ส่งรูปให้ญาติ"}</button>
               <button type="button" className="is-alert" onClick={() => setIncOpen(true)}><Icon name="alert" />รายงานเหตุการณ์</button>
             </div>
+
+            {/* หัวหน้าพยาบาล / มีสิทธิ์มอบหมายงาน: สั่งงานให้หลายคนพร้อมกัน (เลือกห้อง · ทั้งห้อง) · รายคนสั่งได้ในหน้ารายคน */}
+            {canAssign && !physio && <button type="button" className="kn-assign" onClick={() => setAssignAll(true)}>
+              <Icon name="plus" /><span><b>มอบหมายงาน</b><small>สั่งงานให้คนไข้หลายคน หรือทั้งห้อง พร้อมกัน</small></span><Icon name="chevron" className="-rotate-90" />
+            </button>}
 
             <p className="kn-h"><span>ต้องทำตอนนี้{urgentN ? ` · ${urgentN} เรื่อง` : ""}</span></p>
             {urgentN === 0 && <p className="kn-clear"><Icon name="check" className="h-4 w-4" />ไม่มีเรื่องด่วนตอนนี้</p>}
@@ -973,7 +999,42 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
               <button type="button" disabled={!id} onClick={go(() => setFu({ id: id!, name, text: "", photo: "", busy: false }))}><Icon name="camera" /><span>ส่งข่าวญาติ<small>รูปและข้อความ</small></span></button>
               <button type="button" disabled={!id} onClick={go(() => setLinkFor(id!))}><Icon name="chat" /><span>ลิงก์ญาติ<small>ส่งทาง LINE</small></span></button>
               <button type="button" disabled={!id} onClick={go(() => setProfile(id!))}><Icon name="doc" /><span>ประวัติทั้งหมด<small>แรกรับ แผล ยา กายภาพ</small></span></button>
+              {canAssign && <button type="button" className="is-assign" onClick={go(() => setAssignFor({ name, room: resPick.room }))}><Icon name="plus" /><span>มอบหมายงาน<small>สั่งงานให้คนนี้</small></span></button>}
             </div>
+            {(() => {
+              // งานวันนี้ของคนนี้ · เรียงตามเวลาของวันทำงาน (เริ่มที่ต้นกะเช้า งานหลังเที่ยงคืนอยู่ท้าย) · ไม่ระบุเวลาอยู่ท้ายสุด
+              const ord = (t: string) => (/^\d{2}:\d{2}/.test(t) ? (+t.slice(0, 2) * 60 + +t.slice(3, 5) - Math.round(shStart.d * 60) + 1440) % 1440 : 9999);
+              const mine = tasks.filter((k) => k.who === name).sort((a, b) => ord(a.time) - ord(b.time));
+              const left = mine.filter((k) => !k.done).length;
+              const ap = apptRows.filter((r) => r[2] === name && apptIso(r[0]) === todayIso).sort((a, b) => String(a[1] ?? "").localeCompare(String(b[1] ?? "")));
+              return <>
+                <p className="kn-h"><span>งานวันนี้{mine.length ? ` · ค้าง ${left} จาก ${mine.length} งาน` : ""}</span></p>
+                {mine.length === 0 && <p className="kn-clear"><Icon name="check" className="h-4 w-4" />วันนี้ไม่มีงานของคนนี้</p>}
+                {mine.map((k) => {
+                  const late = isLate(k);
+                  return (
+                    <div key={k.id} className={`kn-todo ${k.done ? "is-done" : late ? "is-red" : ""}`}>
+                      <button type="button" className="kn-todo-t" onClick={go(() => open(k.done ? "viewtask" : "sop", k.id))}>
+                        <span className="kn-k">{k.time ? `${k.time}${k.end ? `–${k.end}` : ""} น.` : "ไม่ระบุเวลา"}{k.done ? ` · ส่งแล้ว ${k.done}` : late ? " · เลยเวลา" : ""}</span>
+                        <b>{k.title}</b>
+                        <small>{k.done && k.by ? `โดย ${k.by}` : k.owner ? `มอบหมาย ${k.owner}` : `งานของทีม${k.shift ?? "เวร"}`}</small>
+                      </button>
+                      {k.done ? <span className="kn-done-ic" aria-label="ส่งแล้ว"><Icon name="check" className="h-4 w-4" /></span>
+                        : canSubmit(k) ? <button type="button" className="kn-go" onClick={go(() => { open("task", k.id); setProxyFor(null); })}>ส่งงาน</button>
+                        : <button type="button" className="kn-go is-text" onClick={go(() => open("sop", k.id))}>ดูงาน</button>}
+                    </div>
+                  );
+                })}
+                {ap.length > 0 && <>
+                  <p className="kn-h"><span>นัดหมายวันนี้</span></p>
+                  {ap.map((r, i) => (
+                    <div key={i} className="kn-todo is-blue">
+                      <div className="kn-todo-t"><span className="kn-k">{String(r[1] ?? "").slice(0, 5) || "ไม่ระบุเวลา"} น.</span><b>{r[3]}</b><small>{[r[7], r[6], r[4]].filter((x) => x && x !== "-").join(" · ")}</small></div>
+                    </div>
+                  ))}
+                </>}
+              </>;
+            })()}
             {ho && <p className="kn-ho"><b>ส่งเวรล่าสุด · {ho.type}</b>{ho.text}<small>{ho.by} · {ho.at}</small></p>}
           </div>;
         })()}
@@ -1040,7 +1101,25 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
       {/* บันทึกสัญญาณชีพ (ลงบันทึกสุขภาพ · ค่าเกินเกณฑ์แจ้งเตือนพยาบาลอัตโนมัติ) */}
       <VitalsDialog open={vitalsFor !== null} residents={RESIDENTS.map((r) => r.name)} resident={vitalsFor ?? undefined} recorder={user.name}
         onClose={() => setVitalsFor(null)} onSave={(row) => addHealth(row)} />
-      <ResidentProfile id={profile} startAdmission={admitP} initialTab={profTab ?? undefined} onClose={() => { setProfile(null); setAdmitP(false); setProfTab(null); }} />
+      {canAssign && <AssignDialog open={assignOpen} onClose={closeAssign} fixed={assignFor ?? undefined} staff={staffList} staffSub={staffSub}
+        date={workDay} dateText="วันนี้" people={assignFor ? [assignFor] : RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "-") }))} cfg={shStart}
+        popular={[...drows.reduce((m, r) => m.set(r[1], (m.get(r[1]) ?? 0) + 1), new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k)}
+        master={effectiveTasks(masterRows.map((r) => ({ r })), user.branch).map((x) => x.r)}
+        onCreate={(p: AssignPlan) => {
+          // งานเดียวกัน กะเดียวกัน เวลาเดียวกัน มีอยู่แล้ว = ข้าม
+          if (drows.some((r) => r[0] === p.who && r[1] === p.name && r[4] === p.sh && String(r[3] ?? "").slice(0, 5) === p.s)) return false;
+          addDaily([p.who, p.name, p.owner || "-", p.s, p.sh, "รอทำ", p.ins || "-", "-", "-", "-", "-", "", p.e]); return true;
+        }}
+        onRoutines={async (items: RoutineItem[]) => {
+          const r = await fetch("/api/care", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "routines_add", items, skipDate: workDay }) });
+          const d = await r.json().catch(() => ({}));
+          return r.ok ? Number(d.added ?? 0) : 0;
+        }}
+        onDone={(r: AssignResult) => toast([r.made ? `มอบหมายแล้ว ${r.made} งาน · ขึ้นใน "งานวันนี้" ของทีมแล้ว` : "วันนี้ไม่มีงานใหม่", r.skipped ? `ข้ามงานที่มีอยู่แล้ว ${r.skipped}` : "", r.routineFail ? "ตั้งงานทำซ้ำไม่สำเร็จ" : r.routines ? `ตั้งทำซ้ำ ${r.routines} รายการ` : ""].filter(Boolean).join(" · "))} />}
+
+      <ResidentProfile id={profile} startAdmission={admitP} initialTab={profTab ?? undefined} onClose={() => { setProfile(null); setAdmitP(false); setProfTab(null); }}
+        taskAction={(tid) => { const k = tasks.find((x) => x.id === tid); if (!k || k.done) return null; const sub = canSubmit(k);
+          return { label: sub ? "ส่งงาน" : "ดูงาน", run: () => { setProfile(null); setAdmitP(false); setProfTab(null); if (sub) { open("task", k.id); setProxyFor(null); } else open("sop", k.id); } }; }} />
       <IncidentReport open={incOpen} compact residents={RESIDENTS} onClose={() => setIncOpen(false)} />
 
       {/* วิธีติดตั้ง KinApp บน iPhone (เปิดจากแถบติดตั้งบนหน้างานวันนี้) */}
@@ -1074,7 +1153,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         </div>
       </Modal>
 
-      <Modal open={modal === "manual"} title="วิดีโอสอนใช้งาน" onClose={close} footer={<button className="btn-soft w-full" onClick={close}>ปิดหน้าต่าง</button>}><TutorialVideos only={[4, 5, 2, 3, 6, 1]} compact /></Modal>
+      <Modal open={modal === "manual"} title="วิดีโอสอนใช้งาน" onClose={close} footer={<button className="btn-soft w-full" onClick={close}>ปิดหน้าต่าง</button>}><TutorialVideos only={tutorialsFor(user.role)} compact /></Modal>
 
       <PasswordDialog open={modal === "pwd"} onClose={close} />
     </div>

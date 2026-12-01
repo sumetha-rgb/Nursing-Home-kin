@@ -10,7 +10,7 @@ import { money, svcNet } from "@/lib/billing";
 import { handoff } from "@/lib/handoff";
 import { longDate, PrintModal, QuoteDoc, QuoteItem } from "../print/Docs";
 import { useBranchInfo } from "./Billing";
-import { DataTable, Field, Modal, PageHeader, Section, SuggestInput } from "../ui";
+import { DataTable, Field, Modal, PageHeader, Section, SuggestInput, DateField } from "../ui";
 import Waitlist, { WaitDraft } from "./Waitlist";
 import { ServiceLines } from "../ServicePicker";
 
@@ -140,7 +140,7 @@ export function Quotations() {
             <Field label="ระดับการดูแลที่ประเมิน"><select value={f.level} onChange={(e) => setF({ ...f, level: e.target.value })}>{CARE_LEVELS.map((x) => <option key={x}>{x}</option>)}</select></Field>
             <Field label="โรคประจำตัว"><input value={f.chronic} onChange={(e) => setF({ ...f, chronic: e.target.value })} placeholder="เช่น เบาหวาน ความดันโลหิตสูง" /></Field>
             <Field label="ชื่อแผนการดูแล"><input value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })} placeholder="เช่น ดูแลแบบช่วยเหลือบางส่วน + กายภาพ" /></Field>
-            <Field label="วันที่"><input type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
+            <Field label="วันที่"><DateField value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
             <Field label="ยืนราคา (วัน)"><input type="number" min={1} value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} /></Field>
           </div>
           <div>
@@ -159,7 +159,7 @@ export function Quotations() {
           {has(rows[fu.i]?.[14]) && <p className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-700">ผลการโทรครั้งก่อน: {rows[fu.i][14]}</p>}
           <Field label="ผลการโทรครั้งนี้"><textarea rows={2} value={fu.note} onChange={(e) => setFu({ ...fu, note: e.target.value })} placeholder="เช่น ขอคุยกับลูกก่อน · สนใจห้องเดี่ยว" /></Field>
           <Field label="นัดโทรครั้งถัดไป"><div className="flex flex-wrap items-center gap-2">
-            <input type="date" className="!w-auto" min={today()} value={fu.date} onChange={(e) => setFu({ ...fu, date: e.target.value })} />
+            <DateField className="!w-auto" min={today()} value={fu.date} onChange={(e) => setFu({ ...fu, date: e.target.value })} />
             {[1, 3, 7].map((n) => <button key={n} type="button" className="row-action" onClick={() => setFu({ ...fu, date: addDays(n) })}>อีก {n} วัน</button>)}
             {fu.date && <button type="button" className="row-action" onClick={() => setFu({ ...fu, date: "" })}>ไม่นัดแล้ว</button>}
           </div><p className="field-hint">ถึงวันนัดแล้วขึ้นใน &quot;ต้องจัดการ&quot; ที่หน้าแรก</p></Field>

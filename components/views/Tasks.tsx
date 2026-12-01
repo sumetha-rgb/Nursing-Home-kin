@@ -12,7 +12,7 @@ import { effectiveTasks, parseRepeat, parseWindows, repeatText, windowsText } fr
 import { hourOf, shiftOfHour } from "@/lib/shifts";
 import { useShiftCfg } from "@/lib/shiftsClient";
 import { fetchNurses } from "@/lib/care";
-import { DataTable, FieldDef, FormDialog, Modal, PageHeader, Section, SearchBox, Select, Tabs, Field } from "../ui";
+import { DataTable, FieldDef, FormDialog, Modal, PageHeader, Section, SearchBox, Select, Tabs, Field, MonthField } from "../ui";
 import FacilityDialog, { facFromRow, facSchedule } from "./FacilityDialog";
 
 /* หมวดหมู่งาน: แก้ได้ที่ ตั้งค่าตัวเลือก (lib/optionLists task_categories) */
@@ -166,7 +166,7 @@ export function FacilityTasks() {
         footer={<><button type="button" className="btn-soft" disabled={!histRows.length} onClick={() => hist && downloadCsv(`ประวัติงานส่วนกลาง-${rows[hist.i]?.[0] ?? ""}-${hist.month}`, histCols, histRows.map((x) => x.cells))}><CsvIcon /> ส่งออก CSV</button><button type="button" className="btn-primary" onClick={() => setHist(null)}>ปิด</button></>}>
         {hist && <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <Field label="เดือน"><input type="month" value={hist.month} max={new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7)} onChange={(e) => e.target.value && loadHist(hist.i, e.target.value)} aria-label="เลือกเดือน" /></Field>
+            <Field label="เดือน"><MonthField value={hist.month} max={new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7)} onChange={(e) => e.target.value && loadHist(hist.i, e.target.value)} aria-label="เลือกเดือน" /></Field>
             {hist.logs && <p className="text-sm text-gold-600">{rows[hist.i]?.[2]} · ทำ {hist.logs.length} ครั้ง{!global && histRows.some((x) => x.cells[1] === "ไม่มีคนทำ") ? ` · ไม่มีคนทำ ${histRows.filter((x) => x.cells[1] === "ไม่มีคนทำ").length} รอบ` : ""}</p>}
           </div>
           {global && <p className="rounded-xl bg-cream-50 px-4 py-2.5 text-sm text-gold-700">ผู้บริหารเห็นทุกสาขารวมกัน จึงแสดงเฉพาะครั้งที่ทำ · รอบที่ไม่มีคนทำดูได้จากบัญชีของแต่ละสาขา</p>}

@@ -49,23 +49,103 @@ export function StatusBadge({value}:{value:string}) {
   return <span className={"status-badge "+(review?"status-warning":todo?"status-neutral":success?"status-success":warning?"status-warning":danger?"status-danger":"status-neutral")}>{value.replace(/\s*\([^)]*\)/g, "")}</span>;
 }
 
+const TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+const TH_DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+const isoToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
 /**
- * ช่องวันที่แบบไทย: แสดง วว/ดด/ปปปป (พ.ศ.) ทับช่องวันที่ของเบราว์เซอร์ (ซึ่งแสดงตามภาษาเครื่อง เช่น mm/dd/yyyy)
- *  กดที่ช่องเปิดปฏิทินของเบราว์เซอร์ · ค่าที่ส่งออกยังเป็น YYYY-MM-DD
+ * ช่องวันที่แบบไทย (30 พ.ย. 2569): แสดง วว/ดด/ปปปป (พ.ศ.) · กดแล้วเปิดปฏิทินไทยของระบบเอง (ชื่อเดือนไทย ปี พ.ศ. สัปดาห์เริ่มวันอาทิตย์)
+ *  ไม่ใช้ปฏิทินของเบราว์เซอร์ (ซึ่งขึ้นตามภาษาเครื่อง เช่น mm/dd/yyyy) · ค่าที่ส่งออกยังเป็น YYYY-MM-DD · min/max = YYYY-MM-DD
+ *  ปฏิทินลอยอยู่บนสุด (portal) จึงไม่ถูกตัดในหน้าต่างที่เลื่อนได้ · กดนอกปฏิทินหรือ Esc = ปิด
  */
 export function ThaiDateInput({ value, onChange, label, required, min, max, disabled, className = "" }: {
   value: string; onChange: (v: string) => void; label: string; required?: boolean; min?: string; max?: string; disabled?: boolean; className?: string;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number; up: boolean }>({ left: 0, top: 0, up: false });
   const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const text = m ? `${m[3]}/${m[2]}/${Number(m[1]) + 543}` : "";
-  const open = () => { try { ref.current?.showPicker?.(); } catch { /* เบราว์เซอร์เก่า: โฟกัสช่องแทน */ ref.current?.focus(); } };
+  const [ym, setYm] = useState(() => (m ? value.slice(0, 7) : isoToday().slice(0, 7)));
+  const place = () => {
+    const r = btn.current?.getBoundingClientRect(); if (!r) return;
+    const H = 360, W = 320, up = window.innerHeight - r.bottom < H + 12 && r.top > H + 12;
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - W - 8)), top: up ? r.top - 6 : r.bottom + 6, up });
+  };
+  const toggle = () => { if (disabled) return; if (!open) { setYm(m ? value.slice(0, 7) : (min && min > isoToday() ? min : isoToday()).slice(0, 7)); place(); } setOpen(!open); };
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: MouseEvent | TouchEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !btn.current?.contains(t)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); btn.current?.focus(); } };
+    const re = () => place();
+    document.addEventListener("mousedown", out); document.addEventListener("touchstart", out); document.addEventListener("keydown", esc, true);
+    window.addEventListener("resize", re); window.addEventListener("scroll", re, true);
+    return () => { document.removeEventListener("mousedown", out); document.removeEventListener("touchstart", out); document.removeEventListener("keydown", esc, true); window.removeEventListener("resize", re); window.removeEventListener("scroll", re, true); };
+  }, [open]);
+  const y = Number(ym.slice(0, 4)), mo = Number(ym.slice(5, 7));
+  const first = new Date(Date.UTC(y, mo - 1, 1)).getUTCDay(), days = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  const cells: (string | null)[] = [...Array(first).fill(null), ...Array.from({ length: days }, (_, i) => `${ym}-${pad2(i + 1)}`)];
+  const off = (d: string) => (!!min && d < min) || (!!max && d > max);
+  const shift = (n: number) => { const d = new Date(Date.UTC(y, mo - 1 + n, 1)); setYm(`${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`); };
+  const yNow = Number(isoToday().slice(0, 4));
+  const years = Array.from({ length: 121 }, (_, i) => yNow + 10 - i).filter((x) => (!min || x >= Number(min.slice(0, 4))) && (!max || x <= Number(max.slice(0, 4))));
+  const pick = (d: string) => { onChange(d); setOpen(false); btn.current?.focus(); };
+  const t = isoToday();
   return (
-    <span className={`th-date ${disabled ? "is-off" : ""} ${className}`} onClick={() => !disabled && open()}>
-      <input ref={ref} type="date" aria-label={label} required={required} min={min} max={max} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
-      <span className={`th-date-text ${text ? "" : "is-empty"}`} aria-hidden>{text || "วว/ดด/ปปปป"}</span>
+    <span className={`th-date ${disabled ? "is-off" : ""} ${className}`}>
+      <button ref={btn} type="button" className="th-date-btn" aria-label={label} aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={toggle}>
+        <span className={`th-date-text ${text ? "" : "is-empty"}`}>{text || "วว/ดด/ปปปป"}</span>
+        <Icon name="calendar" className="h-4 w-4" />
+      </button>
+      {/* ให้ฟอร์มตรวจช่องบังคับได้เหมือนเดิม */}
+      {required && <input tabIndex={-1} aria-hidden required value={value} onChange={() => {}} className="th-date-req" />}
+      {open && typeof document !== "undefined" && createPortal(
+        <div ref={pop} className={`th-cal ${pos.up ? "is-up" : ""}`} role="dialog" aria-label={`เลือก${label}`} style={{ left: pos.left, top: pos.top }}>
+          <div className="th-cal-h">
+            <button type="button" onClick={() => shift(-1)} aria-label="เดือนก่อน">‹</button>
+            <select value={mo} onChange={(e) => setYm(`${y}-${pad2(Number(e.target.value))}`)} aria-label="เดือน">{TH_MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}</select>
+            <select value={y} onChange={(e) => setYm(`${e.target.value}-${pad2(mo)}`)} aria-label="ปี พ.ศ.">{(years.includes(y) ? years : [y, ...years]).map((x) => <option key={x} value={x}>{x + 543}</option>)}</select>
+            <button type="button" onClick={() => shift(1)} aria-label="เดือนถัดไป">›</button>
+          </div>
+          <div className="th-cal-g">
+            {TH_DOW.map((d, i) => <span key={d} className={`th-cal-dow ${i === 0 ? "is-sun" : ""}`}>{d}</span>)}
+            {cells.map((d, i) => d ? <button key={d} type="button" disabled={off(d)} onClick={() => pick(d)} aria-pressed={d === value}
+              className={`${d === value ? "is-on" : ""} ${d === t ? "is-today" : ""}`}>{Number(d.slice(8, 10))}</button> : <span key={`b${i}`} />)}
+          </div>
+          <div className="th-cal-f">
+            <button type="button" disabled={off(t)} onClick={() => pick(t)}>วันนี้</button>
+            {!required && value && <button type="button" className="is-clear" onClick={() => pick("")}>ล้าง</button>}
+          </div>
+        </div>, document.body)}
     </span>
   );
+}
+
+/** ช่องเลือกเดือนแบบไทย: เดือนภาษาไทย + ปี พ.ศ. (แทน <input type="month"> ที่ขึ้นตามภาษาเครื่อง) · ค่า YYYY-MM · onChange แบบ event เหมือนช่องเดิม */
+export function MonthField({ value, onChange, min, max, className = "", "aria-label": aria }: {
+  value: string; onChange?: (e: { target: { value: string } }) => void; min?: string; max?: string; className?: string; "aria-label"?: string;
+}) {
+  const v = /^\d{4}-\d{2}$/.test(value) ? value : isoToday().slice(0, 7);
+  const y = Number(v.slice(0, 4)), mo = Number(v.slice(5, 7)), yNow = Number(isoToday().slice(0, 4));
+  const lo = min ? Number(min.slice(0, 4)) : yNow - 10, hi = max ? Number(max.slice(0, 4)) : yNow + 5;
+  const years = Array.from({ length: hi - lo + 1 }, (_, i) => hi - i);
+  const ok = (ym: string) => (!min || ym >= min) && (!max || ym <= max);
+  const emit = (ym: string) => { const c = !ok(ym) ? (max && ym > max ? max : min ?? ym) : ym; onChange?.({ target: { value: c } }); };
+  return (
+    <span className={`th-month ${className}`} role="group" aria-label={aria ?? "เดือน"}>
+      <select value={mo} onChange={(e) => emit(`${y}-${pad2(Number(e.target.value))}`)} aria-label="เดือน">{TH_MONTHS.map((n, i) => <option key={n} value={i + 1} disabled={!ok(`${y}-${pad2(i + 1)}`)}>{n}</option>)}</select>
+      <select value={y} onChange={(e) => emit(`${e.target.value}-${pad2(mo)}`)} aria-label="ปี พ.ศ.">{(years.includes(y) ? years : [y, ...years]).map((x) => <option key={x} value={x}>{x + 543}</option>)}</select>
+    </span>
+  );
+}
+
+/** ใช้แทน <input type="date"> เดิมได้ทันที: onChange ได้ event แบบ { target: { value } } เหมือนช่องของเบราว์เซอร์ */
+export function DateField({ value, onChange, min, max, required, disabled, className, "aria-label": aria }: {
+  value: string; onChange?: (e: { target: { value: string } }) => void; min?: string; max?: string; required?: boolean; disabled?: boolean; className?: string; "aria-label"?: string;
+}) {
+  return <ThaiDateInput value={value ?? ""} onChange={(v) => onChange?.({ target: { value: v } })} label={aria ?? "วันที่"} required={required} min={min} max={max} disabled={disabled} className={className} />;
 }
 
 /** optional = ต่อท้ายชื่อช่องด้วย "ไม่บังคับ" ตัวเล็กสีเทา (เช่น ค่าที่ยังไม่ถึงรอบวัด) */
@@ -214,7 +294,7 @@ export function TimeInput({ value, required, onChange }: { value: string; requir
       <span className="text-gold-600">:</span>
       <select value={m} required={required} onChange={(e) => set(h, e.target.value)} aria-label="นาที">
         <option value="">นาที</option>
-        {Array.from({ length: 60 }, (_, i) => <option key={i} value={pad(i)}>{pad(i)}</option>)}
+        {[...new Set([...Array.from({ length: 12 }, (_, i) => pad(i * 5)), ...(m ? [m] : [])])].sort().map((x) => <option key={x} value={x}>{x}</option>)}
       </select>
       <span className="whitespace-nowrap text-sm text-gold-600">น.</span>
     </div>
@@ -279,6 +359,8 @@ export function FormDialog({ open, mode, title, fields, value, onClose, onSave, 
                 <option value="">-- เลือก --</option>
                 {f.options.map((o) => <option key={o}>{o}</option>)}
               </select>
+            ) : f.type === "date" ? (
+              <ThaiDateInput value={v[i] ?? ""} required={f.required} onChange={(x) => set(i, x)} label={f.label} />
             ) : f.type === "time" ? (
               <TimeInput value={v[i] ?? ""} required={f.required} onChange={(x) => set(i, x)} />
             ) : f.suggest ? (

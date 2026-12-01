@@ -203,7 +203,7 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
         const row = (x: { c: PhysioCase; n: number; doneAt?: string }, date: string) => (
           <li key={`${x.c.id}${date}${x.n}`}><button type="button" className={`pk-appt ${x.doneAt ? "is-done" : ""}`} onClick={() => setAppt({ c: x.c, date, n: x.n, doneAt: x.doneAt })}>
             <b>{x.doneAt ?? (timeOn(x.c, date) || "--:--")}</b>
-            <span><strong>{x.c.resident_name}{!x.doneAt && x.c.plan_slots?.date?.[date]?.id === user.id && <em className="pk-cover">ทำแทน</em>}{!x.doneAt && x.c.plan_slots?.req?.[date]?.by.id === user.id && <em className="pk-req">ขอคนแทนแล้ว</em>}</strong><small>{x.c.room ? `ห้อง ${x.c.room} · ` : ""}ครั้งที่ {x.n}/{x.c.total}{x.doneAt ? " · บันทึกแล้ว" : ` · ${x.c.plan_minutes ?? 45} นาที`}</small></span>
+            <span><strong>{x.c.resident_name}{!x.doneAt && x.c.plan_slots?.date?.[date]?.id === user.id && <em className="pk-cover">ทำแทน</em>}{!x.doneAt && x.c.plan_slots?.req?.[date]?.by.id === user.id && <em className="pk-req">ขอคนแทนแล้ว</em>}</strong><small>{x.c.room ? `ห้อง ${x.c.room} · ` : ""}ครั้งที่ {x.n}/{x.c.total}{x.doneAt ? " · บันทึกแล้ว" : ` · ${x.c.plan_minutes ?? 60} นาที`}</small></span>
             <i aria-hidden>{x.doneAt ? "✓" : "›"}</i>
           </button></li>
         );
