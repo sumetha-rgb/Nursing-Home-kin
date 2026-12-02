@@ -11,7 +11,7 @@ const EVERY = 5 * 60 * 1000;
  * แจ้ง "มีเวอร์ชันใหม่" หลัง deploy (ระบบจัดการ KinApp และแอปจัดยา) · ไม่บังหัวหน้าจอ
  *  คอม = มุมล่างซ้าย (การแจ้งเตือนอื่นอยู่มุมขวาบน) · มือถือ = เหนือแถบเมนูล่าง · แถวเดียว กด "มีอะไรใหม่" จึงเปิดรายการ
  *  ตรวจกับ /api/version ทุก 5 นาที และทุกครั้งที่กลับมาเปิดแอป/แท็บ · อัปเดต = โหลดหน้าใหม่ (รายการที่ยังส่งไม่ถึงเก็บในเครื่อง ส่งต่อหลังโหลด)
- *  × = ซ่อนไว้ เตือนอีกครั้งรอบตรวจถัดไป · ตอนพัฒนา (next dev) ไม่ตรวจ ยกเว้นเปิดดูตัวอย่างด้วย ?preview-update
+ *  แสดง 8 วินาทีแล้วซ่อนเอง (ยกเว้นเปิดดูรายการ หรือเมาส์ชี้อยู่) · × = ซ่อนไว้ เตือนอีกครั้งรอบตรวจถัดไป · ตอนพัฒนา (next dev) ไม่ตรวจ ยกเว้นเปิดดูตัวอย่างด้วย ?preview-update
  *  รายการกรองตามตำแหน่งของผู้ใช้ (lib/releaseNotes for) · ไม่มีเรื่องของตำแหน่งนี้ = ไม่ขึ้นแถบ · แสดงไม่เกิน NOTES_SHOWN เรื่อง ที่เหลือกด ดูอีก N เรื่อง
  *  เปิดแอปครั้งแรกหลังมีเวอร์ชันใหม่ (รวมเข้าสู่ระบบใหม่) = "อัปเดตแล้ว · มีอะไรใหม่" 1 ครั้งต่อเครื่องต่อเวอร์ชัน (จำในเครื่อง) · ?preview-updated = ดูตัวอย่าง
  */
@@ -26,6 +26,8 @@ export default function UpdateBar() {
   const [app, setApp] = useState(false);
   /** เพิ่งอัปเดตเป็นเวอร์ชันนี้ (ยังไม่เคยเห็นในเครื่องนี้) */
   const [just, setJust] = useState(false);
+  /** เมาส์ชี้ / โฟกัสอยู่ที่แถบ = ยังไม่ซ่อนเอง */
+  const [hold, setHold] = useState(false);
   useEffect(() => {
     setApp(/^\/(staff|pharmacy)/.test(window.location.pathname)); setPath(window.location.pathname);
     // อัปเดตแล้ว: เวอร์ชันนี้ยังไม่เคยแสดงในเครื่องนี้ → บอกมีอะไรใหม่ 1 ครั้ง
@@ -66,11 +68,20 @@ export default function UpdateBar() {
   }, []);
   const seenNow = () => { try { if (MINE) localStorage.setItem(SEEN, MINE); } catch { /* ไม่จำก็ได้ */ } };
   const items = notesFor(notes, path, user?.role);
+  // แสดงแล้ว 8 วินาที = ซ่อนเอง (เหมือนกด ×) · ไม่ซ่อนระหว่างเปิดดูรายการ หรือเมาส์ชี้/โฟกัสอยู่ที่แถบ
+  //  มีเวอร์ชันใหม่ = ซ่อนแล้วเตือนอีกครั้งรอบตรวจถัดไป · อัปเดตแล้ว = ถือว่าเห็นแล้ว ไม่ขึ้นซ้ำ
+  const visible = fresh || (just && items.length > 0);
+  useEffect(() => {
+    if (!visible || open || hold) return;
+    const t = setTimeout(() => { if (!fresh) seenNow(); setFresh(false); setJust(false); }, 8000);
+    return () => clearTimeout(t);
+  }, [visible, open, hold, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   // อัปเดตแล้ว แต่ไม่มีเรื่องของตำแหน่งนี้ = ไม่ขึ้นแถบ (มีเวอร์ชันใหม่ยังขึ้นให้กดอัปเดต)
   if (!fresh && (!just || !items.length)) return null;
   const shown = all ? items : items.slice(0, NOTES_SHOWN);
   return (
-    <div className={`update-bar ${app ? "is-app" : ""} ${open ? "is-open" : ""}`} role="status">
+    <div className={`update-bar ${app ? "is-app" : ""} ${open ? "is-open" : ""}`} role="status"
+      onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)}>
       {open && items.length > 0 && <div className="update-list" id="update-list">
         <p>มีอะไรใหม่{notes?.date ? ` · ${notes.date}` : ""}</p>
         <ul>{shown.map((x) => <li key={x}>{x}</li>)}</ul>

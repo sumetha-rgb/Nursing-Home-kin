@@ -4,14 +4,14 @@ import { ROLE_INFO, Role } from "./roles";
 export const ACTION_LABEL: Record<string, string> = {
   create: "เพิ่ม", update: "แก้ไข", delete: "ลบ", clear: "ล้างข้อมูล", replace: "แทนที่ทั้งหมด",
   login: "เข้าสู่ระบบ", login_failed: "เข้าสู่ระบบไม่สำเร็จ", change_password: "เปลี่ยนรหัสผ่าน",
-  register: "สมัครสมาชิก", approve: "อนุมัติบัญชี", reject: "ไม่อนุมัติบัญชี", permissions: "กำหนดสิทธิ์", export: "ส่งออกไฟล์", view_idcard: "เปิดดูรูปบัตรประชาชน", reset_password: "รีเซตรหัสผ่าน", acknowledge: "รับทราบแจ้งเตือน", checkin: "เช็คชื่อเข้างาน", checkout: "เช็คชื่อออกงาน",
+  register: "สมัครสมาชิก", approve: "อนุมัติบัญชี", reject: "ไม่อนุมัติบัญชี", role_perms: "ตั้งสิทธิ์ตามตำแหน่ง", permissions: "กำหนดสิทธิ์", export: "ส่งออกไฟล์", view_idcard: "เปิดดูรูปบัตรประชาชน", reset_password: "รีเซตรหัสผ่าน", acknowledge: "รับทราบแจ้งเตือน", checkin: "เช็คชื่อเข้างาน", checkout: "เช็คชื่อออกงาน",
 };
 
 /** กลุ่มตัวกรอง → action ที่อยู่ในกลุ่ม */
 export const ACTION_GROUPS: Record<string, string[]> = {
   "ต้องตรวจ": ["login_failed", "delete", "clear", "reject"],
   "เพิ่ม": ["create", "register"],
-  "แก้ไข": ["update", "approve", "replace", "acknowledge", "permissions"],
+  "แก้ไข": ["update", "approve", "replace", "acknowledge", "permissions", "role_perms"],
   "ลบ": ["delete", "clear", "reject"],
   "เปิดดูข้อมูลส่วนบุคคล": ["view_idcard", "export"],
   "บัญชีและการเข้าสู่ระบบ": ["login", "login_failed", "change_password", "reset_password", "checkin", "checkout"],

@@ -47,6 +47,9 @@ export const PERM_GROUPS: { title: string; items: Item[] }[] = [
   ] },
 ];
 
+/** สิทธิ์การทำงานที่อยู่ใต้เมนู (ปิดเมนู = ปิดสิทธิ์ย่อยด้วย) */
+export const PERM_SUB: Partial<Record<Perm, Perm[]>> = { rooms: ["rooms.move", "rooms.manage"], tasks: ["tasks.review"], contracts: ["contracts.delete"], billing: ["invoices.void"] };
+
 export const ALL_PERMS: Perm[] = PERM_GROUPS.flatMap((g) => g.items.map((i) => i.id));
 export const PERM_LABEL = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label]))) as Record<Perm, string>;
 
@@ -70,10 +73,21 @@ export const ROLE_PERMS: Record<Role, Perm[]> = {
   Physio: ["app.staff", "physio.record"],
 };
 
-/** สิทธิ์จริงของบัญชี */
-export function permsFor(role: Role, custom?: string[] | null): Perm[] {
+/**
+ * ค่าเริ่มต้นของตำแหน่ง: ที่ผู้บริหารตั้งในหน้า "สิทธิ์ตามตำแหน่ง" (ตาราง role_perms) · ไม่ได้ตั้ง = ตามโค้ด (ROLE_PERMS)
+ *  set = รายการจาก role_perms.perms (ส่งมาจาก server) · ผู้บริหารองค์กรได้ทุกสิทธิ์เสมอ
+ */
+export function defaultsOf(role: Role, set?: string[] | null): Perm[] {
   if (role === "Global Admin") return ALL_PERMS;
-  if (!custom) return ROLE_PERMS[role];
+  return set ? ALL_PERMS.filter((p) => set.includes(p)) : ROLE_PERMS[role];
+}
+/** ค่าเริ่มต้นของทุกตำแหน่งที่ตั้งเองไว้ (role → รายการสิทธิ์) · ตำแหน่งที่ไม่มี = ตามโค้ด */
+export type RoleSets = Partial<Record<Role, string[]>>;
+
+/** สิทธิ์จริงของบัญชี · custom = ติ๊กรายคน (staff_users.permissions) · roleSet = ค่าเริ่มต้นของตำแหน่งที่ตั้งเอง (role_perms) */
+export function permsFor(role: Role, custom?: string[] | null, roleSet?: string[] | null): Perm[] {
+  if (role === "Global Admin") return ALL_PERMS;
+  if (!custom) return defaultsOf(role, roleSet);
   return ALL_PERMS.filter((p) => custom.includes(p));
 }
 

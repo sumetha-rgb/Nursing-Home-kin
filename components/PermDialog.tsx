@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Modal } from "./ui";
-import { can, Perm, PERM_GROUPS, permsFor, ROLE_PERMS } from "@/lib/perms";
+import { can, Perm, PERM_GROUPS, PERM_SUB, permsFor, ROLE_PERMS } from "@/lib/perms";
 import { ROLE_INFO, Role, SessionUser } from "@/lib/roles";
 import type { UserRow } from "@/lib/session";
 
 /** สิทธิ์การทำงานอยู่ใต้เมนูที่เกี่ยวข้อง */
-const SUB: Partial<Record<Perm, Perm[]>> = { rooms: ["rooms.move", "rooms.manage"], tasks: ["tasks.review"], contracts: ["contracts.delete"], billing: ["invoices.void"] };
+const SUB = PERM_SUB;
 const SUB_IDS = new Set(Object.values(SUB).flat());
 const LABEL = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i]))) as Record<Perm, { id: Perm; label: string; hint?: string }>;
 
@@ -15,15 +15,18 @@ const LABEL = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.items.map((i) => [
  * สวิตช์ที่ต่างจากค่าเริ่มต้นของตำแหน่งมีป้าย "เพิ่มให้คนนี้" / "ปิดให้คนนี้"
  * ให้ได้เฉพาะสิทธิ์ที่ผู้แก้มีเอง · "ใช้ค่าเริ่มต้นของตำแหน่ง" = เลิกกำหนดรายคน (ตามตำแหน่งต่อไป แม้ภายหลังเปลี่ยนตำแหน่ง)
  */
-export default function PermDialog({ user, me, onClose, onSave }: {
-  user: UserRow | null; me: SessionUser | null; onClose: () => void; onSave: (perms: Perm[] | null) => void;
+export default function PermDialog({ user, me, roleDefaults, onClose, onSave }: {
+  user: UserRow | null; me: SessionUser | null;
+  /** ค่าเริ่มต้นของตำแหน่งที่ผู้บริหารตั้งไว้ (หน้า สิทธิ์ตามตำแหน่ง) · ไม่ส่ง = ตามโค้ด */
+  roleDefaults?: Partial<Record<Role, Perm[]>>;
+  onClose: () => void; onSave: (perms: Perm[] | null) => void;
 }) {
   const role = (user?.access_level ?? "Nurse") as Role;
   const [on, setOn] = useState<Set<Perm>>(new Set());
-  useEffect(() => { if (user) setOn(new Set(permsFor(role, user.permissions))); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (user) setOn(new Set(user.permissions ? permsFor(role, user.permissions) : (roleDefaults?.[role] ?? permsFor(role)))); }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
   const top = role === "Global Admin";
   const mine = (p: Perm) => can(me, p);
-  const defaults = new Set(ROLE_PERMS[role]);
+  const defaults = new Set(roleDefaults?.[role] ?? ROLE_PERMS[role]);
   const toggle = (p: Perm) => {
     const n = new Set(on);
     if (n.has(p)) { n.delete(p); (SUB[p] ?? []).forEach((s) => n.delete(s)); } else n.add(p);

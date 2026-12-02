@@ -98,7 +98,8 @@ export async function POST(req: NextRequest) {
         const list = Array.isArray(b.permissions) ? ALL_PERMS.filter((p) => b.permissions.includes(p) && can(me, p)) : null;
         if (list && me.role !== "Global Admin") {
           // สิทธิ์เดิมของคนนี้ที่ตัวเองไม่มี ห้ามถูกตัดทิ้งโดยไม่ตั้งใจ
-          for (const p of permsFor(t.access_level as Role, t.permissions)) if (!can(me, p) && !list.includes(p)) list.push(p);
+          const [rs] = (await sql`SELECT perms FROM role_perms WHERE role = ${t.access_level} AND branch_name IN (${t.branch_name ?? ""}, '') ORDER BY branch_name = '' LIMIT 1`) as { perms: string[] }[];
+          for (const p of permsFor(t.access_level as Role, t.permissions, rs?.perms)) if (!can(me, p) && !list.includes(p)) list.push(p);
         }
         await sql`UPDATE staff_users SET permissions = ${list}, updated_at = now() WHERE id = ${t.id}`;
         await log("permissions", { permissions: list ? list.map((p) => PERM_LABEL[p]).join(", ") : "ค่าเริ่มต้นของตำแหน่ง" });

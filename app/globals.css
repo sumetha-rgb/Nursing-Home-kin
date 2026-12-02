@@ -5154,3 +5154,99 @@ button.pv-who small { color:#8B6E3E; text-decoration:underline; text-underline-o
 .as2-who-do, .as2-who-do .as2-inline { min-width:0; }
 @media (max-width:1023px) { .as2-who-do .as2-inline { display:grid; gap:6px; } .as2-who-do select { width:100%; min-width:0; } }
 @media (max-width:1023px) { .as2-who-do .as2-inline { display:flex; flex-wrap:wrap; align-items:center; } .as2-who-do select { flex:1 1 100%; } }
+
+/* สิทธิ์ตามตำแหน่ง (ทีมและสิทธิ์การใช้งาน): ตาราง เมนู × ตำแหน่ง · คอลัมน์แรกติดซ้ายเวลาเลื่อน · ช่องที่แก้ยังไม่บันทึกเป็นสีเหลือง */
+.rp-wrap { overflow:auto; max-height:72vh; border:1px solid var(--border); border-radius:12px; background:#fff; }
+.rp { border-collapse:separate; border-spacing:0; width:100%; min-width:980px; font-size:13px; }
+.rp th, .rp td { border-bottom:1px solid #f0eadf; }
+.rp thead th { position:sticky; top:0; z-index:3; background:#fbf8f2; vertical-align:top; text-align:center; padding:10px 6px; border-bottom:1px solid var(--border); }
+.rp thead th.rp-l { z-index:4; left:0; text-align:left; vertical-align:bottom; color:#7a6a50; font-weight:500; }
+.rp-l { position:sticky; left:0; z-index:2; background:#fff; text-align:left; padding:7px 12px; min-width:250px; max-width:300px; font-weight:500; border-right:1px solid var(--border); }
+.rp-l small { display:block; font-weight:400; font-size:11.5px; color:#9a8a70; line-height:1.4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+tr.is-sub .rp-l { padding-left:28px; font-weight:400; }
+tr.is-sub .rp-l span::before { content:"└ "; color:#c9b994; }
+.rp-h { min-width:108px; }
+.rp-h b { display:block; font-size:13px; color:#3d2f1c; }
+.rp-h small { display:block; font-size:11px; color:#9a8a70; font-weight:400; }
+.rp-apps { display:flex; flex-wrap:wrap; justify-content:center; gap:3px; margin:5px 0; min-height:18px; }
+.rp-apps i { font-style:normal; font-size:10px; font-weight:500; background:var(--muted-bg); color:#73592f; border-radius:5px; padding:0 5px; }
+.rp-tag { display:inline-flex; gap:5px; align-items:center; font-style:normal; font-size:10.5px; font-weight:500; color:#8f8167; }
+.rp-tag.is-own { color:#8b6e3e; background:#f5ecd9; border-radius:999px; padding:0 7px; }
+.rp-tag button { border:0; background:none; color:#b23a30; text-decoration:underline; font-size:10.5px; padding:0; cursor:pointer; }
+.rp-h.is-diff { background:#fff4d6; }
+tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-size:12px; font-weight:600; color:#73592f; padding:6px 12px; letter-spacing:.02em; }
+.rp-c { text-align:center; padding:3px; }
+.rp-c button { width:26px; height:26px; border-radius:7px; border:1.5px solid #d9ccb3; background:#fff; color:#fff; font-size:14px; font-weight:700; line-height:1; cursor:pointer; }
+.rp-c button[aria-checked="true"] { background:var(--gold); border-color:var(--gold); }
+.rp-c button:disabled { cursor:default; }
+.rp-c button:disabled:not([aria-checked="true"]) { opacity:.45; }
+.rp-c.is-lock button[aria-checked="true"] { background:#cbbd9f; border-color:#cbbd9f; }
+.rp-c.is-diff { background:#fff4d6; }
+.rp tbody tr:hover td, .rp tbody tr:hover .rp-l { background:#fdfaf4; }
+.rp tbody tr:hover td.is-diff { background:#ffefc2; }
+.rp-bar { position:sticky; bottom:12px; z-index:5; margin-top:12px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; border-radius:12px; background:#3a3428; color:#f4ead6; box-shadow:0 10px 30px -10px #0006; }
+.rp-bar span { flex:1; min-width:180px; font-size:14px; }
+.rp-bar b { color:#fff; }
+/* สิทธิ์ตามตำแหน่ง: ความกว้างคงที่ ให้ 8 ตำแหน่งพอดีจอคอม */
+.rp { table-layout:fixed; min-width:1040px; }
+.rp thead th.rp-l, .rp .rp-l { width:240px; min-width:0; max-width:none; }
+.rp-h { min-width:0; }
+.rp-apps i { font-size:9.5px; }
+.rp { min-width:1000px; }
+.rp thead th.rp-l, .rp .rp-l { width:210px; }
+
+/* สิทธิ์ตามตำแหน่ง แบบทีละตำแหน่ง: แถบเลือกตำแหน่งด้านซ้าย · ด้านขวาสรุป (แอป เมนู สิทธิ์) แล้วสวิตช์แยกกลุ่ม */
+.rp-mode { display:inline-flex; border:1px solid var(--border); border-radius:10px; overflow:hidden; background:#fff; }
+.rp-mode button { padding:6px 14px; font-size:13px; color:#6b5a3f; border-right:1px solid var(--border); }
+.rp-mode button:last-child { border-right:0; }
+.rp-mode button[aria-pressed="true"] { background:#f5ecd9; color:#73592f; font-weight:600; }
+.rp2 { display:grid; grid-template-columns:220px minmax(0,1fr); gap:18px; align-items:start; }
+.rp2-roles { display:grid; gap:4px; position:sticky; top:84px; }
+.rp2-roles button { display:grid; text-align:left; padding:9px 12px; border-radius:12px; border:1px solid transparent; color:#3d2f1c; }
+.rp2-roles button:hover { background:#faf6ee; }
+.rp2-roles button[aria-selected="true"] { background:#f5ecd9; border-color:#e2d2b0; }
+.rp2-roles button[aria-selected="true"] .rp2-name { color:#73592f; }
+.rp2-name { display:flex; align-items:center; gap:6px; font-size:14px; font-weight:600; }
+.rp2-roles small { font-size:12px; color:#9a8a70; }
+.rp2-dot { width:8px; height:8px; border-radius:50%; background:#d99a1e; }
+.rp2-main { display:grid; gap:14px; min-width:0; }
+.rp2-head { display:flex; flex-wrap:wrap; gap:14px 24px; align-items:flex-start; justify-content:space-between; padding:14px 16px; border-radius:16px; background:#faf6ee; border:1px solid #efe5d2; }
+.rp2-who { display:grid; gap:4px; min-width:0; }
+.rp2-who h3 { margin:0; font-size:19px; font-weight:700; color:#2f2618; }
+.rp2-who h3 span { font-weight:400; color:#8a7457; font-size:15px; }
+.rp2-who p { margin:0; font-size:12.5px; color:#8a7457; }
+.rp2-tag { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:2px; }
+.rp2-reset { font-size:12px; color:#b23a30; text-decoration:underline; text-underline-offset:3px; }
+.rp2-sum { display:flex; flex-wrap:wrap; gap:10px; }
+.rp2-sum > span { display:grid; gap:2px; min-width:92px; padding:8px 12px; border-radius:12px; background:#fff; border:1px solid #efe5d2; }
+.rp2-sum small { font-size:11.5px; color:#9a8a70; }
+.rp2-sum b { font-size:20px; font-weight:700; color:#3d2f1c; line-height:1.2; }
+.rp2-apps { display:flex; flex-wrap:wrap; gap:4px; font-size:13px !important; font-weight:500 !important; }
+.rp2-apps i { font-style:normal; background:#f5ecd9; color:#73592f; border-radius:6px; padding:1px 7px; }
+.rp2-n { float:right; font-weight:500; color:#9a8a70; font-size:11.5px; }
+.rp2-grid .perm-row.is-off .perm-t { color:#9a8a70; }
+.rp2-grid .perm-row.is-on .perm-t { color:#2f2618; }
+.rp-hbtn { display:grid; justify-items:center; width:100%; padding:2px; border-radius:8px; }
+.rp-hbtn:hover { background:#f5ecd9; }
+@media (max-width:900px) {
+  .rp2 { grid-template-columns:1fr; }
+  .rp2-roles { position:static; display:flex; overflow-x:auto; gap:6px; padding-bottom:4px; }
+  .rp2-roles button { flex:none; border-color:var(--border); }
+}
+
+/* สิทธิ์ตามตำแหน่ง (จัดใหม่ 2 ธ.ค. 2569): แถบตำแหน่งด้านบน · กล่องสวิตช์เรียงแบบคอลัมน์ ไม่มีช่องว่างระหว่างกล่อง */
+.rp3 { display:grid; gap:14px; }
+.rp3-tabs { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; }
+.rp3-tabs button { display:grid; gap:1px; text-align:left; padding:9px 12px; border-radius:12px; border:1px solid var(--border); background:#fff; color:#3d2f1c; }
+.rp3-tabs button:hover { border-color:#d9c7a0; background:#fdfaf4; }
+.rp3-tabs button[aria-selected="true"] { background:#f5ecd9; border-color:#c9a96a; box-shadow:inset 0 0 0 1px #c9a96a; }
+.rp3-tabs button.is-diff { border-color:#e2b35c; }
+.rp3-name { display:flex; align-items:center; gap:6px; font-size:14px; font-weight:600; }
+.rp3-tabs button[aria-selected="true"] .rp3-name { color:#73592f; }
+.rp3-tabs small { font-size:11.5px; color:#9a8a70; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rp3-grid { columns:3 300px; column-gap:14px; }
+.rp3-grid > .perm-box { break-inside:avoid; display:block; margin-bottom:14px; }
+.rp3-grid .perm-row.is-off .perm-t { color:#9a8a70; }
+.rp3-grid .perm-row.is-on .perm-t { color:#2f2618; }
+@media (min-width:1200px) { .rp3-tabs { grid-template-columns:repeat(8, minmax(0, 1fr)); } .rp3-tabs button { padding:8px 10px; } }
+.rp3-tabs small.is-own { color:#8b6e3e; font-weight:600; }

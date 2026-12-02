@@ -1440,3 +1440,17 @@ CREATE TABLE IF NOT EXISTS resident_supply_moves (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS resident_supply_moves_res ON resident_supply_moves (resident_id, created_at DESC);
+
+-- สิทธิ์ตามตำแหน่ง (2 ธ.ค. 2569): ตั้งค่าเริ่มต้นของแต่ละตำแหน่งที่หน้า "ทีมและสิทธิ์การใช้งาน" (/api/roleperms)
+--  branch_name = "" ทุกสาขา (ผู้บริหารองค์กรตั้ง) · ชื่อสาขา = เฉพาะสาขานั้น (ผู้จัดการสาขาตั้ง ทับค่าทุกสาขา)
+--  ลำดับที่ใช้: ค่าของสาขา → ค่าทุกสาขา → ค่าในโค้ด (ROLE_PERMS) · ผู้บริหารองค์กรได้ทุกสิทธิ์เสมอ (ไม่มีแถว)
+--  คนที่ติ๊กสิทธิ์รายคนไว้ (staff_users.permissions) ไม่เปลี่ยนตาม
+CREATE TABLE IF NOT EXISTS role_perms (
+  role        text NOT NULL,
+  branch_name text NOT NULL DEFAULT '',
+  perms       text[] NOT NULL,
+  updated_by  text,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (role, branch_name)
+);
+COMMENT ON TABLE role_perms IS 'ค่าเริ่มต้นสิทธิ์ของแต่ละตำแหน่ง (ทับค่าในโค้ด)';

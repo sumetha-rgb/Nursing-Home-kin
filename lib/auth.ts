@@ -55,11 +55,12 @@ export async function currentUser(req: NextRequest): Promise<SessionUser | null>
   const token = req.cookies.get(COOKIE)?.value;
   if (!token) return null;
   const [u] = await sql`
-    SELECT u.id, u.full_name, u.email, u.access_level, u.branch_name, u.permissions
+    SELECT u.id, u.full_name, u.email, u.access_level, u.branch_name, u.permissions,
+      (SELECT r.perms FROM role_perms r WHERE r.role = u.access_level AND r.branch_name IN (coalesce(u.branch_name, ''), '') ORDER BY r.branch_name = '' LIMIT 1) AS role_perms
     FROM sessions s JOIN staff_users u ON u.id = s.user_id
     WHERE s.id = ${tokenId(token)} AND s.expires_at > now() AND u.status = 'ทำงาน'`;
   if (!u || !ROLES.includes(u.access_level as Role)) return null;
-  const me: SessionUser = { id: u.id, name: u.full_name, email: u.email, role: u.access_level as Role, branch: u.branch_name ?? "", perms: permsFor(u.access_level as Role, u.permissions) };
+  const me: SessionUser = { id: u.id, name: u.full_name, email: u.email, role: u.access_level as Role, branch: u.branch_name ?? "", perms: permsFor(u.access_level as Role, u.permissions, u.role_perms) };
   // ผู้บริหารเลือก "ดูในฐานะสาขา": ทุก API เห็นและบันทึกเหมือนผู้จัดการสาขานั้น (ตรวจชื่อสาขาตอนตั้งค่าแล้ว) · สิทธิ์เมนูคงเดิม
   const view = me.role === "Global Admin" ? unpackView(req.cookies.get(VIEW_COOKIE)?.value ?? "") : "";
   return view ? { ...me, role: "Branch Admin", branch: view, viewAs: "Global Admin" } : me;

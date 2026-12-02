@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   if (tooManyAttempts(email)) return NextResponse.json({ error: "ลองผิดหลายครั้งเกินไป กรุณารอ 10 นาทีแล้วลองใหม่" }, { status: 429 });
 
   const [u] = await sql`
-    SELECT id, password_hash, status, full_name AS name, email, access_level AS role, branch_name AS branch, permissions,
+    SELECT id, password_hash, status, full_name AS name, email, access_level AS role, branch_name AS branch, permissions, (SELECT r.perms FROM role_perms r WHERE r.role = staff_users.access_level AND r.branch_name IN (coalesce(staff_users.branch_name, ''), '') ORDER BY r.branch_name = '' LIMIT 1) AS role_perms,
       to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI') AS since
     FROM staff_users WHERE lower(email) = ${email}`;
   if (!u || !(await verifyPassword(password, u.password_hash))) {
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   if (u.status !== "ทำงาน") return NextResponse.json({ error: `บัญชีนี้ถูกระงับ (${u.status})` }, { status: 403 });
 
   clearFailures(email);
-  const user = { id: u.id, name: u.name, email: u.email, role: u.role as Role, branch: u.branch ?? "", perms: permsFor(u.role as Role, u.permissions) };
+  const user = { id: u.id, name: u.name, email: u.email, role: u.role as Role, branch: u.branch ?? "", perms: permsFor(u.role as Role, u.permissions, u.role_perms) };
   await audit(req, user, [{ area: "auth", action: "login", recordId: u.id, summary: email }]);
   const res = NextResponse.json({ user: await checkBranch(user) });
   await startSession(res, u.id, body.remember !== false);
