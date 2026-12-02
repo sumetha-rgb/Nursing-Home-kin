@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NOTES_SHOWN, notesFor, RELEASE, type Release } from "@/lib/releaseNotes";
 import { useSession } from "@/lib/session";
 
@@ -16,6 +16,8 @@ const EVERY = 5 * 60 * 1000;
  *  เปิดแอปครั้งแรกหลังมีเวอร์ชันใหม่ (รวมเข้าสู่ระบบใหม่) = "อัปเดตแล้ว · มีอะไรใหม่" 1 ครั้งต่อเครื่องต่อเวอร์ชัน (จำในเครื่อง) · ?preview-updated = ดูตัวอย่าง
  */
 const SEEN = "kin.seen-build";
+/** แถบแสดงกี่ ms แล้วซ่อนเอง (หลอดเวลาด้านล่างแถบลดลงตามนี้) */
+const HIDE_MS = 8000;
 export default function UpdateBar() {
   const [fresh, setFresh] = useState(false);
   const [notes, setNotes] = useState<Release | null>(null);
@@ -28,6 +30,9 @@ export default function UpdateBar() {
   const [just, setJust] = useState(false);
   /** เมาส์ชี้ / โฟกัสอยู่ที่แถบ = ยังไม่ซ่อนเอง */
   const [hold, setHold] = useState(false);
+  /** เวลาที่เหลือก่อนซ่อนเอง (ms) · หยุดนับระหว่างเปิดดูรายการ/เมาส์ชี้ แล้วนับต่อจากที่ค้าง (ตรงกับหลอดเวลา) */
+  const left = useRef(HIDE_MS);
+  const since = useRef(0);
   useEffect(() => {
     setApp(/^\/(staff|pharmacy)/.test(window.location.pathname)); setPath(window.location.pathname);
     // อัปเดตแล้ว: เวอร์ชันนี้ยังไม่เคยแสดงในเครื่องนี้ → บอกมีอะไรใหม่ 1 ครั้ง
@@ -68,13 +73,15 @@ export default function UpdateBar() {
   }, []);
   const seenNow = () => { try { if (MINE) localStorage.setItem(SEEN, MINE); } catch { /* ไม่จำก็ได้ */ } };
   const items = notesFor(notes, path, user?.role);
-  // แสดงแล้ว 8 วินาที = ซ่อนเอง (เหมือนกด ×) · ไม่ซ่อนระหว่างเปิดดูรายการ หรือเมาส์ชี้/โฟกัสอยู่ที่แถบ
+  // แสดงแล้ว 8 วินาที (HIDE_MS) = ซ่อนเอง · หลอดเวลาลดลงจนหมด (เหมือนกด ×) · ไม่ซ่อนระหว่างเปิดดูรายการ หรือเมาส์ชี้/โฟกัสอยู่ที่แถบ
   //  มีเวอร์ชันใหม่ = ซ่อนแล้วเตือนอีกครั้งรอบตรวจถัดไป · อัปเดตแล้ว = ถือว่าเห็นแล้ว ไม่ขึ้นซ้ำ
   const visible = fresh || (just && items.length > 0);
   useEffect(() => {
-    if (!visible || open || hold) return;
-    const t = setTimeout(() => { if (!fresh) seenNow(); setFresh(false); setJust(false); }, 8000);
-    return () => clearTimeout(t);
+    if (!visible) { left.current = HIDE_MS; return; }
+    if (open || hold) return;
+    since.current = Date.now();
+    const t = setTimeout(() => { if (!fresh) seenNow(); setFresh(false); setJust(false); }, left.current);
+    return () => { clearTimeout(t); left.current = Math.max(0, left.current - (Date.now() - since.current)); };
   }, [visible, open, hold, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   // อัปเดตแล้ว แต่ไม่มีเรื่องของตำแหน่งนี้ = ไม่ขึ้นแถบ (มีเวอร์ชันใหม่ยังขึ้นให้กดอัปเดต)
   if (!fresh && (!just || !items.length)) return null;
@@ -88,6 +95,7 @@ export default function UpdateBar() {
         {items.length > shown.length && <button type="button" className="update-all" onClick={() => setAll(true)}>ดูอีก {items.length - shown.length} เรื่อง ›</button>}
         <small>อัปเดตแล้วข้อมูลที่กรอกไว้ไม่หาย</small>
       </div>}
+      <i className="update-timer" aria-hidden style={{ animationDuration: `${HIDE_MS}ms`, animationPlayState: open || hold ? "paused" : "running" }} />
       <div className="update-row">
         <span className="update-dot" aria-hidden="true" />
         <b className="update-title">{fresh ? "มีเวอร์ชันใหม่" : "อัปเดตแล้ว"}{notes?.date ? <small> · {notes.date}</small> : null}</b>

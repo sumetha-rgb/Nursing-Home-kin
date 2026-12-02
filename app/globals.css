@@ -5250,3 +5250,9 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .rp3-grid .perm-row.is-on .perm-t { color:#2f2618; }
 @media (min-width:1200px) { .rp3-tabs { grid-template-columns:repeat(8, minmax(0, 1fr)); } .rp3-tabs button { padding:8px 10px; } }
 .rp3-tabs small.is-own { color:#8b6e3e; font-weight:600; }
+
+/* แถบอัปเดต: หลอดเวลาด้านล่าง ลดจากเต็มจนหมดใน 8 วินาที แล้วแถบซ่อนเอง · หยุดค้างระหว่างเปิดดูรายการหรือเมาส์ชี้ */
+.update-bar { position:fixed; overflow:hidden; }
+.update-timer { position:absolute; left:0; right:0; bottom:0; height:3px; background:#e0b768; transform-origin:left center; animation-name:update-shrink; animation-timing-function:linear; animation-fill-mode:forwards; pointer-events:none; }
+@keyframes update-shrink { from { transform:scaleX(1); } to { transform:scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .update-timer { display:none; } }
