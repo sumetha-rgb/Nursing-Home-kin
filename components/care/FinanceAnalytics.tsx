@@ -9,7 +9,7 @@ import { CONTRACTS, RESIDENTS } from "@/lib/mock";
 import { useApp } from "@/lib/app";
 import { exportInvoiceLines, exportPayments, OwingAt, useOwingAt, usePaidDays } from "@/lib/billingExport";
 import { useSession } from "@/lib/session";
-import { useBranchInfo } from "../views/Billing";
+import { useBranchInfo } from "../views/billingShared";
 import Receivables from "../billing/Receivables";
 import StatusExport from "../billing/StatusExport";
 import { revenueIn } from "@/lib/servicePeriod";

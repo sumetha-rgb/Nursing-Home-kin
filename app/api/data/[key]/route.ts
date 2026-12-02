@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql, validKey } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
@@ -482,7 +482,13 @@ export async function GET(req: NextRequest, { params }: { params: { key: string 
   const a = await access(req, params.key);
   if (!a.s) return a.res;
   try { await generateDaily(params.key, a.s); } catch (e) { console.error("[generateDaily]", e); }
-  return NextResponse.json(await list(params.key, a.s, a.branch, a.me));
+  // ETag: ข้อมูลไม่เปลี่ยนจากที่เครื่องนี้มีอยู่ = ตอบ 304 ไม่ส่งข้อมูลซ้ำ (หน้าเว็บดึงใหม่ทุก 20 วินาที · เบราว์เซอร์ใช้ของเดิมให้เอง)
+  //  private, no-cache = เก็บไว้เฉพาะเบราว์เซอร์ของผู้ใช้คนนี้ และถาม server ทุกครั้ง (ไม่ใช้ของเก่าโดยไม่ถาม)
+  const body = JSON.stringify(await list(params.key, a.s, a.branch, a.me));
+  const tag = `W/"${createHash("sha1").update(body).digest("base64url")}"`;
+  const headers = { "Content-Type": "application/json", "Cache-Control": "private, no-cache", ETag: tag, Vary: "Cookie" };
+  if (req.headers.get("if-none-match") === tag) return new NextResponse(null, { status: 304, headers });
+  return new NextResponse(body, { headers });
 }
 
 export async function POST(req: NextRequest, { params }: { params: { key: string } }) {

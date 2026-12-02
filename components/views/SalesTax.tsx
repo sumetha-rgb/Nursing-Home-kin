@@ -13,7 +13,7 @@ import CsvIcon from "../CsvIcon";
 import { COMPANY, PageHeader } from "../ui";
 import { PrintModal } from "../print/Docs";
 import { RangePicker, quickRanges, spanTh, todayBkk } from "../PeriodPicker";
-import { useBranchInfo } from "./Billing";
+import { useBranchInfo } from "./billingShared";
 import { useBranchNames } from "@/lib/branches";
 import { creditOf, docDate, money, parseItems, payTake, vatOf } from "@/lib/billing";
 import { downloadCsv } from "@/lib/store";

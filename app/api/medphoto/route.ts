@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadRows, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { can } from "@/lib/perms";
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
     const rows = (me.role === "Global Admin"
       ? await sql`SELECT ref_id, photo FROM med_photos WHERE kind = ${kind} AND ref_id = ANY(${ids})`
       : await sql`SELECT ref_id, photo FROM med_photos WHERE kind = ${kind} AND ref_id = ANY(${ids}) AND (branch_name = ${me.branch} OR branch_name IS NULL)`) as { ref_id: string; photo: string }[];
-    return NextResponse.json({ photos: Object.fromEntries(rows.map((r) => [r.ref_id, r.photo])) });
+    return NextResponse.json({ photos: Object.fromEntries((await loadRows(rows, ["photo"])).map((r) => [r.ref_id, r.photo])) });
   } catch (e) {
     console.error("[api/medphoto]", e);
     return bad("database error", 500);
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
   if (!photo.startsWith("data:image/")) return bad("กรุณาถ่ายรูปก่อนบันทึก");
   if (photo.length > 900_000) return bad("รูปมีขนาดใหญ่เกินไป กรุณาถ่ายใหม่");
   try {
-    await sql`INSERT INTO med_photos (kind, ref_id, branch_name, photo, taken_by) VALUES (${kind}, ${id}, ${me.role === "Global Admin" ? null : me.branch}, ${photo}, ${me.name})
+    await sql`INSERT INTO med_photos (kind, ref_id, branch_name, photo, taken_by) VALUES (${kind}, ${id}, ${me.role === "Global Admin" ? null : me.branch}, ${await saveFile(photo, "meds")}, ${me.name})
       ON CONFLICT (kind, ref_id) DO UPDATE SET photo = EXCLUDED.photo, taken_by = EXCLUDED.taken_by, created_at = now()`;
     return NextResponse.json({ ok: true });
   } catch (e) {

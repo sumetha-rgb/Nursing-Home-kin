@@ -1,7 +1,7 @@
 "use client";
 import { contractVat, money, svcNet } from "@/lib/billing";
 import { downloadCsv } from "@/lib/store";
-import { contractMonthTotal, prepaidMonths } from "../views/Billing";
+import { contractMonthTotal, prepaidMonths } from "../views/billingShared";
 import { contractLines } from "../print/Docs";
 
 /**

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { loadFile, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -237,6 +238,7 @@ export async function GET(req: NextRequest) {
         // รูปงาน: JSON array (หลายรูป) หรือ data URL เดียว (แบบเดิม) · i = ลำดับรูป
         let src = String((work ? v.work_photo : v.checkin_photo) ?? "");
         if (work && src.startsWith("[")) { try { src = String((JSON.parse(src) as string[])[Math.max(0, Number(q.get("i")) || 0)] ?? ""); } catch { src = ""; } }
+        src = (await loadFile(src)) ?? "";
         const m = src.match(/^data:(image\/[a-z]+);base64,(.+)$/);
         if (!m) return bad("ไม่พบรูป", 404);
         return new NextResponse(Buffer.from(m[2], "base64"), { headers: { "Content-Type": m[1], "Cache-Control": "private, max-age=86400" } });
@@ -335,7 +337,7 @@ export async function GET(req: NextRequest) {
         const [d] = (await sql`SELECT file_name, file_data, branch_name FROM official_documents WHERE id = ${q.get("id") ?? ""}`) as Record<string, string>[];
         if (!d?.file_data) return bad("ยังไม่มีไฟล์แนบ", 404);
         if (scoped(me) && d.branch_name && d.branch_name !== me.branch) return forbidden();
-        return NextResponse.json({ name: d.file_name, data: d.file_data });
+        return NextResponse.json({ name: d.file_name, data: await loadFile(d.file_data) });
       }
       case "doc_settings": {
         const rows = (await sql`SELECT key, value FROM doc_settings`) as { key: string; value: string }[];
@@ -430,7 +432,7 @@ export async function POST(req: NextRequest) {
         // นักกายภาพ: ต้องเช็คอิน (รูปข้างเตียง) ก่อน และส่งรูปงานตอนบันทึก · ผู้จัดการที่บันทึกจากระบบจัดการไม่บังคับ
         // รูปงาน 1–10 รูป (เก็บเป็น JSON array ในช่อง work_photo)
         const photos = (Array.isArray(b.photos) ? b.photos : [b.photo]).map(imgOf).filter(Boolean).slice(0, 10);
-        const visitId = text(b.visitId, 80), workPhoto = photos.length ? JSON.stringify(photos) : "";
+        const visitId = text(b.visitId, 80), workPhoto = photos.length ? JSON.stringify(await Promise.all(photos.map((p) => saveFile(p, "physio")))) : "";
         if (me.role === "Physio" || visitId) {
           const [v] = (await sql`SELECT id FROM physio_visits WHERE id = ${visitId} AND course_id = ${c.id} AND note_id IS NULL AND therapist_id = ${me.id}`) as { id: string }[];
           if (!v) return bad("กรุณาเช็คอิน (ถ่ายรูปข้างเตียง) ก่อนบันทึกกายภาพ");
@@ -461,8 +463,9 @@ export async function POST(req: NextRequest) {
             return forbidden("วันนี้ไม่ใช่นัดของคุณ · ถ้าต้องทำแทน ให้ผู้จัดการหรือฝ่ายขายจัดคนทำแทนให้ก่อน");
         }
         if (Number(c.used) >= Number(c.total)) return bad("คอร์สนี้ใช้ครบจำนวนครั้งแล้ว", 409);
-        const photo = imgOf(b.photo);
-        if (!photo) return bad("กรุณาถ่ายรูปเช็คอิน");
+        const shot = imgOf(b.photo);
+        if (!shot) return bad("กรุณาถ่ายรูปเช็คอิน");
+        const photo = await saveFile(shot, "physio");
         // เช็คอินซ้ำวันเดียวกัน (ยังไม่บันทึก) = ถ่ายรูปใหม่และเริ่มเวลาใหม่
         const again = (await sql(`UPDATE physio_visits SET checkin_photo = $1, checkin_at = now() WHERE course_id = $2 AND therapist_id = $3 AND note_id IS NULL
             AND (checkin_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY} RETURNING id, ${HM("checkin_at")} AS at`, [photo, c.id, me.id])) as { id: string; at: string }[];
@@ -1012,7 +1015,7 @@ export async function POST(req: NextRequest) {
         const [d] = (await sql`SELECT id, title, branch_name FROM official_documents WHERE id = ${String(b.id ?? "")}`) as Record<string, string>[];
         if (!d) return bad("ไม่พบเอกสาร", 404);
         if (scoped(me) && d.branch_name && d.branch_name !== me.branch) return forbidden();
-        await sql`UPDATE official_documents SET file_name = ${text(b.name, 200) || "ไฟล์แนบ"}, file_data = ${data}, updated_at = now() WHERE id = ${d.id}`;
+        await sql`UPDATE official_documents SET file_name = ${text(b.name, 200) || "ไฟล์แนบ"}, file_data = ${await saveFile(data, "docs")}, updated_at = now() WHERE id = ${d.id}`;
         await audit(req, me, [{ area: "docs", action: "update", recordId: d.id, summary: `แนบไฟล์ · ${d.title}`, branch: d.branch_name }]);
         return NextResponse.json({ ok: true });
       }

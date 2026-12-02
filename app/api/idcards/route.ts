@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadFile, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -36,7 +37,7 @@ export async function GET(req: NextRequest) {
   if (q.get("check")) return NextResponse.json({ employer: !!c.employer_id_photo, resident: !!c.resident_id_photo });
   if (c.employer_id_photo || c.resident_id_photo)
     await audit(req, o.me, [{ area: "contracts", action: "view_idcard", recordId: c.id, summary: `${c.contract_no ?? ""} · ${c.resident_name ?? ""} · เปิดดูรูปบัตรประชาชน`, branch: c.branch_name }]);
-  return NextResponse.json({ employer: c.employer_id_photo, resident: c.resident_id_photo });
+  return NextResponse.json({ employer: await loadFile(c.employer_id_photo), resident: await loadFile(c.resident_id_photo) });
 }
 
 export async function POST(req: NextRequest) {
@@ -53,6 +54,9 @@ export async function POST(req: NextRequest) {
     if (old.c) { employer ??= old.c.employer_id_photo ?? undefined; resident ??= old.c.resident_id_photo ?? undefined; }
   }
   if (employer === undefined && resident === undefined) return NextResponse.json({ ok: true });
+  // รูปใหม่ (data URL) เก็บใน Vercel Blob แบบส่วนตัว · รูปที่คัดลอกจากสัญญาเดิมใช้ไฟล์เดิม
+  if (employer) employer = await saveFile(employer, "idcards");
+  if (resident) resident = await saveFile(resident, "idcards");
   await sql`UPDATE contracts SET
       employer_id_photo = ${employer === undefined ? c.employer_id_photo : employer || null},
       resident_id_photo = ${resident === undefined ? c.resident_id_photo : resident || null},

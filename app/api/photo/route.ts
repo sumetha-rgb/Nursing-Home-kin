@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadFile, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
       if (!o || o.branch !== me.branch) return forbidden();
     }
     const [p] = (await sql`SELECT photo FROM profile_photos WHERE kind = ${kind} AND ref_id = ${id}`) as { photo: string }[];
-    const m = p?.photo.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    const m = (await loadFile(p?.photo))?.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
     if (!m) return new NextResponse(null, { status: 404 });
     return new NextResponse(Buffer.from(m[2], "base64"), { headers: { "Content-Type": m[1], "Cache-Control": "private, max-age=86400" } });
   } catch (e) {
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest) {
     const photo = typeof b.photo === "string" ? b.photo : "";
     if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) return bad("ไฟล์รูปไม่ถูกต้อง");
     if (photo.length > MAX) return bad("รูปใหญ่เกินไป");
-    await sql`INSERT INTO profile_photos (kind, ref_id, photo, updated_by) VALUES (${kind}, ${id}, ${photo}, ${me.name})
+    await sql`INSERT INTO profile_photos (kind, ref_id, photo, updated_by) VALUES (${kind}, ${id}, ${await saveFile(photo, "profiles")}, ${me.name})
       ON CONFLICT (kind, ref_id) DO UPDATE SET photo = EXCLUDED.photo, updated_by = EXCLUDED.updated_by, updated_at = now()`;
     await audit(req, me, [{ area, action: "update", recordId: id, summary: `เปลี่ยนรูปโปรไฟล์ · ${o.name}`, branch: o.branch }]);
     return NextResponse.json({ ok: true, v: Math.floor(Date.now() / 1000) });

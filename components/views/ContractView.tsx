@@ -11,7 +11,7 @@ import { invoiceHandoff } from "@/lib/handoff";
 import { bkkToday, nextCycle, thDateText } from "@/lib/servicePeriod";
 import { isNoAllergy } from "@/lib/medicalLists";
 import { contractLines, contractRoomTitle, longDate } from "../print/Docs";
-import { contractMonthTotal, prepaidMonths } from "./Billing";
+import { contractMonthTotal, prepaidMonths } from "./billingShared";
 
 const has = (v?: string | null) => !!v && v.trim() !== "" && v.trim() !== "-";
 const num = (v?: string | null) => Number(String(v ?? "").replace(/,/g, "")) || 0;

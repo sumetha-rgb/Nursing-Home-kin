@@ -15,10 +15,10 @@ import { canSalesTax, canSettings } from "@/lib/settingsAccess";
 /** แต่ละหน้าโหลดตอนเปิดใช้เท่านั้น (หน้าแรกไม่ต้องรอโค้ดของทุกเมนู) */
 const view = (load: () => Promise<() => JSX.Element>) =>
   dynamic(load, { loading: () => <p className="py-16 text-center text-sm text-gold-500">กำลังโหลด…</p> });
-const Contracts = view(() => import("@/components/views/Core").then((m) => m.Contracts));
-const Residents = view(() => import("@/components/views/Core").then((m) => m.Residents));
-const TasksTable = view(() => import("@/components/views/Core").then((m) => m.TasksTable));
-const Workflow = view(() => import("@/components/views/Core").then((m) => m.Workflow));
+const Contracts = view(() => import("@/components/views/Contracts").then((m) => m.Contracts));
+const Residents = view(() => import("@/components/views/Residents").then((m) => m.Residents));
+const TasksTable = view(() => import("@/components/views/TasksTable").then((m) => m.TasksTable));
+const Workflow = view(() => import("@/components/views/Workflow").then((m) => m.Workflow));
 const DailyTasks = view(() => import("@/components/views/Daily").then((m) => m.DailyTasks));
 const FacilityTasks = view(() => import("@/components/views/Tasks").then((m) => m.FacilityTasks));
 const MasterTasks = view(() => import("@/components/views/Tasks").then((m) => m.MasterTasks));

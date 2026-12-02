@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import CsvIcon from "../CsvIcon";
 import { MetricGrid, MonthField, Section } from "../ui";
 import { money } from "@/lib/billing";
-import { contractMonthTotal } from "../views/Billing";
+import { contractMonthTotal } from "../views/billingShared";
 import { downloadCsv } from "@/lib/store";
 
 /**

@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import { COMPANY, Section } from "../ui";
-import { useBranchInfo } from "../views/Billing";
+import { useBranchInfo } from "../views/billingShared";
 import { buCatOf } from "@/lib/bu";
 import { creditOf, money, parseItems, payTake } from "@/lib/billing";
 import { useApp } from "@/lib/app";

@@ -15,7 +15,7 @@ import Icon from "../Icon";
 import { APPOINTMENTS, DOCS, HEALTH, RESIDENTS } from "@/lib/mock";
 import { ApptSlip, DocFoot, DocHead, longDate, Paper, PrintModal } from "../print/Docs";
 import { docDate } from "@/lib/billing";
-import { useBranchInfo } from "./Billing";
+import { useBranchInfo } from "./billingShared";
 import { downloadCsv, useCrud } from "@/lib/store";
 import { useApp } from "@/lib/app";
 import ResidentProfile from "../care/ResidentProfile";

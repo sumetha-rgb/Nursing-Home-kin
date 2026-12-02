@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadFile, loadRows, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -192,7 +193,7 @@ export async function GET(req: NextRequest) {
         const [r] = (await sql`SELECT photo, branch_name FROM facility_logs WHERE id = ${qs.get("id") ?? ""}`) as { photo: string | null; branch_name: string }[];
         if (!r) return bad("ไม่พบบันทึก", 404);
         if (scoped(me) && r.branch_name !== me.branch) return forbidden();
-        return NextResponse.json({ photo: r.photo });
+        return NextResponse.json({ photo: await loadFile(r.photo) });
       }
       case "my_reviews": {
         const rows = await sql(`SELECT id, work_date::text AS date, task_name AS task, resident_name AS name, review_stars AS stars, review_note AS note, reviewed_by AS by,
@@ -227,7 +228,7 @@ export async function GET(req: NextRequest) {
         const [u] = (await sql`SELECT photo, branch_name FROM family_updates WHERE id = ${String(qs.get("id") ?? "")}`) as Record<string, string>[];
         if (!u) return bad("ไม่พบรายการ", 404);
         if (scoped(me) && u.branch_name !== me.branch) return forbidden();
-        return NextResponse.json({ photo: u.photo });
+        return NextResponse.json({ photo: await loadFile(u.photo) });
       }
       case "family_updates": {
         if (!can(me, "app.staff") && !can(me, "residents")) return forbidden();
@@ -266,13 +267,13 @@ export async function GET(req: NextRequest) {
         const ids = (qs.get("ids") ?? "").split(",").map((x) => x.trim()).filter(Boolean).slice(0, 50);
         if (!ids.length) return NextResponse.json({ photos: {} });
         const rows = (await sql(`SELECT id, photo FROM daily_tasks WHERE id = ANY($1) AND photo IS NOT NULL ${scoped(me) ? "AND branch_name = $2" : ""}`, scoped(me) ? [ids, me.branch] : [ids])) as { id: string; photo: string }[];
-        return NextResponse.json({ photos: Object.fromEntries(rows.map((r) => [r.id, r.photo])) });
+        return NextResponse.json({ photos: Object.fromEntries((await loadRows(rows, ["photo"])).map((r) => [r.id, r.photo])) });
       }
       case "task_photo": {
         const [t] = (await sql`SELECT branch_name, photo, share_family AS share, review_stars AS stars, review_note AS rnote, reviewed_by AS rby, to_char(photo_at AT TIME ZONE 'Asia/Bangkok', 'DD/MM/') || (extract(year FROM photo_at AT TIME ZONE 'Asia/Bangkok')::int + 543) || to_char(photo_at AT TIME ZONE 'Asia/Bangkok', ' HH24:MI') AS at FROM daily_tasks WHERE id = ${qs.get("id") ?? ""}`) as Record<string, string | null>[];
         if (!t) return bad("ไม่พบงานนี้", 404);
         if (scoped(me) && t.branch_name !== me.branch) return forbidden();
-        return NextResponse.json({ photo: t.photo, at: t.at, share: t.share, stars: t.stars, note: t.rnote, by: t.rby });
+        return NextResponse.json({ photo: await loadFile(t.photo), at: t.at, share: t.share, stars: t.stars, note: t.rnote, by: t.rby });
       }
       case "turning_risk": {
         // เสี่ยงแผลกดทับ: Braden ต่ำกว่า 13 หรือติดเตียง (ประเมินแรกรับ) · ยังพักอยู่
@@ -356,7 +357,7 @@ export async function POST(req: NextRequest) {
     }
     const id = crypto.randomUUID();
     await sql`INSERT INTO facility_logs (id, task_id, task_name, branch_name, done_by, done_by_id, work_date, photo, note)
-              VALUES (${id}, ${f.id}, ${f.task_name}, ${branch}, ${me.name}, ${me.id}, (now() AT TIME ZONE 'Asia/Bangkok')::date, ${photo}, ${note || null})`;
+              VALUES (${id}, ${f.id}, ${f.task_name}, ${branch}, ${me.name}, ${me.id}, (now() AT TIME ZONE 'Asia/Bangkok')::date, ${await saveFile(photo, "facility")}, ${note || null})`;
     await audit(req, me, [{ area: "facility", action: "update", recordId: f.id, summary: `ทำงานส่วนกลางแล้ว · ${f.task_name}`, branch }]);
     return NextResponse.json({ ok: true, id });
   }
@@ -388,7 +389,7 @@ export async function POST(req: NextRequest) {
     if (scoped(me) && r.branch_name !== me.branch) return forbidden();
     const id = crypto.randomUUID();
     await sql`INSERT INTO family_updates (id, resident_id, resident_name, branch_name, body, photo, posted_by)
-              VALUES (${id}, ${r.id}, ${r.full_name}, ${r.branch_name}, ${text || null}, ${photo}, ${me.name})`;
+              VALUES (${id}, ${r.id}, ${r.full_name}, ${r.branch_name}, ${text || null}, ${await saveFile(photo, "family")}, ${me.name})`;
     await audit(req, me, [{ area: "family_updates", action: "create", recordId: id, summary: `อัปเดตถึงครอบครัว · ${r.full_name}${photo ? " (มีรูป)" : ""}`, branch: r.branch_name }]);
     return NextResponse.json({ ok: true, id });
   }
@@ -410,7 +411,7 @@ export async function POST(req: NextRequest) {
     // งานที่คนอื่นส่งไปแล้ว: ห้ามรูปของคนที่ส่งไม่ทันทับรูปหลักฐานเดิม
     if (t.done_by && t.done_by !== "-" && t.done_by !== me.name && !can(me, "tasks.review")) return bad(`งานนี้ส่งไปแล้วโดย ${t.done_by} · ไม่ต้องส่งรูปซ้ำ`, 409);
     // share = แชร์รูปนี้ในสมุดภาพของครอบครัว (พนักงานเลือกตอนส่งงาน ค่าเริ่มต้นแชร์)
-    await sql`UPDATE daily_tasks SET photo = ${photo}, photo_at = now(), share_family = ${b.share !== false} WHERE id = ${String(b.id)}`;
+    await sql`UPDATE daily_tasks SET photo = ${await saveFile(photo, "tasks")}, photo_at = now(), share_family = ${b.share !== false} WHERE id = ${String(b.id)}`;
     return NextResponse.json({ ok: true });
   }
   if (b.op === "task_review") {

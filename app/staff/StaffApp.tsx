@@ -1,6 +1,6 @@
 "use client";
 import { Fragment, useEffect, useState } from "react";
-import TutorialVideos from "@/components/TutorialVideos";
+import dynamic from "next/dynamic";
 import { tutorialsFor } from "@/lib/tutorials";
 import Link from "next/link";
 import Login from "@/components/Login";
@@ -23,16 +23,12 @@ import { HEALTH } from "@/lib/mock";
 import { daysLeft, Drug, DRUGS0, drugsFor, iso, MEALS, nowTh, Pack } from "@/lib/pharmacy";
 import AlertsBell from "@/components/care/AlertsBell";
 import BranchNotice from "@/components/BranchNotice";
-import ResidentProfile from "@/components/care/ResidentProfile";
-import AssignDialog, { type AssignPlan, type AssignResult, type RoutineItem } from "@/components/views/AssignDialog";
+import type { AssignPlan, AssignResult, RoutineItem } from "@/components/views/AssignDialog";
 import { effectiveTasks } from "@/lib/taskPlan";
 import { MASTER_TASKS } from "@/lib/mock";
-import { IncidentReport } from "@/components/care/Incidents";
-import VitalsDialog from "@/components/care/VitalsDialog";
 import GiveMeds, { bkkToday as medDay, DaySlot, fetchDaySlots, mealByClock, MEDS_EVENT, slotOf } from "@/components/pharmacy/GiveMeds";
 import { DueBadge } from "@/components/care/VitalPlanCard";
 import { fetchIntake, fetchVitalDue, Intake, INTAKE_EVENT, intakeAgo, needOf, VITAL_DUE_EVENT, VitalDueRow } from "@/lib/vitalPlan";
-import FamilyLinkDialog from "@/components/care/FamilyLinkDialog";
 import PhotoPicker from "@/components/PhotoPicker";
 import { OfflineBar, usePwa } from "@/components/Pwa";
 import { usePush } from "@/lib/usePush";
@@ -45,7 +41,18 @@ import { KPI_PARTS, KpiResp, pointsOf } from "@/lib/kpi";
 import { NO_ALLERGY } from "@/lib/medicalLists";
 import { evaluateVitals, parseVitals } from "@/lib/vitals";
 import { APPS, appsFor, rememberApp } from "@/lib/apps";
-import PhysioKin from "@/components/care/PhysioKin";
+
+/**
+ * ส่วนที่เปิดเมื่อกดเท่านั้น: โหลดโค้ดตอนกดเปิดครั้งแรก (ไม่รวมในไฟล์ตอนเปิดแอป · มือถือเปิด KinApp เร็วขึ้น)
+ *  หน้าประวัติ หน้าต่างมอบหมายงาน บันทึกสัญญาณชีพ รายงานเหตุการณ์ ลิงก์ครอบครัว วิดีโอสอน และหน้ากายภาพ (เฉพาะนักกายภาพ)
+ */
+const ResidentProfile = dynamic(() => import("@/components/care/ResidentProfile"));
+const AssignDialog = dynamic(() => import("@/components/views/AssignDialog"));
+const IncidentReport = dynamic(() => import("@/components/care/Incidents").then((m) => m.IncidentReport));
+const VitalsDialog = dynamic(() => import("@/components/care/VitalsDialog"));
+const FamilyLinkDialog = dynamic(() => import("@/components/care/FamilyLinkDialog"));
+const TutorialVideos = dynamic(() => import("@/components/TutorialVideos"));
+const PhysioKin = dynamic(() => import("@/components/care/PhysioKin"));
 
 /* ---------- ข้อมูลจำลอง ---------- */
 /** งานวันนี้ใน KinApp (มาจากหน้างานประจำวันของผู้จัดการ) */
@@ -908,7 +915,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
           <PhotoInput label="แตะเพื่อถ่ายรูป หรือเลือกรูป (ไม่บังคับ)" file={fu.photo} onFile={(p) => setFu((x) => (x ? { ...x, photo: p } : x))} />
         </div>}
       </Modal>
-      <FamilyLinkDialog open={!!linkFor} residentId={linkFor ?? ""} onClose={() => setLinkFor(null)} />
+      {!!linkFor && <FamilyLinkDialog open residentId={linkFor} onClose={() => setLinkFor(null)} />}
 
       {/* ส่งงาน */}
       <Modal open={modal === "task"} title="ส่งงาน (Proof of Work)" onClose={close}
@@ -1099,9 +1106,9 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
       </Modal>
 
       {/* บันทึกสัญญาณชีพ (ลงบันทึกสุขภาพ · ค่าเกินเกณฑ์แจ้งเตือนพยาบาลอัตโนมัติ) */}
-      <VitalsDialog open={vitalsFor !== null} residents={RESIDENTS.map((r) => r.name)} resident={vitalsFor ?? undefined} recorder={user.name}
-        onClose={() => setVitalsFor(null)} onSave={(row) => addHealth(row)} />
-      {canAssign && <AssignDialog open={assignOpen} onClose={closeAssign} fixed={assignFor ?? undefined} staff={staffList} staffSub={staffSub}
+      {vitalsFor !== null && <VitalsDialog open residents={RESIDENTS.map((r) => r.name)} resident={vitalsFor ?? undefined} recorder={user.name}
+        onClose={() => setVitalsFor(null)} onSave={(row) => addHealth(row)} />}
+      {canAssign && assignOpen && <AssignDialog open={assignOpen} onClose={closeAssign} fixed={assignFor ?? undefined} staff={staffList} staffSub={staffSub}
         date={workDay} dateText="วันนี้" people={assignFor ? [assignFor] : RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "-") }))} cfg={shStart}
         popular={[...drows.reduce((m, r) => m.set(r[1], (m.get(r[1]) ?? 0) + 1), new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k)}
         master={effectiveTasks(masterRows.map((r) => ({ r })), user.branch).map((x) => x.r)}
@@ -1117,10 +1124,10 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         }}
         onDone={(r: AssignResult) => toast([r.made ? `มอบหมายแล้ว ${r.made} งาน · ขึ้นใน "งานวันนี้" ของทีมแล้ว` : "วันนี้ไม่มีงานใหม่", r.skipped ? `ข้ามงานที่มีอยู่แล้ว ${r.skipped}` : "", r.routineFail ? "ตั้งงานทำซ้ำไม่สำเร็จ" : r.routines ? `ตั้งทำซ้ำ ${r.routines} รายการ` : ""].filter(Boolean).join(" · "))} />}
 
-      <ResidentProfile id={profile} startAdmission={admitP} initialTab={profTab ?? undefined} onClose={() => { setProfile(null); setAdmitP(false); setProfTab(null); }}
+      {profile && <ResidentProfile id={profile} startAdmission={admitP} initialTab={profTab ?? undefined} onClose={() => { setProfile(null); setAdmitP(false); setProfTab(null); }}
         taskAction={(tid) => { const k = tasks.find((x) => x.id === tid); if (!k || k.done) return null; const sub = canSubmit(k);
-          return { label: sub ? "ส่งงาน" : "ดูงาน", run: () => { setProfile(null); setAdmitP(false); setProfTab(null); if (sub) { open("task", k.id); setProxyFor(null); } else open("sop", k.id); } }; }} />
-      <IncidentReport open={incOpen} compact residents={RESIDENTS} onClose={() => setIncOpen(false)} />
+          return { label: sub ? "ส่งงาน" : "ดูงาน", run: () => { setProfile(null); setAdmitP(false); setProfTab(null); if (sub) { open("task", k.id); setProxyFor(null); } else open("sop", k.id); } }; }} />}
+      {incOpen && <IncidentReport open compact residents={RESIDENTS} onClose={() => setIncOpen(false)} />}
 
       {/* วิธีติดตั้ง KinApp บน iPhone (เปิดจากแถบติดตั้งบนหน้างานวันนี้) */}
       <Modal open={iosHelp} title="ติดตั้ง KinApp บน iPhone" onClose={() => setIosHelp(false)} footer={<button type="button" className="btn-primary w-full" onClick={() => setIosHelp(false)}>เข้าใจแล้ว</button>}>

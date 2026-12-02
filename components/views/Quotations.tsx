@@ -9,7 +9,7 @@ import { useSession } from "@/lib/session";
 import { money, svcNet } from "@/lib/billing";
 import { handoff } from "@/lib/handoff";
 import { longDate, PrintModal, QuoteDoc, QuoteItem } from "../print/Docs";
-import { useBranchInfo } from "./Billing";
+import { useBranchInfo } from "./billingShared";
 import { DataTable, Field, Modal, PageHeader, Section, SuggestInput, DateField } from "../ui";
 import Waitlist, { WaitDraft } from "./Waitlist";
 import { ServiceLines } from "../ServicePicker";

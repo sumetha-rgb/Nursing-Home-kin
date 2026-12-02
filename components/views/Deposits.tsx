@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import CsvIcon from "../CsvIcon";
 import { COMPANY, PageHeader } from "../ui";
 import { RangePicker, quickRanges } from "../PeriodPicker";
-import { useBranchInfo } from "./Billing";
+import { useBranchInfo } from "./billingShared";
 import { bankOf } from "../billing/PayAccounts";
 import { creditOf, money, parseItems, payTake } from "@/lib/billing";
 import { BU_CAT_TH, buCatOf } from "@/lib/bu";

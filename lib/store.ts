@@ -52,7 +52,7 @@ class Rejected extends Error { constructor(text: string, public status: number, 
 async function call(key: string, body?: object) {
   let res: Response;
   try {
-    res = await fetch(`/api/data/${encodeURIComponent(key)}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    res = await fetch(`/api/data/${encodeURIComponent(key)}`, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-cache" });
   } catch { throw new Offline("offline"); }
   // 401 = session หมดอายุ / 502-504 = เซิร์ฟเวอร์ไม่ตอบ: เก็บไว้ส่งใหม่ ไม่ทิ้งงานที่บันทึกไว้
   if (res.status === 401 || res.status >= 502) throw new Offline(String(res.status));

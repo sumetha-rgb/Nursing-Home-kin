@@ -40,6 +40,8 @@ export async function startSession(res: NextResponse, userId: string, remember =
   const expires = new Date(Date.now() + (remember ? SESSION_DAYS * 864e5 : SHORT_HOURS * 3600e3));
   await sql`INSERT INTO sessions (id, user_id, expires_at) VALUES (${tokenId(token)}, ${userId}, ${expires.toISOString()})`;
   await sql`UPDATE staff_users SET last_login_at = now() WHERE id = ${userId}`;
+  // ล้างรายการเข้าสู่ระบบที่หมดอายุแล้ว (ทุกบัญชี) · เข้าสู่ระบบวันละหลายครั้งพอให้ตารางไม่โตเรื่อย ๆ
+  await sql`DELETE FROM sessions WHERE expires_at < now() - interval '1 day'`;
   res.cookies.set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", ...(remember ? { expires } : {}) });
 }
 

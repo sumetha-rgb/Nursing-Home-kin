@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { pushTo, shiftStaffIds, staffIds } from "@/lib/push";
 import { NextRequest, NextResponse } from "next/server";
+import { saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -274,7 +275,7 @@ export async function POST(req: NextRequest) {
       if (!title) return bad("กรุณาระบุผลงานพิเศษ");
       const id = randomUUID();
       const photo = typeof b.photo === "string" && b.photo.startsWith("data:image/") && b.photo.length < 900_000 ? b.photo : null;
-      await sql`INSERT INTO staff_bonus (id, branch_name, staff_name, title, note, photo) VALUES (${id}, ${me.branch}, ${me.name}, ${title}, ${text(b.note, 1000) || null}, ${photo})`;
+      await sql`INSERT INTO staff_bonus (id, branch_name, staff_name, title, note, photo) VALUES (${id}, ${me.branch}, ${me.name}, ${title}, ${text(b.note, 1000) || null}, ${await saveFile(photo, "bonus")})`;
       await audit(req, me, [{ area: "bonus", action: "create", recordId: id, summary: `ผลงานพิเศษ · ${title}`, branch: me.branch }]);
       return NextResponse.json({ ok: true, id });
     }

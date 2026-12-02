@@ -9,7 +9,7 @@ import CsvIcon from "../CsvIcon";
 import { COMPANY, Modal, PageHeader } from "../ui";
 import { lineCode } from "@/lib/priceList";
 import { MonthPicker, RangePicker } from "../PeriodPicker";
-import { useBranchInfo } from "./Billing";
+import { useBranchInfo } from "./billingShared";
 import { creditOf, money, parseItems, payOrder, payTake } from "@/lib/billing";
 import { BU_CAT_TH, buCatOf, DEFAULT_DIVISIONS, Division, divisionOf, NO_DIV } from "@/lib/bu";
 import { downloadCsv, useRecords } from "@/lib/store";

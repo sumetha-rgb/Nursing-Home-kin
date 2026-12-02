@@ -9,7 +9,7 @@ import WoundLog from "./WoundLog";
 import VitalPlanCard from "./VitalPlanCard";
 import { PrintModal, ProfileDoc, ReferralDoc } from "@/components/print/Docs";
 import { MedPhotoModal } from "@/components/pharmacy/MedPhotos";
-import { useBranchInfo } from "@/components/views/Billing";
+import { useBranchInfo } from "@/components/views/billingShared";
 import { useSession } from "@/lib/session";
 import ResidentBilling from "./ResidentBilling";
 import { can, canNurseNote } from "@/lib/perms";

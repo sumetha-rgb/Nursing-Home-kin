@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { loadRows, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -102,7 +103,7 @@ export async function GET(req: NextRequest) {
         const rows = await sql(
           `SELECT id, staff_name, shift, kind, to_char(at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS time, late_min, photo
            FROM attendance WHERE work_date = $1::date ${br ? "AND branch_name = $2" : ""} ORDER BY at`, br ? [d, br] : [d]);
-        return NextResponse.json({ attendance: rows });
+        return NextResponse.json({ attendance: await loadRows(rows as Record<string, unknown>[], ["photo"]) });
       }
       case "today": {
         const m = await myShift(me);
@@ -197,7 +198,7 @@ export async function POST(req: NextRequest) {
       }
       const id = randomUUID();
       const [row] = await sql`INSERT INTO attendance (id, staff_id, staff_name, branch_name, work_date, shift, kind, late_min, photo)
-        VALUES (${id}, ${me.id}, ${me.name}, ${me.branch}, ${date}::date, ${shift}, ${kind}, ${late}, ${photo})
+        VALUES (${id}, ${me.id}, ${me.name}, ${me.branch}, ${date}::date, ${shift}, ${kind}, ${late}, ${await saveFile(photo, "attendance")})
         RETURNING to_char(at AT TIME ZONE 'Asia/Bangkok', 'DD/MM/YYYY HH24:MI:SS') AS at`;
       await audit(req, me, [{ area: "attendance", action: kind === "in" ? "checkin" : "checkout", recordId: id, summary: `${me.name} · ${shift ? `เวร${shift}` : "ไม่มีเวรในตาราง"}${late ? ` · สาย ${late} นาที` : ""}` }]);
       return NextResponse.json({ ok: true, at: row.at, shift, late });

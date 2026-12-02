@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadFile, loadRows, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -191,8 +192,8 @@ export async function GET(req: NextRequest) {
            to_char(slip_at AT TIME ZONE 'Asia/Bangkok', 'DD-MM-') || (extract(year FROM slip_at AT TIME ZONE 'Asia/Bangkok')::int + 543) AS "slipAt"
     FROM invoice_payments WHERE invoice_id = ${o.inv.id} ORDER BY created_at, id`;
   let before = 0;
-  const list = (payments as Record<string, unknown>[]).map((p, i) => { const r = { ...p, n: i + 1, paidBefore: before }; before += Number(p.amount); return r; });
-  return NextResponse.json({ slip: o.inv.slip, at: o.inv.at, payments: list });
+  const list = (await loadRows(payments as Record<string, unknown>[], ["slip"])).map((p, i) => { const r = { ...p, n: i + 1, paidBefore: before }; before += Number(p.amount); return r; });
+  return NextResponse.json({ slip: await loadFile(o.inv.slip), at: o.inv.at, payments: list });
 }
 
 export async function POST(req: NextRequest) {
@@ -207,7 +208,8 @@ export async function POST(req: NextRequest) {
   if (b.op === "refund_done") return refundDone(req, o.me, o.inv.id, b);
   const slip = typeof b.slip === "string" ? b.slip : "";
   if (slip && (!slip.startsWith("data:image/") || slip.length > 900_000)) return bad("รูปไม่ถูกต้องหรือมีขนาดใหญ่เกินไป");
-  await sql`UPDATE invoices SET slip = ${slip || null}, slip_at = ${slip ? new Date().toISOString() : null}, has_slip = ${!!slip}, updated_at = now() WHERE id = ${o.inv.id}`;
+  const stored = slip ? await saveFile(slip, "slips") : null;
+  await sql`UPDATE invoices SET slip = ${stored}, slip_at = ${slip ? new Date().toISOString() : null}, has_slip = ${!!slip}, updated_at = now() WHERE id = ${o.inv.id}`;
   await audit(req, o.me, [{ area: "invoices", action: "update", recordId: o.inv.id, summary: `${o.inv.doc_no ?? ""} · ${slip ? "แนบหลักฐานการโอน" : "ลบหลักฐานการโอน"}`, branch: o.inv.branch_name }]);
   return NextResponse.json({ ok: true });
 }
@@ -222,9 +224,11 @@ async function pay(req: NextRequest, me: import("@/lib/roles").SessionUser, id: 
   // ภาษีหัก ณ ที่จ่าย ตัดยอดค้างด้วย (ผู้ชำระนำส่งสรรพากรแทน) แต่ไม่ใช่เงินที่รับเข้า · ต้องมีเงินรับจริงในงวดเดียวกัน
   const amount = Math.round((cash + credit + transfer + wht) * 100) / 100;
   if (cash + credit + transfer <= 0) return bad("กรุณาระบุยอดรับชำระ");
-  const slip = typeof b.slip === "string" && b.slip ? b.slip : null;
-  if (slip && (!slip.startsWith("data:image/") || slip.length > 900_000)) return bad("รูปไม่ถูกต้องหรือมีขนาดใหญ่เกินไป");
-  if (transfer > 0 && !slip) return bad("กรุณาแนบหลักฐานการโอนเงิน");
+  const slipIn = typeof b.slip === "string" && b.slip ? b.slip : null;
+  if (slipIn && (!slipIn.startsWith("data:image/") || slipIn.length > 900_000)) return bad("รูปไม่ถูกต้องหรือมีขนาดใหญ่เกินไป");
+  if (transfer > 0 && !slipIn) return bad("กรุณาแนบหลักฐานการโอนเงิน");
+  /** สลิปเก็บใน Vercel Blob (ยังไม่ตั้ง Blob = เก็บในฐานข้อมูลแบบเดิม) */
+  const slip = slipIn ? await saveFile(slipIn, "slips") : null;
   const date = typeof b.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : null;
   const note = typeof b.note === "string" ? b.note.trim().slice(0, 200) || null : null;
   // เลขอ้างอิงการโอน (ไม่บังคับ) · เก็บเฉพาะเมื่อมียอดโอน

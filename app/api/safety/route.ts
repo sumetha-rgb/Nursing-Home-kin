@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadFile, loadRows, saveFile } from "@/lib/files";
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
       const [x] = (await sql`SELECT photo, branch_name FROM incidents WHERE id = ${q.get("id") ?? ""}`) as { photo: string | null; branch_name: string | null }[];
       if (!x?.photo) return bad("ไม่พบรูป", 404);
       if (scoped(me) && x.branch_name !== me.branch) return forbidden();
-      return NextResponse.json({ photo: x.photo });
+      return NextResponse.json({ photo: await loadFile(x.photo) });
     }
     case "wounds": {
       const o = await residentOf(me, q.get("resident") ?? "");
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
       const rows = await sql`SELECT id, site, coalesce(stage, '') AS stage, length_cm::float AS length, width_cm::float AS width, photo, coalesce(note, '') AS note, author,
           to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI') AS at
         FROM wound_logs WHERE resident_id = ${o.r.id} ORDER BY created_at DESC LIMIT 60`;
-      return NextResponse.json({ items: rows });
+      return NextResponse.json({ items: await loadRows(rows as Record<string, unknown>[], ["photo"]) });
     }
   }
   return bad("ไม่รู้จักคำสั่งนี้");
@@ -84,7 +85,7 @@ export async function POST(req: NextRequest) {
       const at = typeof b.occurredAt === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(b.occurredAt) ? `${b.occurredAt.slice(0, 16)}:00+07:00` : null;
       const id = randomUUID();
       await sql`INSERT INTO incidents (id, resident_id, resident_name, branch_name, kind, severity, detail, photo, occurred_at, reported_by)
-        VALUES (${id}, ${o.r.id}, ${o.r.full_name}, ${o.r.branch_name}, ${kind}, ${severity}, ${detail}, ${photoOf(b.photo)}, coalesce(${at}::timestamptz, now()), ${me.name})`;
+        VALUES (${id}, ${o.r.id}, ${o.r.full_name}, ${o.r.branch_name}, ${kind}, ${severity}, ${detail}, ${await saveFile(photoOf(b.photo), "incidents")}, coalesce(${at}::timestamptz, now()), ${me.name})`;
       await audit(req, me, [{ area: "incidents", action: "create", recordId: id, branch: o.r.branch_name, summary: `${kind} · ${severity} · ${o.r.full_name}` }]);
       // แจ้งหัวหน้าพยาบาลและผู้จัดการของสาขาทันที (ไม่รวมคนรายงานเอง)
       const ids = (await sql`SELECT id FROM staff_users WHERE coalesce(status, 'ทำงาน') = 'ทำงาน' AND branch_name = ${o.r.branch_name}
@@ -124,7 +125,7 @@ export async function POST(req: NextRequest) {
       if (!photo && len === null) return bad("กรุณาถ่ายรูปหรือวัดขนาดแผลอย่างน้อย 1 อย่าง");
       const id = randomUUID();
       await sql`INSERT INTO wound_logs (id, resident_id, resident_name, branch_name, site, stage, length_cm, width_cm, photo, note, author)
-        VALUES (${id}, ${o.r.id}, ${o.r.full_name}, ${o.r.branch_name}, ${site}, ${stage || null}, ${len}, ${wid}, ${photo}, ${note || null}, ${me.name})`;
+        VALUES (${id}, ${o.r.id}, ${o.r.full_name}, ${o.r.branch_name}, ${site}, ${stage || null}, ${len}, ${wid}, ${await saveFile(photo, "wounds")}, ${note || null}, ${me.name})`;
       await audit(req, me, [{ area: "wounds", action: "create", recordId: id, branch: o.r.branch_name, summary: `แผล${site}${len !== null ? ` ${len}×${wid ?? "-"} ซม.` : ""} · ${o.r.full_name}` }]);
       return NextResponse.json({ ok: true, id });
     }

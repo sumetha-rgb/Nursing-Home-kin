@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { loadRows } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { familyLinkOf } from "@/lib/familyLink";
 import { SHARED_BRANCHES } from "@/lib/schema";
@@ -33,6 +34,8 @@ export async function GET(req: NextRequest) {
       SELECT to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS time, 'อัปเดตจากทีมดูแล' AS title, body AS note, posted_by AS by, photo
       FROM family_updates WHERE resident_id = $1 AND branch_name = $2 AND (created_at AT TIME ZONE 'Asia/Bangkok')::date = $3::date`, [l.resident_id, l.branch_name, date])) as typeof tasks;
     tasks.push(...ups);
+    // รูปที่เก็บใน Vercel Blob: server ดึงมาให้ (ญาติไม่มีลิงก์ตรงของไฟล์)
+    tasks.splice(0, tasks.length, ...((await loadRows(tasks as Record<string, unknown>[], ["photo"])) as typeof tasks));
     tasks.sort((a, b) => String(a.time ?? "").localeCompare(String(b.time ?? "")));
     // ซองยาเก่าที่ยังไม่มีรหัส ผูกด้วยชื่อได้เฉพาะสาขาของลิงก์ ข้อมูลส่วนกลาง หรือแถวเก่าที่ไม่มีสาขา (กันคนชื่อซ้ำต่างสาขา · เหมือน MINE ใน /api/care)
     const packs = (await sql(`
