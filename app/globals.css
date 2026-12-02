@@ -5324,3 +5324,96 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .kn-su-n { display:inline-block; margin-left:4px; font-size:12px; font-weight:700; padding:0 8px; border-radius:999px; background:#b3261e; color:#fff; vertical-align:2px; }
 .kn-su-fold { flex:none; display:inline-flex; align-items:center; gap:2px; font-size:12.5px; font-weight:600; color:#8b6e3e; padding:6px 8px; border-radius:10px; }
 .kn-su-h:hover .kn-su-fold { background:#f5ecd9; }
+
+/* ---------- ฟอร์มเวชภัณฑ์ (เติมสต็อก · รับของจากญาติ · เบิกใช้ · ตรวจนับ) · components/SupplyBits ---------- */
+.sp { display:grid; gap:18px; }
+.sp-plain { display:grid; gap:14px; }
+.sp-sec { display:grid; gap:12px; padding-top:18px; border-top:1px solid #f1ebe0; }
+.sp-sec-h { margin:0; font-size:12.5px; font-weight:700; letter-spacing:.02em; color:#8a7350; }
+.sp-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.sp-row > :only-child { grid-column:1/-1; }
+/* คงเหลือตอนนี้ → หลังบันทึก */
+.sp-now { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:14px 16px; border:1px solid #eadfca; border-left:4px solid #8fbf9f; border-radius:14px; background:#faf6ee; }
+.sp-now.is-low { border-left-color:#d9a441; }
+.sp-now.is-out { border-left-color:#b3261e; }
+.sp-now-v { display:grid; grid-template-columns:auto auto auto; align-items:baseline; column-gap:6px; }
+.sp-now-v small { grid-column:1/-1; font-size:12px; color:#8a7350; }
+.sp-now-v b { font-size:28px; font-weight:800; line-height:1.1; color:#2f2618; font-variant-numeric:tabular-nums; }
+.sp-now-v span { font-size:14px; color:#6b5a3f; }
+.sp-now-v em { font-style:normal; font-size:12px; font-weight:700; padding:1px 8px; border-radius:999px; background:#fbf0d9; color:#8a5300; }
+.sp-now.is-out .sp-now-v em { background:#fbe4e2; color:#9f1f17; }
+.sp-now-arrow { font-size:20px; color:#b5a27f; }
+.sp-now-v.is-after b { color:#1f7a4d; }
+/* จำนวน − / + */
+.sp-qty { display:grid; grid-template-columns:48px minmax(0,1fr) 48px auto; align-items:center; gap:8px; }
+.sp-qty > button { height:48px; border-radius:12px; border:1px solid #e2d6bf; background:#fff; font-size:22px; line-height:1; color:#5b4b31; cursor:pointer; touch-action:manipulation; }
+.sp-qty > button:hover:not(:disabled) { background:#f8f3ea; }
+.sp-qty > button:disabled { opacity:.4; cursor:default; }
+.sp-qty > input { height:48px; text-align:center; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; -moz-appearance:textfield; }
+.sp-qty > input::-webkit-outer-spin-button, .sp-qty > input::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
+.sp-qty-u { min-width:36px; font-size:14px; color:#6b5a3f; }
+/* ชิป: จำนวนด่วน · หน่วย */
+.sp-chips { display:flex; flex-wrap:wrap; gap:8px; }
+.sp-chips > button { min-height:36px; padding:6px 14px; border-radius:999px; border:1px solid #e2d6bf; background:#fff; font:inherit; font-size:14px; color:#5b4b31; cursor:pointer; touch-action:manipulation; }
+.sp-chips > button:hover { background:#f8f3ea; }
+.sp-chips > button.is-on { background:#3a3428; border-color:#3a3428; color:#fff; font-weight:600; }
+.sp-unit-other input { width:110px; min-height:36px!important; height:36px; padding:4px 14px!important; border-radius:999px!important; font-size:14px; }
+.sp-unit-other.is-on input { border-color:#3a3428!important; box-shadow:0 0 0 1px #3a3428; font-weight:600; }
+/* ราคา + หน่วยต่อท้าย */
+.sp-money { position:relative; }
+.sp-money input { padding-right:96px!important; }
+.sp-money span { position:absolute; right:14px; top:50%; transform:translateY(-50%); font-size:13px; color:#8a7350; pointer-events:none; }
+/* นับแล้วไม่ตรง (พับไว้) */
+.sp-fix { border:1px dashed #d9c7a0; border-radius:12px; background:#fffdf8; }
+.sp-fix > summary { cursor:pointer; padding:11px 14px; font-size:13.5px; font-weight:600; color:#73592f; list-style:none; }
+.sp-fix > summary::-webkit-details-marker { display:none; }
+.sp-fix > summary::before { content:"▸"; display:inline-block; width:16px; transition:transform .15s; }
+.sp-fix[open] > summary::before { transform:rotate(90deg); }
+.sp-fix-b { display:grid; gap:8px; padding:0 14px 14px; }
+.sp-diff { margin:0; font-size:13px; font-weight:600; color:#a8640f; }
+/* เลือกของที่มีอยู่ */
+.sp-pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:8px; }
+.sp-pick > button { display:grid; gap:1px; text-align:left; padding:10px 12px; border-radius:12px; border:1px solid #e6dccb; background:#fff; font:inherit; cursor:pointer; }
+.sp-pick > button b { font-size:14px; font-weight:600; color:#2f2618; }
+.sp-pick > button small { font-size:12px; color:#8a7350; }
+.sp-pick > button:hover { background:#faf6ee; }
+.sp-pick > button.is-on { border-color:#3a3428; box-shadow:0 0 0 1px #3a3428; background:#faf6ee; }
+/* สรุปก่อนบันทึก */
+.sp-sum { margin:0; padding:12px 14px; border-radius:12px; background:#eef6f0; color:#1a5c3a; font-size:14px; }
+.sp-sum.is-wait { background:#f8f3ea; color:#73592f; }
+/* มือถือ: แผ่นเลื่อนขึ้นจากด้านล่าง ปุ่มเต็มความกว้าง */
+@media (max-width:640px) {
+  .modal-overlay:has(.sp) { align-items:flex-end; padding:0; }
+  .modal-panel:has(.sp) { max-width:none; max-height:94dvh; border-radius:20px 20px 0 0; border-bottom:0; animation:sp-up .22s cubic-bezier(.2,.9,.3,1); }
+  .modal-panel:has(.sp) .modal-header { padding:14px 18px; }
+  .modal-panel:has(.sp) .modal-body { padding:16px 18px 20px; }
+  .modal-panel:has(.sp) .modal-footer { padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px)); }
+  .modal-panel:has(.sp) .modal-footer > button { flex:1; min-height:48px; }
+  .modal-panel:has(.sp) .modal-footer > .btn-primary { flex:2; }
+  .sp-row { grid-template-columns:1fr; }
+  .sp-pick { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .sp-qty > input { font-size:22px; }
+}
+@keyframes sp-up { from { transform:translateY(40px); opacity:.6; } to { transform:none; opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .modal-panel:has(.sp) { animation:none; } }
+/* PC: เติมสต็อกแบ่ง 2 ฝั่ง (ซ้าย = คงเหลือ รับเข้า นับแล้วไม่ตรง · ขวา = ข้อมูลรายการ) */
+.sp-col { align-content:start; }
+@media (min-width:900px) {
+  .modal-panel:has(.sp.is-2col) { max-width:880px; }
+  .sp.is-2col { grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:28px; align-items:start; }
+  .sp.is-2col > .sp-col-r { border-top:0; padding-top:0; padding-left:28px; border-left:1px solid #f1ebe0; align-content:start; }
+}
+/* มือถือ: แผ่นลอย ไม่ติดขอบจอ (เว้นรอบ 10px · มุมโค้งทุกมุม) และช่องไฟโปร่งขึ้น */
+@media (max-width:640px) {
+  .modal-overlay:has(.sp) { padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px)); }
+  .modal-panel:has(.sp) { max-height:calc(100dvh - 20px - env(safe-area-inset-bottom,0px)); border-radius:22px; border:1px solid var(--border, #eadfca); box-shadow:0 18px 50px -10px #1c181259; }
+  .modal-panel:has(.sp) .modal-header { padding:16px 20px; }
+  .modal-panel:has(.sp) .modal-body { padding:20px 20px 24px; }
+  .modal-panel:has(.sp) .modal-footer { padding:14px 20px; }
+  .sp { gap:22px; }
+  .sp-plain, .sp-sec { gap:16px; }
+  .sp-sec { padding-top:20px; }
+  .sp-chips { gap:8px 10px; }
+  .sp-qty { gap:10px; }
+}
+.sp-newlink { justify-self:start; margin-top:-8px; padding:4px 2px; border:0; background:none; font:inherit; font-size:13.5px; font-weight:600; color:#73592f; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }

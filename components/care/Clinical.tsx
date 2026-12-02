@@ -10,6 +10,7 @@ import { money } from "@/lib/billing";
 import { ADMISSION, call, Clinic, clinic, fetchClinic, Note, SupplyItem } from "@/lib/clinic";
 import { DataTable, Field, Modal } from "../ui";
 import { SearchSelect } from "../SearchSelect";
+import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
 import PhysioAssign from "./PhysioAssign";
 import PhysioRecordModal, { RecordTarget } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
@@ -408,7 +409,7 @@ function OwnSupplies({ id, branchItems }: { id: string; branchItems: string[] })
   const { toast } = useApp();
   const [items, setItems] = useState<OwnItem[]>([]);
   const [moves, setMoves] = useState<OwnMove[]>([]);
-  const [recv, setRecv] = useState<{ name: string; unit: string; qty: string; note: string } | null>(null);
+  const [recv, setRecv] = useState<{ name: string; unit: string; qty: string; note: string; pick?: boolean } | null>(null);
   const [act, setAct] = useState<{ it: OwnItem; mode: "use" | "count"; v: string; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -454,7 +455,7 @@ function OwnSupplies({ id, branchItems }: { id: string; branchItems: string[] })
             <span className="own-sup-act">
               <button type="button" className="btn-primary !px-3 !py-1.5 text-sm" disabled={it.stock <= 0} onClick={() => setAct({ it, mode: "use", v: "1", note: "" })}>เบิกใช้</button>
               <button type="button" className="btn-soft !px-3 !py-1.5 text-sm" onClick={() => setAct({ it, mode: "count", v: qtyText(it.stock), note: "" })}>ตรวจนับ</button>
-              <button type="button" className="btn-soft !px-3 !py-1.5 text-sm" onClick={() => setRecv({ name: it.name, unit: it.unit, qty: "", note: "" })}>+ รับเพิ่ม</button>
+              <button type="button" className="btn-soft !px-3 !py-1.5 text-sm" onClick={() => setRecv({ name: it.name, unit: it.unit, qty: "", note: "", pick: true })}>+ รับเพิ่ม</button>
             </span>
           </li>))}</ul>)}
       {moves.length > 0 && <div>
@@ -467,26 +468,50 @@ function OwnSupplies({ id, branchItems }: { id: string; branchItems: string[] })
       </div>}
 
       <Modal open={!!recv} title="รับเวชภัณฑ์จากญาติ" onClose={() => setRecv(null)}
-        footer={<><button className="btn-soft" onClick={() => setRecv(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={saveRecv}>{busy ? "กำลังบันทึก…" : "บันทึกรับของ"}</button></>}>
-        {recv && <div className="grid gap-3">
-          <Field label="ชื่อเวชภัณฑ์" required>
-            <input list="own-sup-names" value={recv.name} onChange={(e) => setRecv({ ...recv, name: e.target.value })} placeholder="เช่น ผ้าอ้อมผู้ใหญ่ ไซซ์ L" autoFocus />
-            <datalist id="own-sup-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="จำนวน" required><input type="number" min={0} step="any" inputMode="decimal" value={recv.qty} onChange={(e) => setRecv({ ...recv, qty: e.target.value })} placeholder="เช่น 30" /></Field>
-            <Field label="หน่วย"><input list="own-sup-units" value={recv.unit} onChange={(e) => setRecv({ ...recv, unit: e.target.value })} /><datalist id="own-sup-units">{["ชิ้น", "แพ็ก", "ห่อ", "กล่อง", "ขวด", "หลอด", "ม้วน", "คู่"].map((u) => <option key={u} value={u} />)}</datalist></Field>
-          </div>
-          <Field label="หมายเหตุ (ไม่บังคับ)"><input value={recv.note} onChange={(e) => setRecv({ ...recv, note: e.target.value })} placeholder="เช่น ลูกสาวนำมา" /></Field>
-          <p className="text-xs text-gold-500">ชื่อและหน่วยตรงกับของที่มีอยู่แล้ว = เพิ่มจำนวนให้รายการเดิม</p>
-        </div>}
+        footer={<><button className="btn-soft" onClick={() => setRecv(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={saveRecv}>{busy ? "กำลังบันทึก…" : recv && Number(recv.qty) > 0 ? `บันทึกรับของ · ${qtyText(Number(recv.qty))} ${recv.unit || "ชิ้น"}` : "บันทึกรับของ"}</button></>}>
+        {recv && (() => {
+          const same = items.find((x) => x.name.trim() === recv.name.trim() && x.unit.trim() === (recv.unit.trim() || "ชิ้น"));
+          const q = Number(recv.qty) || 0;
+          return <div className="sp is-2col">
+            <div className="sp sp-col">
+            {items.length > 0 && <div className="sp-plain">
+              <p className="sp-sec-h">ของที่มีอยู่แล้ว · กดเลือกเพื่อรับเพิ่ม</p>
+              <div className="sp-pick">{items.map((it) => {
+                const on = same?.id === it.id;
+                return <button type="button" key={it.id} className={on ? "is-on" : ""} aria-pressed={on} onClick={() => setRecv(on && recv.pick ? { ...recv, name: "", unit: "ชิ้น", pick: false } : { ...recv, name: it.name, unit: it.unit, pick: true })}>
+                  <b>{it.name}</b><small>มี {qtyText(it.stock)} {it.unit}</small></button>;
+              })}</div>
+            </div>}
+            {recv.pick && same ? <button type="button" className="sp-newlink" onClick={() => setRecv({ ...recv, name: "", unit: "ชิ้น", pick: false })}>+ เป็นของรายการใหม่</button> : <div className={items.length > 0 ? "sp-sec" : "sp-plain"}>
+              {items.length > 0 && <p className="sp-sec-h">หรือรายการใหม่</p>}
+              <Field label="ชื่อเวชภัณฑ์" required>
+                <input list="own-sup-names" value={recv.name} onChange={(e) => setRecv({ ...recv, name: e.target.value, pick: false })} placeholder="เช่น ผ้าอ้อมผู้ใหญ่ ไซซ์ L" autoFocus={!recv.name} />
+                <datalist id="own-sup-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
+              </Field>
+              <Field label="หน่วย"><UnitPick units={["ชิ้น", "แพ็ก", "ห่อ", "กล่อง", "ขวด", "คู่"]} value={recv.unit} onChange={(v) => setRecv({ ...recv, unit: v, pick: false })} /></Field>
+            </div>}
+            </div>
+            <div className="sp-sec sp-col-r">
+              <Field label="จำนวนที่รับ" required><QtyInput label="จำนวนที่รับ" decimal value={recv.qty} onChange={(v) => setRecv({ ...recv, qty: v })} unit={recv.unit || "ชิ้น"} autoFocus={!!recv.name} /></Field>
+              <QuickAdd label="จำนวนด่วน" value={recv.qty} onChange={(v) => setRecv({ ...recv, qty: v })} steps={[1, 5, 10, 20, 30, 50]} />
+              <Field label="หมายเหตุ" optional><input value={recv.note} onChange={(e) => setRecv({ ...recv, note: e.target.value })} placeholder="เช่น ลูกสาวนำมา" /></Field>
+            {recv.name.trim() && <p className={`sp-sum ${q > 0 ? "" : "is-wait"}`}>
+              {same ? <>รับเพิ่มเข้ารายการเดิม · <b>{same.name}</b> {qtyText(same.stock)} → <b>{qtyText(same.stock + q)}</b> {same.unit}</>
+                : <>รายการใหม่ · <b>{recv.name.trim()}</b>{q > 0 ? <> {qtyText(q)} {recv.unit || "ชิ้น"}</> : " · ใส่จำนวนที่รับ"}</>}
+            </p>}
+            </div>
+          </div>;
+        })()}
       </Modal>
       <Modal open={!!act} title={act?.mode === "use" ? `เบิกใช้ · ${act?.it.name ?? ""}` : `ตรวจนับ · ${act?.it.name ?? ""}`} onClose={() => setAct(null)}
         footer={<><button className="btn-soft" onClick={() => setAct(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={saveAct}>{busy ? "กำลังบันทึก…" : act?.mode === "use" ? "บันทึกเบิกใช้" : "บันทึกตรวจนับ"}</button></>}>
-        {act && <div className="grid gap-3">
-          <p className="rounded-xl bg-cream-50 px-3 py-2 text-sm text-gold-800">คงเหลือในระบบ <b>{qtyText(act.it.stock)} {act.it.unit}</b></p>
-          <Field label={act.mode === "use" ? `จำนวนที่ใช้ (${act.it.unit})` : `จำนวนที่นับได้จริง (${act.it.unit})`} required>
-            <input type="number" min={0} step="any" inputMode="decimal" value={act.v} onChange={(e) => setAct({ ...act, v: e.target.value })} autoFocus /></Field>
+        {act && <div className="sp">
+          <div className={`sp-now ${act.it.stock <= 0 ? "is-out" : act.it.stock <= 5 ? "is-low" : ""}`}>
+            <div className="sp-now-v"><small>คงเหลือในระบบ</small><b>{qtyText(act.it.stock)}</b><span>{act.it.unit}</span></div>
+            {act.v !== "" && (act.mode === "use" ? Number(act.v) > 0 : Number(act.v) !== act.it.stock) && <><span className="sp-now-arrow" aria-hidden>→</span><div className="sp-now-v is-after"><small>หลังบันทึก</small><b>{qtyText(act.mode === "use" ? Math.max(0, act.it.stock - Number(act.v)) : Number(act.v))}</b><span>{act.it.unit}</span></div></>}
+          </div>
+          <Field label={act.mode === "use" ? "จำนวนที่ใช้" : "จำนวนที่นับได้จริง"} required>
+            <QtyInput label={act.mode === "use" ? "จำนวนที่ใช้" : "จำนวนที่นับได้จริง"} decimal value={act.v} onChange={(v) => setAct({ ...act, v })} unit={act.it.unit} autoFocus /></Field>
           {act.mode === "count" && act.v !== "" && Number(act.v) !== act.it.stock && <p className="pa-warn">ต่างจากในระบบ {Number(act.v) - act.it.stock > 0 ? "+" : ""}{qtyText(Number(act.v) - act.it.stock)} {act.it.unit} · ใส่หมายเหตุว่าเพราะอะไร</p>}
           <Field label={act.mode === "count" && act.v !== "" && Number(act.v) !== act.it.stock ? "หมายเหตุ" : "หมายเหตุ (ไม่บังคับ)"} required={act.mode === "count" && act.v !== "" && Number(act.v) !== act.it.stock}>
             <input value={act.note} onChange={(e) => setAct({ ...act, note: e.target.value })} placeholder={act.mode === "use" ? "เช่น เปลี่ยนผ้าอ้อมเวรเช้า" : "เช่น ญาตินำกลับ 5 ชิ้น"} /></Field>

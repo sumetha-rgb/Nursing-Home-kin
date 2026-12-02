@@ -8,6 +8,7 @@ import { useBranchNames } from "@/lib/branches";
 import { money } from "@/lib/billing";
 import { useAutoRefresh } from "@/lib/autoRefresh";
 import { DataTable, Field, Modal, PageHeader, Section, Select, StatFilter } from "../ui";
+import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
 
 /**
  * คลังเวชภัณฑ์ของสาขา (ผ้าอ้อม ถุงมือ สายให้อาหาร ฯลฯ)
@@ -18,7 +19,7 @@ type Item = { id: string; branch_name: string; name: string; unit: string; price
 type Form = { id?: string; branch: string; name: string; unit: string; price: string; stock: string; add: string };
 
 const LOW = 5;
-const UNITS = ["ชิ้น", "ห่อ", "แพ็ก", "กล่อง", "ม้วน", "ขวด", "ถุง", "คู่", "เส้น", "ชุด"];
+const UNITS = ["ชิ้น", "ห่อ", "แพ็ก", "กล่อง", "ขวด", "คู่"];
 
 export default function SupplyStock() {
   const { toast } = useApp();
@@ -45,6 +46,12 @@ export default function SupplyStock() {
   const [sf, setSf] = useState("");
   const list = shown.filter((x) => !sf || (sf === "low" ? x.stock > 0 && x.stock <= LOW : x.stock <= 0));
 
+  /** หน้าต่างเติมสต็อก: รายการเดิม · จำนวนคงเหลือ (แก้ได้ในส่วน "นับแล้วไม่ตรง") · รับเข้า · หลังบันทึก */
+  const orig = form?.id ? items?.find((x) => x.id === form.id) : undefined;
+  const [fixOpen, setFixOpen] = useState(false);
+  useEffect(() => { if (!form) setFixOpen(false); }, [form]);
+  const now = Math.floor(Number(form?.stock) || 0), add = Math.floor(Number(form?.add) || 0), after = now + add;
+
   const save = async () => {
     if (!form || busy) return;
     const name = form.name.trim(), price = Number(form.price), stock = Math.floor(Number(form.stock) || 0) + Math.floor(Number(form.add) || 0);
@@ -54,7 +61,7 @@ export default function SupplyStock() {
     if (!form.id && multi && !form.branch) return toast("กรุณาเลือกสาขา");
     setBusy(true);
     try {
-      const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "supply_item", id: form.id, branch: form.branch, name, unit: form.unit, price, stock }) });
+      const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "supply_item", id: form.id, branch: form.branch, name, unit: form.unit.trim() || "ชิ้น", price, stock }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "บันทึกไม่สำเร็จ");
       const added = Math.floor(Number(form.add) || 0);
@@ -83,18 +90,40 @@ export default function SupplyStock() {
           actions={manage ? [{ label: "เติมสต็อก / แก้ไข", onClick: (i) => { const x = list[i]; setForm({ id: x.id, branch: x.branch_name, name: x.name, unit: x.unit, price: String(x.price), stock: String(x.stock), add: "" }); } }] : []} />
       </Section>
 
-      <Modal open={!!form} title={form?.id ? `เติมสต็อก / แก้ไข · ${form.name}` : "เพิ่มเวชภัณฑ์"} onClose={() => setForm(null)}
-        footer={<><button className="btn-soft" onClick={() => setForm(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={save}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button></>}>
-        {form && <div className="space-y-4">
-          <div className="form-grid">
-            {!form.id && multi && <Field label="สาขา" required className="md:col-span-2"><Select options={branchNames} placeholder="-- เลือกสาขา --" value={form.branch} onChange={(v) => setForm({ ...form, branch: v })} /></Field>}
-            <Field label="ชื่อเวชภัณฑ์" required className="md:col-span-2"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="เช่น ผ้าอ้อมผู้ใหญ่ ไซซ์ L" /></Field>
-            <Field label="หน่วย"><input list="supply-units" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /><datalist id="supply-units">{UNITS.map((u) => <option key={u} value={u} />)}</datalist></Field>
-            <Field label="ราคาต่อหน่วย (บาท)" required><input type="number" min={0} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="เช่น 25" /></Field>
-            <Field label={form.id ? "คงเหลือตอนนี้ (แก้ได้ถ้านับแล้วไม่ตรง)" : "จำนวนเริ่มต้น"}><input type="number" min={0} value={form.stock} onChange={(e) => setForm({ ...form, stock: e.target.value })} /></Field>
-            {form.id && <Field label={`รับเข้าเพิ่ม (${form.unit})`}><input type="number" min={0} value={form.add} onChange={(e) => setForm({ ...form, add: e.target.value })} placeholder="เช่น 50" /></Field>}
+      <Modal open={!!form} title={form?.id ? `เติมสต็อก · ${orig?.name ?? form.name}` : "เพิ่มเวชภัณฑ์"} onClose={() => setForm(null)}
+        footer={<><button className="btn-soft" onClick={() => setForm(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={save}>{busy ? "กำลังบันทึก…" : form?.id && add > 0 ? `บันทึก · รับเข้า ${add} ${form.unit}` : form?.id ? "บันทึก" : "เพิ่มเวชภัณฑ์"}</button></>}>
+        {form && <div className={`sp ${form.id && orig ? "is-2col" : ""}`}>
+          {form.id && orig ? <div className="sp sp-col">
+            {/* คงเหลือตอนนี้ → หลังบันทึก */}
+            <div className={`sp-now ${now <= 0 ? "is-out" : now <= LOW ? "is-low" : ""}`}>
+              <div className="sp-now-v"><small>คงเหลือตอนนี้</small><b>{now}</b><span>{form.unit}</span>{now <= 0 ? <em>หมด</em> : now <= LOW ? <em>เหลือน้อย</em> : null}</div>
+              {after !== now && <><span className="sp-now-arrow" aria-hidden>→</span><div className="sp-now-v is-after"><small>หลังบันทึก</small><b>{after}</b><span>{form.unit}</span></div></>}
+            </div>
+            <div className="sp-sec">
+              <p className="sp-sec-h">รับเข้าเพิ่ม</p>
+              <QtyInput label="จำนวนที่รับเข้า" value={form.add} onChange={(v) => setForm({ ...form, add: v })} unit={form.unit} autoFocus />
+              <QuickAdd label="เพิ่มจำนวนด่วน" add value={form.add} onChange={(v) => setForm({ ...form, add: v })} steps={[10, 20, 50, 100]} />
+            </div>
+            <details className="sp-fix" open={fixOpen} onToggle={(e) => setFixOpen((e.target as HTMLDetailsElement).open)}>
+              <summary>นับจริงไม่ตรงกับระบบ? แก้จำนวนคงเหลือ</summary>
+              <div className="sp-fix-b">
+                <Field label={`จำนวนที่นับได้จริง (${form.unit})`}><QtyInput label="จำนวนที่นับได้จริง" value={form.stock} onChange={(v) => setForm({ ...form, stock: v })} /></Field>
+                {now !== orig.stock && <p className="sp-diff">ต่างจากในระบบ {now - orig.stock > 0 ? "+" : ""}{now - orig.stock} {form.unit} (ในระบบ {orig.stock})</p>}
+              </div>
+            </details>
+          </div> : <>
+            {multi && <Field label="สาขา" required><Select options={branchNames} placeholder="-- เลือกสาขา --" value={form.branch} onChange={(v) => setForm({ ...form, branch: v })} /></Field>}
+          </>}
+          <div className={form.id ? "sp-sec sp-col-r" : "sp-plain"}>
+            {form.id && <p className="sp-sec-h">ข้อมูลรายการ</p>}
+            <Field label="ชื่อเวชภัณฑ์" required><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="เช่น ผ้าอ้อมผู้ใหญ่ ไซซ์ L" autoFocus={!form.id} /></Field>
+            <Field label="หน่วย"><UnitPick units={UNITS} value={form.unit} onChange={(v) => setForm({ ...form, unit: v })} /></Field>
+            <div className="sp-row">
+              <Field label="ราคาต่อหน่วย" required><div className="sp-money"><input type="number" min={0} inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="เช่น 25" /><span>บาท / {form.unit || "หน่วย"}</span></div></Field>
+              {!form.id && <Field label="จำนวนเริ่มต้น"><QtyInput label="จำนวนเริ่มต้น" value={form.stock} onChange={(v) => setForm({ ...form, stock: v })} unit={form.unit} /></Field>}
+            </div>
+            {form.price === "0" && <p className="field-hint">ราคา 0 = เบิกให้ผู้ป่วยโดยไม่คิดเงิน</p>}
           </div>
-          {form.id && Number(form.add) > 0 && <p className="field-hint is-ok">หลังบันทึก คงเหลือ {Math.floor(Number(form.stock) || 0) + Math.floor(Number(form.add) || 0)} {form.unit}</p>}
         </div>}
       </Modal>
     </>
