@@ -5256,3 +5256,37 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .update-timer { position:absolute; left:0; right:0; bottom:0; height:3px; background:#e0b768; transform-origin:left center; animation-name:update-shrink; animation-timing-function:linear; animation-fill-mode:forwards; pointer-events:none; }
 @keyframes update-shrink { from { transform:scaleX(1); } to { transform:scaleX(0); } }
 @media (prefers-reduced-motion: reduce) { .update-timer { display:none; } }
+
+/* สิ่งที่ต้องทำวันนี้ (จัดใหม่ 2 ธ.ค. 2569): ชิปกรองตามด้าน · รายการเดียว 3 ระดับ (ด่วน / วันนี้ / ติดตาม) · แถบสีซ้ายบอกความด่วน */
+.td2 { display:grid; gap:12px; }
+.td2-chips { display:flex; flex-wrap:wrap; gap:6px; }
+.td2-chips button { display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:999px; border:1px solid var(--border); background:#fff; color:#5b4b31; font-size:13px; font-weight:500; cursor:pointer; }
+.td2-chips button b { font-size:12px; font-weight:700; color:#8b6e3e; background:#f5ecd9; border-radius:999px; padding:0 7px; }
+.td2-chips button:hover { border-color:#d9c7a0; }
+.td2-chips button[aria-pressed="true"] { background:#3a3428; border-color:#3a3428; color:#fff; }
+.td2-chips button[aria-pressed="true"] b { background:#ffffff26; color:#fff; }
+.td2-tier, .td2-plan { background:#fff; border:1px solid var(--border); border-radius:18px; padding:10px 14px 8px; box-shadow:0 1px 2px #3b302008; }
+.td2-tier h3, .td2-plan summary { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:14px; font-weight:700; color:#2f2618; padding:2px 4px 6px; }
+.td2-tier h3 i, .td2-plan summary i { width:9px; height:9px; border-radius:50%; background:#c27a12; flex:none; }
+.td2-tier h3 span, .td2-plan summary span { font-size:12px; font-weight:700; border-radius:999px; padding:0 9px; background:#f3eee5; color:#786443; }
+.td2-tier h3 small, .td2-plan summary small { font-size:12px; font-weight:400; color:#9a8a70; }
+.td2-tier.is-now { border-color:#f1cfcf; }
+.td2-tier.is-now h3 i { background:#b3261e; }
+.td2-tier.is-now h3 span { background:#fbe4e2; color:#b3261e; }
+.td2-plan summary { cursor:pointer; list-style:none; }
+.td2-plan summary::-webkit-details-marker { display:none; }
+.td2-plan summary i { background:#b9ad97; }
+.td2-plan summary small::after { content:" ▾"; }
+.td2-plan[open] summary small::after { content:" ▴"; }
+.td2-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 460px), 1fr)); column-gap:18px; }
+.td2-row { position:relative; padding-left:10px; border-top:1px solid #f1ebe0; }
+.td2-row::before { content:""; position:absolute; left:0; top:9px; bottom:9px; width:3px; border-radius:3px; background:#d9a441; }
+.td2-row.is-now::before { background:#b3261e; }
+.td2-row.is-plan::before { background:#cfc6b6; }
+.td2-n { font-size:20px; font-weight:700; color:#2f2618; text-align:right; font-variant-numeric:tabular-nums; line-height:1.1; }
+.td2-n small { display:block; font-size:11px; font-weight:500; color:#9a8a70; }
+.td2-row.is-now .td2-n { color:#b3261e; }
+.td2-row.is-today .td2-n { color:#a8640f; }
+.td2-row.is-plan .td2-n { color:#786443; }
+.td2-clear { margin:0; padding:14px; text-align:center; color:#1f7a4d; font-weight:600; background:#f0f8f3; border-radius:14px; }
+@media (min-width:1100px) { .td2-list li:nth-child(2) { border-top:1px solid #f1ebe0; } }

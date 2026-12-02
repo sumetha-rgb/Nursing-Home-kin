@@ -72,6 +72,18 @@ export function Workflow() {
 /** การ์ดเรื่องที่ต้องจัดการวันนี้ · ชุดเดียวกับแถบ "ต้องจัดการ" ในภาพรวมและรายงาน (components/dash/Todo.tsx) · ดึงใหม่ทุก 1 นาทีและตอนกลับมาที่หน้าต่าง
  *  หัว = เหลือกี่เรื่อง · ด่วนกี่เรื่อง · แถบเคลียร์แล้ว · ทำก่อน แบ่ง 2 ระดับ (ความปลอดภัยผู้รับบริการ → ต้องทำวันนี้)
  *  กล่องด้านอื่นกว้างตามจำนวนเรื่อง (ไม่มีช่องว่างเปล่า) · เรื่องที่เรียบร้อยย่อเป็นบรรทัดเดียว กดดูรายการ */
+type Tier = "now" | "today" | "plan";
+const TIER: Record<Tier, { name: string; hint: string }> = {
+  now: { name: "ด่วน · ทำตอนนี้", hint: "ความปลอดภัยผู้รับบริการ และเรื่องที่เลยกำหนด" },
+  today: { name: "วันนี้", hint: "ควรเสร็จภายในวันนี้" },
+  plan: { name: "ติดตาม / วางแผน", hint: "ทำล่วงหน้าได้" },
+};
+/** เรื่องที่ทำล่วงหน้าได้ (ไม่ด่วน ไม่ค้างนาน) = ระดับติดตาม */
+const PLAN_KEYS = ["gap", "room", "stock", "physioLow", "quoteCall", "signup", "debt60"];
+/** ชื่อสั้นของด้านบนชิปกรอง (ลำดับเดียวกับ TODO_AREAS) */
+const AREA_SHORT = ["ดูแลและทีม", "การเงิน", "ห้อง · ยา"];
+const AREA_KEY = "kin-todo-area";
+
 function TodayCards() {
   const { go } = useApp();
   const { user } = useSession();
@@ -85,24 +97,39 @@ function TodayCards() {
   }, []);
   const cards = d ? buildTodos(d, user) : [];
   const [more, setMore] = useState<string | null>(null);
+  const roleArea = (r?: string) => (r === "Head Nurse" || r === "Nurse" || r === "Nurse Aide" ? 0 : r === "Cashier" || r === "Finance" ? 1 : null);
+  const [area, setArea] = useState<number | null>(null);
+  useEffect(() => {
+    let v: string | null = null;
+    try { v = localStorage.getItem(AREA_KEY); } catch { /* โหมดส่วนตัว */ }
+    setArea(v === null ? roleArea(user?.role) : v === "all" ? null : Number(v));
+  }, [user?.role]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickArea = (i: number | null) => { setArea(i); try { localStorage.setItem(AREA_KEY, i === null ? "all" : String(i)); } catch { /* ไม่จำก็ได้ */ } };
   // ระหว่างโหลด: จองพื้นที่เท่าครั้งก่อน (ภาพรวมศูนย์ด้านล่างไม่กระโดด)
   if (!d) return <Reserve id="today" loading fallback={560} label="กำลังโหลดสิ่งที่ต้องทำวันนี้…">{null}</Reserve>;
   if (!cards.length) return null;
   const open = cards.filter((c) => c.n > 0);
-  const urgent = open.filter((c) => c.urgent);
-  const safety = urgent.filter((c) => SAFETY_KEYS.includes(c.key)), today = urgent.filter((c) => !SAFETY_KEYS.includes(c.key));
-  const areas = TODO_AREAS.map((a) => ({ ...a, all: cards.filter((c) => a.keys.includes(c.key)) }))
-    .filter((a) => a.all.length)
-    .map((a) => ({ ...a, open: a.all.filter((c) => c.n > 0 && !c.urgent), urgentHere: a.all.filter((c) => c.n > 0 && c.urgent).length }));
+  /**
+   * 3 ระดับตามเวลา (2 ธ.ค. 2569 · แทนกล่องแยกตามด้าน): ด่วน = ทำตอนนี้ · วันนี้ = ควรเสร็จในวันนี้ · ติดตาม = วางแผน/ล่วงหน้า (พับไว้)
+   *  ด่วน = เรื่องที่ระบบตั้งว่าด่วน หรือความปลอดภัยผู้รับบริการ · ติดตาม = งานล่วงหน้า (จัดเวร ห้อง คลัง ใบเสนอราคา คอร์สใกล้หมด สมัครใหม่ หนี้เก่า)
+   */
+  const tierOf = (c: TodoItem): Tier => (c.urgent || SAFETY_KEYS.includes(c.key) ? "now" : PLAN_KEYS.includes(c.key) && !c.hot ? "plan" : "today");
+  const areaOf = (c: TodoItem) => TODO_AREAS.findIndex((a) => a.keys.includes(c.key));
+  const shownAreas = TODO_AREAS.map((a, i) => ({ i, name: AREA_SHORT[i] ?? a.name, n: open.filter((c) => areaOf(c) === i).length, any: cards.some((c) => areaOf(c) === i) })).filter((a) => a.any);
+  const inArea = (c: TodoItem) => area === null || areaOf(c) === area;
+  const list = open.filter(inArea);
+  const byTier = (t: Tier) => list.filter((c) => tierOf(c) === t);
+  const now = byTier("now"), today = byTier("today"), plan = byTier("plan");
   const done = cards.filter((c) => !c.n);
   const total = cards.length, cleared = done.length, pct = Math.round((cleared / total) * 100);
-  const row = (c: TodoItem) => {
+  const urgentAll = open.filter((c) => tierOf(c) === "now").length;
+  const row = (c: TodoItem, t: Tier) => {
     const on = more === c.key, go2 = !!(c.view || c.href);
     return (
-      <li key={c.key} className={on ? "is-open" : ""}>
+      <li key={c.key} className={`td2-row is-${t} ${on ? "is-open" : ""}`}>
         <div className="td-row">
           <button type="button" className="td-main" aria-expanded={on} onClick={() => setMore(on ? null : c.key)}>
-            <span className={`td-n ${c.urgent ? "is-bad" : c.warn ? "is-warn" : ""}`}>{c.n}<small>{c.unit}</small></span>
+            <span className="td2-n">{c.n}<small>{c.unit}</small></span>
             <span className="td-t">{c.title}{c.brief && <small className={c.hot ? "is-hot" : ""}>{c.brief}</small>}</span>
           </button>
           {go2 && <button type="button" className="td-go" onClick={() => runTodo(c, go)}><span>{c.key === "deposit" && c.cta === "ออกใบแจ้งหนี้" ? "ออกใบ" : TODO_ACT[c.key] ?? c.cta}</span><Icon name="chevron" className="h-4 w-4 -rotate-90" /></button>}
@@ -111,33 +138,34 @@ function TodayCards() {
       </li>
     );
   };
-  const tier = (name: string, list: TodoItem[]) => list.length > 0 && (
-    <div className="td-tier"><h4>{name}<span>{list.length}</span></h4><ul className={`td-list ${list.length > 1 ? "is-2col" : ""}`}>{list.map(row)}</ul></div>
+  const tier = (t: Tier, items: TodoItem[]) => items.length > 0 && (
+    <section className={`td2-tier is-${t}`} aria-label={TIER[t].name}>
+      <h3><i aria-hidden />{TIER[t].name}<span>{items.length}</span><small>{TIER[t].hint}</small></h3>
+      <ul className="td2-list">{items.map((c) => row(c, t))}</ul>
+    </section>
   );
-  const shown = areas.filter((a) => a.open.length || !a.urgentHere);
   return (
-    <Reserve id="today" loading={false} fallback={560} label=""><section aria-labelledby="todo-h" className="td">
+    <Reserve id="today" loading={false} fallback={560} label=""><section aria-labelledby="todo-h" className="td td2">
       <div className="td-head">
         <h2 id="todo-h">สิ่งที่ต้องทำวันนี้</h2>
         <p className="td-sum">{open.length ? <>เหลือ <b>{open.length}</b> เรื่อง</> : <b className="is-ok">เคลียร์ครบทุกเรื่องแล้ว</b>}
-          {urgent.length > 0 && <em>ด่วน {urgent.length}</em>}</p>
+          {urgentAll > 0 && <em>ด่วน {urgentAll}</em>}</p>
         <div className="td-bar" role="img" aria-label={`เคลียร์แล้ว ${cleared} จาก ${total} เรื่อง`}>
           <span className="td-track"><i style={{ width: `${pct}%` }} /></span>
           <small>เคลียร์แล้ว {cleared} จาก {total} เรื่อง</small>
         </div>
       </div>
-      {urgent.length > 0 && <section className="td-box is-urgent" aria-label="ทำก่อน">
-        <h3><i className="td-dot is-bad" />ทำก่อน <span>{urgent.length}</span></h3>
-        {tier("ความปลอดภัยผู้รับบริการ", safety)}
-        {tier("ต้องทำวันนี้", today)}
-      </section>}
-      {shown.length > 0 && <div className="td-cols">{shown.map((a) => (
-        <section key={a.name} className="td-box" aria-label={a.name} style={{ flex: `${Math.max(1, a.open.length)} 1 300px` }}>
-          <h3><i className={`td-dot ${a.open.length ? "is-warn" : "is-good"}`} />{a.name} <span>{a.open.length}</span></h3>
-          {a.open.length ? <ul className="td-list">{a.open.map(row)}</ul> : <p className="td-clear">✓ ไม่มีงานค้าง</p>}
-          {a.open.length > 0 && a.urgentHere > 0 && <p className="td-clear is-muted">↑ อีก {a.urgentHere} เรื่องของด้านนี้อยู่ในกล่องทำก่อน</p>}
-        </section>
-      ))}</div>}
+      {shownAreas.length > 1 && <div className="td2-chips" role="group" aria-label="กรองตามด้าน">
+        <button type="button" aria-pressed={area === null} onClick={() => pickArea(null)}>ทั้งหมด <b>{open.length}</b></button>
+        {shownAreas.map((a) => <button key={a.i} type="button" aria-pressed={area === a.i} onClick={() => pickArea(a.i)}>{a.name} <b>{a.n}</b></button>)}
+      </div>}
+      {tier("now", now)}
+      {tier("today", today)}
+      {plan.length > 0 && <details className="td2-plan" open={!now.length && !today.length}>
+        <summary><i aria-hidden />ติดตาม / วางแผน <span>{plan.length}</span><small>ทำล่วงหน้าได้ · กดเพื่อดู</small></summary>
+        <ul className="td2-list">{plan.map((c) => row(c, "plan"))}</ul>
+      </details>}
+      {list.length === 0 && <p className="td2-clear">✓ {area === null ? "ไม่มีเรื่องค้าง" : `ด้าน${shownAreas.find((a) => a.i === area)?.name ?? ""}ไม่มีเรื่องค้าง`}</p>}
       {done.length > 0 && <details className="td-done">
         <summary><b>✓ เรียบร้อย {done.length} เรื่อง</b><span>กดดูรายการ</span></summary>
         <ul>{done.map((c) => <li key={c.key}><b>{c.short}</b> {c.detail}</li>)}</ul>
@@ -145,4 +173,3 @@ function TodayCards() {
     </section></Reserve>
   );
 }
-/* ---------- ระบบสัญญา ---------- */
