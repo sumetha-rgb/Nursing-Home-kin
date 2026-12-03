@@ -340,7 +340,7 @@ async function creditNote(req: NextRequest, me: import("@/lib/roles").SessionUse
     try {
       await sql`INSERT INTO invoices (id, sort_order, doc_no, doc_date, branch_name, resident_id, resident_name, hn, payer_name, payer_address, payer_tax_id, payer_branch, category, contract_no, items_json, total, discount, net, status, paid_total, cashier, note, ref_no, updated_at)
         SELECT ${cid}, ${Date.now()}, ${prefix} || lpad((SELECT count(*) + 1 FROM invoices WHERE doc_no LIKE ${prefix} || '%')::text, 4, '0'), (now() AT TIME ZONE 'Asia/Bangkok')::date, branch_name, resident_id, resident_name, hn, payer_name, payer_address, payer_tax_id, payer_branch,
-          ${CN_KIND}, contract_no, ${JSON.stringify(cnItems)}, ${r2(base + diff)}, 0, ${amount}, ${status}, 0, ${me.name}, ${note}, doc_no
+          ${CN_KIND}, contract_no, ${JSON.stringify(cnItems)}, ${r2(base + diff)}, 0, ${amount}, ${status}, 0, ${me.name}, ${note}, doc_no, now()
         FROM invoices WHERE id = ${id}`;
       break;
     } catch (e) { if (attempt === 4) throw e; }
