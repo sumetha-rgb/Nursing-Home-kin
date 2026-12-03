@@ -1,0 +1,32 @@
+{
+  "lang": "th",
+  "display": "standalone",
+  "id": "/?app=kincare",
+  "name": "KIN Care · ระบบจัดการ",
+  "short_name": "KIN Care",
+  "description": "ระบบจัดการศูนย์ดูแล KIN",
+  "start_url": "/console",
+  "scope": "/console",
+  "background_color": "#faf6ee",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/icons/kincare-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/kincare-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/kincare-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

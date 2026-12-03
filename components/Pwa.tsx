@@ -6,7 +6,24 @@ import { useSyncStatus } from "@/lib/store";
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
 
 /**
- * ติดตั้ง KinApp เป็นแอปบนมือถือ (PWA)
+ * เบราว์เซอร์ส่งสิทธิ์ติดตั้งมาครั้งเดียวตอนโหลดหน้า (มักก่อนเข้าสู่ระบบเสร็จ) จึงเก็บไว้ระดับไฟล์ ให้ปุ่มที่ขึ้นทีหลังใช้ได้
+ *  จำไว้ด้วยว่าเป็นของแอปไหน: สลับหน้าโดยไม่โหลดใหม่ ต้องไม่หยิบสิทธิ์ของอีกแอปมาติดตั้ง
+ */
+const appOf = () => { const p = window.location.pathname; return p.startsWith("/account") ? "account" : /^\/(staff|pharmacy)/.test(p) ? "kinapp" : "console"; };
+let held: { e: InstallEvent; app: string } | null = null;
+let doneApp = "";
+const PWA_EVENT = "kin-pwa";
+const tell = () => window.dispatchEvent(new Event(PWA_EVENT));
+if (typeof window !== "undefined") {
+  // มาก่อนโค้ดนี้โหลด (app/layout รับไว้ให้)
+  const early = (window as Window & { __kinInstall?: InstallEvent }).__kinInstall;
+  if (early) held = { e: early, app: appOf() };
+  window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); held = { e: e as InstallEvent, app: appOf() }; tell(); });
+  window.addEventListener("appinstalled", () => { doneApp = appOf(); held = null; tell(); });
+}
+
+/**
+ * ติดตั้งเป็นแอปบนเครื่อง (PWA) · KinApp, KIN Care และ KIN Account ใช้ร่วมกัน (แต่ละหน้ามี manifest ของตัวเอง)
  * service worker ลงทะเบียนเฉพาะ production (ตอน npm run dev ไฟล์เปลี่ยนตลอด ถ้า cache ไว้จะได้หน้าเก่า)
  */
 export function usePwa() {
@@ -17,20 +34,19 @@ export function usePwa() {
   useEffect(() => {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") navigator.serviceWorker.register("/sw.js").catch(() => {});
     const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
-    setInstalled(standalone);
     setIos(/iphone|ipad|ipod/i.test(navigator.userAgent) && !standalone);
-    const onPrompt = (e: Event) => { e.preventDefault(); setPrompt(e as InstallEvent); };
-    const onInstalled = () => { setInstalled(true); setPrompt(null); };
-    window.addEventListener("beforeinstallprompt", onPrompt);
-    window.addEventListener("appinstalled", onInstalled);
-    return () => { window.removeEventListener("beforeinstallprompt", onPrompt); window.removeEventListener("appinstalled", onInstalled); };
+    const read = () => { setInstalled(standalone || doneApp === appOf()); setPrompt(held?.app === appOf() ? held.e : null); };
+    read();
+    window.addEventListener(PWA_EVENT, read);
+    return () => window.removeEventListener(PWA_EVENT, read);
   }, []);
 
   const install = async () => {
     if (!prompt) return false;
     await prompt.prompt();
     const { outcome } = await prompt.userChoice;
-    setPrompt(null);
+    held = null; // ใช้ได้ครั้งเดียว · กดยกเลิก = เบราว์เซอร์ส่งมาให้ใหม่เอง หรือใช้เมนูของเบราว์เซอร์
+    tell();
     return outcome === "accepted";
   };
   return { canInstall: !!prompt && !installed, iosHint: ios && !installed, installed, install };

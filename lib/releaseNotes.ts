@@ -21,7 +21,8 @@ const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 export const RELEASE: Release = {
   date: "3 ธ.ค. 2569",
   items: [
-    { text: "แก้ไขแล้ว: ออกใบลดหนี้จากใบแจ้งหนี้ได้ตามปกติ", where: "console", for: MONEY },
+    { text: "ติดตั้ง KIN Care เป็นแอปบนคอมพิวเตอร์ได้ จากปุ่มติดตั้งบนเครื่องนี้ ล่างเมนูซ้าย", where: "console" },
+    { text: "ย่อเมนูซ้ายเหลือไอคอนได้ ให้พื้นที่ทำงานกว้างขึ้น", where: "console" },
   ],
 };
 

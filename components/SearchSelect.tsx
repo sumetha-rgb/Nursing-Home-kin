@@ -93,7 +93,7 @@ export function ResidentPicker({ value, onChange, names, by = "name", requireRoo
   const { go } = useApp();
   const { user } = useSession();
   // ปุ่ม "ไปจัดห้อง" เฉพาะในระบบจัดการ และคนที่มีสิทธิ์จัดห้อง
-  const roomAction = requireRoom && can(user, "rooms.move") && typeof window !== "undefined" && window.location.pathname === "/";
+  const roomAction = requireRoom && can(user, "rooms.move") && typeof window !== "undefined" && ["/", "/console"].includes(window.location.pathname);
   const items = useMemo(() => {
     const pool = names
       ? names.map((n) => residents.find((r) => r.full_name === n && staying(r.status ?? "")) ?? residents.find((r) => r.full_name === n) ?? { id: n, full_name: n, room: null, hn: null, branch_name: null })

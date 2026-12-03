@@ -2,7 +2,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useBranchNames } from "@/lib/branches";
 import Image from "next/image";
-import Link from "next/link";
 import Icon from "./Icon";
 import { api, SessionUser } from "@/lib/session";
 import { DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_INFO, ROLES, Role, SHOW_DEMO } from "@/lib/roles";
@@ -242,7 +241,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
     <header className="auth-top"><a href="/" className="brand-lockup"><Image src="/logo-mark.png" alt="KIN" width={48} height={36} priority /><span>KIN<span className="brand-divider" />THE ART OF CARE</span></a>
       {canOffer && (staff
         ? <button type="button" className="auth-install-btn" onClick={() => setInstallInfo(true)} aria-label="ติดตั้ง KinApp บนโทรศัพท์ · ดูวิธีติดตั้ง"><Icon name="download" className="h-[18px] w-[18px]" /><span>ติดตั้งแอป</span><i aria-hidden /></button>
-        : <Link href="/staff?install=1" className="auth-install-btn" aria-label="ติดตั้ง KinApp บนโทรศัพท์ · ดูวิธีติดตั้ง"><Icon name="download" className="h-[18px] w-[18px]" /><span>ติดตั้งแอป</span><i aria-hidden /></Link>)}
+        : <a href="/staff?install=1" className="auth-install-btn" aria-label="ติดตั้ง KinApp บนโทรศัพท์ · ดูวิธีติดตั้ง"><Icon name="download" className="h-[18px] w-[18px]" /><span>ติดตั้งแอป</span><i aria-hidden /></a>)}
       <span className="auth-top-note">REHABILITATION & HOMECARE</span></header>
     <div className="auth-stage">
       <section className="auth-editorial">
