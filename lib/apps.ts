@@ -7,25 +7,26 @@
 import { can, hasConsole } from "./perms";
 import type { SessionUser } from "./roles";
 
-export type AppId = "console" | "kinapp" | "pharmacy";
+export type AppId = "console" | "kinapp" | "pharmacy" | "account";
 export type AppInfo = { id: AppId; name: string; href: string; icon: string; desc: string; users: string; fit: string };
 
 export const APPS: Record<AppId, AppInfo> = {
   console: { id: "console", name: "ระบบจัดการ", href: "/", icon: "grid", desc: "งานบริหาร: สัญญา การเงิน ห้องพัก ตารางเวร รายงาน", users: "ผู้จัดการสาขา · หัวหน้าพยาบาล · ฝ่ายขาย", fit: "เหมาะกับคอม" },
   kinapp: { id: "kinapp", name: "KinApp", href: "/staff", icon: "phone", desc: "งานประจำวันของทีมดูแล: งานเวร จ่ายยา สัญญาณชีพ กายภาพ", users: "พยาบาล · ผู้ช่วยพยาบาล · นักกายภาพ", fit: "เหมาะกับมือถือ" },
   pharmacy: { id: "pharmacy", name: "ห้องยา", href: "/pharmacy", icon: "pill", desc: "จัดยาใส่ซอง ตรวจยาก่อนจ่าย คลังยา เวชภัณฑ์", users: "พยาบาล · หัวหน้าพยาบาล", fit: "งานห้องยา" },
+  account: { id: "account", name: "บัญชี", href: "/account", icon: "receipt", desc: "ลงบัญชี เจ้าหนี้ ขอเบิก ธนาคาร ภาษี งบการเงิน", users: "การเงิน / บัญชี · ผู้บริหาร", fit: "เหมาะกับคอม" },
 };
-export const APP_ORDER: AppId[] = ["console", "kinapp", "pharmacy"];
+export const APP_ORDER: AppId[] = ["console", "kinapp", "pharmacy", "account"];
 
 /** แอปที่บัญชีนี้เปิดได้ (ตามสิทธิ์ที่ติ๊กไว้) */
 export function appsFor(u: SessionUser | null | undefined): AppId[] {
   if (!u) return [];
-  return APP_ORDER.filter((id) => (id === "console" ? hasConsole(u) : can(u, id === "kinapp" ? "app.staff" : "app.pharmacy")));
+  return APP_ORDER.filter((id) => (id === "console" ? hasConsole(u) : can(u, id === "kinapp" ? "app.staff" : id === "account" ? "app.account" : "app.pharmacy")));
 }
 
 /** แอปของหน้าที่เปิดอยู่ */
 export function appAt(path: string): AppId {
-  return path.startsWith("/staff") ? "kinapp" : path.startsWith("/pharmacy") ? "pharmacy" : "console";
+  return path.startsWith("/staff") ? "kinapp" : path.startsWith("/pharmacy") ? "pharmacy" : path.startsWith("/account") ? "account" : "console";
 }
 
 const LAST_KEY = "kin-last-app";

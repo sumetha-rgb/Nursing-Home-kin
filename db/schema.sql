@@ -1454,3 +1454,156 @@ CREATE TABLE IF NOT EXISTS role_perms (
   PRIMARY KEY (role, branch_name)
 );
 COMMENT ON TABLE role_perms IS 'ค่าเริ่มต้นสิทธิ์ของแต่ละตำแหน่ง (ทับค่าในโค้ด)';
+
+-- ======================================================================
+-- KIN Account (แอปบัญชี /account · 2 ธ.ค. 2569) · แยกบริษัทด้วยรหัส KN / KO (lib/account companyOfLegal)
+--  ผังบัญชีและกฎการลงบัญชีแก้ได้ในแอป (เมนู 1) · ทุกหน้าอ่านจากตารางเหล่านี้
+--  รายการบัญชี (acc_journals/acc_lines) แก้หรือลบไม่ได้ · ผิดให้กลับรายการ (reversed_by) · งวดที่ปิดแล้วลงไม่ได้
+-- ======================================================================
+CREATE TABLE IF NOT EXISTS acc_accounts (
+  company     text NOT NULL,
+  code        text NOT NULL,
+  name        text NOT NULL,
+  type        text NOT NULL,            -- A สินทรัพย์ · L หนี้สิน · Q ส่วนของเจ้าของ · R รายได้ · X ค่าใช้จ่าย
+  active      boolean NOT NULL DEFAULT true,
+  note        text,
+  updated_by  text,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (company, code)
+);
+CREATE TABLE IF NOT EXISTS acc_settings (
+  company     text NOT NULL,
+  key         text NOT NULL,            -- rules = กฎการลงบัญชี (lib/account Rules)
+  value       jsonb NOT NULL,
+  updated_by  text,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (company, key)
+);
+CREATE TABLE IF NOT EXISTS acc_periods (
+  company     text NOT NULL,
+  period      text NOT NULL,            -- YYYY-MM
+  locked      boolean NOT NULL DEFAULT false,
+  locked_by   text,
+  locked_at   timestamptz,
+  PRIMARY KEY (company, period)
+);
+CREATE TABLE IF NOT EXISTS acc_journals (
+  id           text PRIMARY KEY,
+  company      text NOT NULL,
+  no           text NOT NULL,           -- JV6911-0001 (ต่อบริษัท ต่อเดือน)
+  doc_date     date NOT NULL,
+  branch_name  text,
+  src          text NOT NULL,           -- inv pay cn refund bill billpay req dep bank jv open rev
+  src_id       text,                    -- เอกสารต้นทาง (กันลงซ้ำ)
+  ref          text,                    -- เลขที่เอกสารที่แสดง
+  descr        text,
+  meta         jsonb,
+  reversed_by  text,
+  created_by   text,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company, no)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS acc_journals_src ON acc_journals (src, src_id) WHERE src_id IS NOT NULL AND reversed_by IS NULL;
+CREATE INDEX IF NOT EXISTS acc_journals_date ON acc_journals (company, doc_date);
+CREATE TABLE IF NOT EXISTS acc_lines (
+  id          text PRIMARY KEY,
+  journal_id  text NOT NULL REFERENCES acc_journals(id) ON DELETE CASCADE,
+  line        integer NOT NULL,
+  account     text NOT NULL,
+  dr          numeric(14,2) NOT NULL DEFAULT 0,
+  cr          numeric(14,2) NOT NULL DEFAULT 0,
+  memo        text
+);
+CREATE INDEX IF NOT EXISTS acc_lines_journal ON acc_lines (journal_id);
+CREATE INDEX IF NOT EXISTS acc_lines_account ON acc_lines (account);
+CREATE TABLE IF NOT EXISTS acc_vendors (
+  id          text PRIMARY KEY,
+  company     text NOT NULL,
+  name        text NOT NULL,
+  vtype       text NOT NULL DEFAULT 'นิติบุคคล',   -- นิติบุคคล (ภ.ง.ด.53) · บุคคลธรรมดา (ภ.ง.ด.3)
+  tax_id      text,
+  tax_branch  text,
+  address     text,
+  phone       text,
+  bank_info   text,
+  account     text,                    -- บัญชีค่าใช้จ่ายที่ใช้บ่อย
+  wht_rate    numeric(5,2) NOT NULL DEFAULT 0,
+  credit_days integer NOT NULL DEFAULT 30,
+  active      boolean NOT NULL DEFAULT true,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS acc_bills (
+  id           text PRIMARY KEY,
+  company      text NOT NULL,
+  branch_name  text,
+  no           text NOT NULL,           -- BL6911-0001
+  doc_date     date NOT NULL,
+  due_date     date NOT NULL,
+  vendor_id    text,
+  vendor_name  text NOT NULL,
+  vtype        text NOT NULL,
+  ref          text,                    -- เลขที่ใบกำกับ / บิลของผู้ขาย
+  lines        jsonb NOT NULL,          -- [{ desc, account, amount }]
+  vat_rate     numeric(5,2) NOT NULL DEFAULT 0,
+  sub          numeric(14,2) NOT NULL,
+  vat          numeric(14,2) NOT NULL DEFAULT 0,
+  total        numeric(14,2) NOT NULL,
+  wht_rate     numeric(5,2) NOT NULL DEFAULT 0,
+  wht          numeric(14,2) NOT NULL DEFAULT 0,
+  status       text NOT NULL DEFAULT 'ค้างจ่าย',   -- ค้างจ่าย · จ่ายแล้ว · ยกเลิก
+  pay_date     date,
+  pay_account  text,
+  pv_no        text,
+  note         text,
+  created_by   text,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company, no)
+);
+CREATE TABLE IF NOT EXISTS acc_requests (
+  id           text PRIMARY KEY,
+  company      text NOT NULL,
+  branch_name  text,
+  no           text NOT NULL,
+  req_date     date NOT NULL,
+  by_name      text NOT NULL,
+  descr        text NOT NULL,
+  account      text NOT NULL,
+  amount       numeric(14,2) NOT NULL,
+  status       text NOT NULL DEFAULT 'รออนุมัติ',  -- รออนุมัติ · อนุมัติแล้ว · จ่ายแล้ว · ไม่อนุมัติ
+  approver     text,
+  decided_at   timestamptz,
+  reason       text,
+  pay_date     date,
+  pay_account  text,
+  created_by   text,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company, no)
+);
+CREATE TABLE IF NOT EXISTS acc_assets (
+  id           text PRIMARY KEY,
+  company      text NOT NULL,
+  code         text NOT NULL,
+  name         text NOT NULL,
+  branch_name  text,
+  acquire_date date NOT NULL,
+  cost         numeric(14,2) NOT NULL,
+  salvage      numeric(14,2) NOT NULL DEFAULT 1,
+  life_months  integer NOT NULL,
+  account      text NOT NULL DEFAULT '1210',
+  status       text NOT NULL DEFAULT 'ใช้งาน',     -- ใช้งาน · ตัดจำหน่าย
+  created_by   text,
+  created_at   timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company, code)
+);
+CREATE TABLE IF NOT EXISTS acc_bank_lines (
+  id          text PRIMARY KEY,
+  company     text NOT NULL,
+  account     text NOT NULL,
+  stmt_date   date NOT NULL,
+  descr       text,
+  amount      numeric(14,2) NOT NULL,   -- เงินเข้า + · เงินออก −
+  line_id     text,                     -- จับคู่กับ acc_lines.id
+  created_by  text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS acc_bank_lines_acc ON acc_bank_lines (company, account, stmt_date);

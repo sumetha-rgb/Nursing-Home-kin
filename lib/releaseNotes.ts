@@ -21,8 +21,8 @@ const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 export const RELEASE: Release = {
   date: "3 ธ.ค. 2569",
   items: [
-    { text: "ติดตั้ง KIN Care เป็นแอปบนคอมพิวเตอร์ได้ จากปุ่มติดตั้งบนเครื่องนี้ ล่างเมนูซ้าย", where: "console" },
-    { text: "ย่อเมนูซ้ายเหลือไอคอนได้ ให้พื้นที่ทำงานกว้างขึ้น", where: "console" },
+    { text: "แอปบัญชี KIN Account: ลงบัญชี ลูกหนี้ เจ้าหนี้ ขอเบิก ธนาคาร ภาษี งบการเงิน · เปิดจากปุ่มแอป (เฉพาะคนที่ได้สิทธิ์บัญชี)", where: "console", for: ["Finance"] },
+    { text: "ติดตั้ง KIN Account เป็นแอปบนคอมพิวเตอร์ได้ จากปุ่มติดตั้งบนเครื่องนี้ในเมนูซ้าย", where: "console", for: ["Finance"] },
   ],
 };
 

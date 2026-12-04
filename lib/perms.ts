@@ -6,7 +6,7 @@
 import type { ViewId } from "./nav";
 import type { Role } from "./roles";
 
-export type Perm = ViewId | "rooms.manage" | "rooms.move" | "contracts.delete" | "invoices.void" | "tasks.review" | "vitals.plan" | "notes.nurse" | "physio.record" | "physio.assign" | "app.staff" | "app.pharmacy";
+export type Perm = ViewId | "rooms.manage" | "rooms.move" | "contracts.delete" | "invoices.void" | "tasks.review" | "vitals.plan" | "notes.nurse" | "physio.record" | "physio.assign" | "app.staff" | "app.pharmacy" | "app.account";
 type Item = { id: Perm; label: string; hint?: string };
 
 export const PERM_GROUPS: { title: string; items: Item[] }[] = [
@@ -41,9 +41,10 @@ export const PERM_GROUPS: { title: string; items: Item[] }[] = [
     { id: "contracts.delete", label: "ลบสัญญา" },
     { id: "invoices.void", label: "ยกเลิกใบแจ้งหนี้ / ใบเสร็จ" },
   ] },
-  { title: "แอปในมือถือ", items: [
+  { title: "แอปอื่น ๆ", items: [
     { id: "app.staff", label: "KinApp", hint: "งานวันนี้ จ่ายยา สัญญาณชีพ ส่งเวร" },
     { id: "app.pharmacy", label: "ห้องยา", hint: "จัดยา ตรวจยา คลังยา เวชภัณฑ์" },
+    { id: "app.account", label: "บัญชี (KIN Account)", hint: "ลงบัญชี เจ้าหนี้ ขอเบิก ธนาคาร ภาษี งบการเงิน ปิดงวด · ทุกบริษัท" },
   ] },
 ];
 
@@ -59,13 +60,14 @@ const TOOLS: Perm[] = ["tasks_table", "facility_tasks", "master_tasks", "officia
 /** ค่าเริ่มต้นของแต่ละตำแหน่ง (ติ๊กเพิ่ม/เอาออกรายคนได้) */
 export const ROLE_PERMS: Record<Role, Perm[]> = {
   "Global Admin": ALL_PERMS,
-  "Branch Admin": ALL_PERMS,
+  // ผู้จัดการสาขา: ทุกเมนูของสาขา ยกเว้นแอปบัญชี (บัญชีเป็นระดับบริษัท · ติ๊กให้รายคนได้)
+  "Branch Admin": ALL_PERMS.filter((p) => p !== "app.account"),
   // หัวหน้าพยาบาล: งานดูแล + เสียงจากครอบครัว · KPI/รีวิวพนักงาน · ภาพรวมและรายงาน (เห็นเฉพาะตัวชี้วัดงานดูแล ไม่เห็นตัวเลขเงิน เพราะไม่มีสิทธิ์ billing)
   "Head Nurse": [...CARE, "physio", "feedbacks", "kpi", "reviews", "dashboard", "rooms.move", "rooms.manage", "tasks.review", "vitals.plan", "notes.nurse", ...TOOLS, "app.staff", "app.pharmacy"],
   // แคชเชียร์ = ฝ่ายขาย: ขายคอร์สกายภาพและจ่ายเคสให้นักกายภาพ (ร่วมกับผู้จัดการสาขา)
   Cashier: ["contracts", "billing", "rooms", "contracts.delete", "prices", "physio", "physio.assign"],
   // การเงิน/บัญชี: เห็นทุกสาขา ดูและส่งออกอย่างเดียว (lib/roles readOnlyRole)
-  Finance: ["billing", "dashboard", "prices"],
+  Finance: ["billing", "dashboard", "prices", "app.account"],
   // พยาบาล: KinApp ห้องยา ตั้งรอบวัดสัญญาณชีพรายคน และเขียนบันทึกพยาบาล (เอาออกรายคนได้)
   Nurse: ["app.staff", "app.pharmacy", "vitals.plan", "notes.nurse"],
   // ผู้ช่วยพยาบาล: เหมือนพยาบาล (ให้ยาได้) แต่บันทึกพยาบาลดูได้อย่างเดียว · ติ๊ก เขียนบันทึกพยาบาล ให้รายคนได้

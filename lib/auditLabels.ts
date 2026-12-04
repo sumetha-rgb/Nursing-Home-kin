@@ -4,7 +4,7 @@ import { ROLE_INFO, Role } from "./roles";
 export const ACTION_LABEL: Record<string, string> = {
   create: "เพิ่ม", update: "แก้ไข", delete: "ลบ", clear: "ล้างข้อมูล", replace: "แทนที่ทั้งหมด",
   login: "เข้าสู่ระบบ", login_failed: "เข้าสู่ระบบไม่สำเร็จ", change_password: "เปลี่ยนรหัสผ่าน",
-  register: "สมัครสมาชิก", approve: "อนุมัติบัญชี", reject: "ไม่อนุมัติบัญชี", role_perms: "ตั้งสิทธิ์ตามตำแหน่ง", permissions: "กำหนดสิทธิ์", export: "ส่งออกไฟล์", view_idcard: "เปิดดูรูปบัตรประชาชน", reset_password: "รีเซตรหัสผ่าน", acknowledge: "รับทราบแจ้งเตือน", checkin: "เช็คชื่อเข้างาน", checkout: "เช็คชื่อออกงาน",
+  sync: "ดึงรายการเข้าบัญชี", register: "สมัครสมาชิก", approve: "อนุมัติบัญชี", reject: "ไม่อนุมัติบัญชี", role_perms: "ตั้งสิทธิ์ตามตำแหน่ง", permissions: "กำหนดสิทธิ์", export: "ส่งออกไฟล์", view_idcard: "เปิดดูรูปบัตรประชาชน", reset_password: "รีเซตรหัสผ่าน", acknowledge: "รับทราบแจ้งเตือน", checkin: "เช็คชื่อเข้างาน", checkout: "เช็คชื่อออกงาน",
 };
 
 /** กลุ่มตัวกรอง → action ที่อยู่ในกลุ่ม */
@@ -26,7 +26,7 @@ export const AREA_LABEL: Record<string, string> = {
   "staff-handover": "KinApp · สมุดส่งเวร", alerts: "แจ้งเตือนสัญญาณชีพ", routines: "งานประจำ (ทำซ้ำทุกวัน)", roster: "ตารางเวร", attendance: "เช็คชื่อเข้า-ออกงาน",
   admissions: "ประเมินแรกรับ", clinical: "บันทึกทางคลินิก", physio: "กายภาพ / คอร์สกายภาพ", supplies: "เวชภัณฑ์", stock: "คลังยากลาง", bonus: "ผลงานพิเศษ", cheers: "ส่งกำลังใจ", doc_settings: "ข้อความในเอกสาร", family_updates: "อัปเดตถึงครอบครัว",
   review_links: "ลิงก์ครอบครัว (สมุดภาพ/รีวิว)", family_photos: "สมุดภาพครอบครัว", kpi: "น้ำหนัก KPI พนักงาน", rooms: "ห้องพักและเตียง", invoices: "ใบแจ้งหนี้และใบเสร็จ", prices: "ราคาสินค้าและบริการ", branch_targets: "เป้ายอดขายสาขา",
-  incidents: "เหตุการณ์ไม่พึงประสงค์", wounds: "บันทึกแผล", waitlist: "คนรอเข้าพัก",
+  account: "แอปบัญชี", incidents: "เหตุการณ์ไม่พึงประสงค์", wounds: "บันทึกแผล", waitlist: "คนรอเข้าพัก",
 };
 export function areaLabel(area: string) {
   const d = area.match(/^daily-(\d{4})-(\d{2})-(\d{2})$/);
@@ -35,6 +35,7 @@ export function areaLabel(area: string) {
 }
 
 export const FIELD_LABEL: Record<string, string> = {
+  payer_tax_id: "เลขผู้เสียภาษีผู้ชำระ", payer_branch: "สำนักงานผู้ชำระ", transfer_account: "บัญชีรับโอน", transfer_ref: "เลขอ้างอิงโอน", edc_account: "เครื่อง EDC", card_account: "ช่องทางบัตรเครดิต",
   full_name: "ชื่อ-นามสกุล", resident_name: "ผู้รับบริการ", age: "อายุ", room: "ห้อง/เตียง", branch_name: "สาขา",
   chronic_diseases: "โรคประจำตัว", status: "สถานะ", contract_no: "เลขที่สัญญา", employer_name: "ผู้ว่าจ้าง",
   monthly_fee: "ค่าห้อง/เดือน", room_vat: "VAT ค่าห้อง (%)", room_deposit: "มัดจำห้องพัก", drug_allergy: "แพ้ยา", food_allergy: "แพ้อาหาร", regular_meds: "ยาที่ใช้ประจำ", hospital: "โรงพยาบาลตามสิทธิ์", hospital_alt: "โรงพยาบาลสำรอง", work_date: "วันที่", category: "หมวด", task_name: "ชื่องาน", performed_by: "ผู้ปฏิบัติงาน",

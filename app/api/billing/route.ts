@@ -202,7 +202,9 @@ export async function POST(req: NextRequest) {
   if (!o.inv) return o.res;
   // รับชำระ / แนบหลักฐานการโอน = งานการเงิน: ต้องมีสิทธิ์ใบแจ้งหนี้และใบเสร็จ (สิทธิ์สัญญาอย่างเดียวดูได้แต่รับเงินไม่ได้)
   if (!can(o.me, "billing")) return forbidden("บัญชีนี้ไม่มีสิทธิ์รับชำระเงิน (ต้องมีสิทธิ์ใบแจ้งหนี้และใบเสร็จ)");
-  if (readOnlyRole(o.me.role)) return forbidden("บัญชีการเงิน/บัญชี ดูและส่งออกข้อมูลได้อย่างเดียว");
+  // การเงินทำได้เฉพาะใบลดหนี้ / บันทึกคืนเงิน จากแอปบัญชี และต้องได้รับสิทธิ์ยกเลิกใบเป็นรายคน (ตรวจซ้ำในแต่ละคำสั่ง)
+  const viaAccount = (b.op === "credit_note" || b.op === "refund_done") && can(o.me, "app.account") && can(o.me, "invoices.void");
+  if (readOnlyRole(o.me.role) && !viaAccount) return forbidden("บัญชีการเงิน/บัญชี ดูและส่งออกข้อมูลได้อย่างเดียว");
   if (b.op === "pay") return pay(req, o.me, o.inv.id, b);
   if (b.op === "credit_note") return creditNote(req, o.me, o.inv.id, b);
   if (b.op === "refund_done") return refundDone(req, o.me, o.inv.id, b);
