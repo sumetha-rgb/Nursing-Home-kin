@@ -28,12 +28,14 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
         const v = h.vitals ?? {};
         const pills = VITAL_PILLS.filter((x) => v[x.k] != null);
         const bp = v.sys || v.dia;
-        const tx = [["อาการสำคัญ", h.cc], ["ตรวจร่างกาย", h.pe], ["วินิจฉัย", h.dx], ["แผนการรักษา", h.plan]].filter(([, x]) => x) as [string, string][];
+        const tx = [["Subjective", h.cc], ["Objective", h.pe], ["Diagnosis", h.dx], ["Intervention", h.ix], ["Goal", h.goal], ["Plan", h.plan]].filter(([, x]) => x) as [string, string][];
+        // วันเวลาที่ทำตามที่กรอก (ถ้าต่างจากเวลาบันทึก)
+        const when = h.when ? `${h.when.slice(8, 10)}/${h.when.slice(5, 7)}/${Number(h.when.slice(0, 4)) + 543} ${h.when.slice(11)}` : "";
         return (
           <li key={h.id} className="ps-card">
             <header className="ps-head">
               <span className="ps-no">{m ? <><small>ครั้งที่</small><b>{m[2]}</b><small>/{m[3]}</small></> : <b>•</b>}</span>
-              <div className="ps-title"><b>{m ? m[1] : h.title ?? "กายภาพ"}</b><span>{h.at}{h.author ? ` · ${h.author}` : ""}</span></div>
+              <div className="ps-title"><b>{m ? m[1] : h.title ?? "กายภาพ"}</b><span>{when && !h.at.startsWith(when) ? `ทำเมื่อ ${when} · บันทึก ${h.at}` : h.at}{h.author ? ` · ${h.author}` : ""}</span></div>
             </header>
 
             <div className="ps-tags">

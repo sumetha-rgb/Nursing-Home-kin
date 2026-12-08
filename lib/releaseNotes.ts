@@ -21,10 +21,9 @@ const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 export const RELEASE: Release = {
   date: "8 ธ.ค. 2569",
   items: [
-    { text: "ตารางเวรสาขาลาดพร้าว 71 แสดงตาม KIN HR (ชื่อพนักงาน รหัสเวร วันหยุด) จัดหรือย้ายเวรที่ KIN HR แล้วอัปเดตตามเอง", where: "console", for: BOSS },
-    { text: "ปุ่ม จัดเวรที่ KIN HR ในหน้าตารางเวร (เฉพาะสาขาที่จัดเวรที่ KIN HR)", for: ["Branch Admin", "Head Nurse"] },
-    { text: "สาขาอื่นจัดตารางเวรแบบใหม่เหมือน KIN HR: ตารางทั้งรอบ 26–25 เลือกเวร D / N / D+N / หยุด แก้หลายช่องแล้วบันทึกครั้งเดียว", where: "console", for: BOSS },
-    { text: "พนักงานสำนักงาน (แคชเชียร์ การเงิน ผู้จัดการ) ไม่ต้องจัดเวร ใช้เวลาทำงานปกติ 09:00–18:00 · เช็คชื่อหลัง 09:15 นับว่าสาย", for: ["Branch Admin", "Cashier", "Finance"] },
+    { text: "บันทึกกายภาพแบบใหม่ 3 ส่วน: วันเวลาที่ทำ · สัญญาณชีพ (BW Ht BMI BT PR RR O₂sat ความดัน) · บันทึกการตรวจรักษา Subjective / Objective / Diagnosis / Intervention / Goal / Plan", for: ["Physio", "Head Nurse", "Branch Admin"] },
+    { text: "รายการค่าบริการในสัญญาและใบเสนอราคาบนมือถือ มีชื่อกำกับทุกช่อง ชื่อรายการยาวไม่ถูกตัด", for: MONEY },
+    { text: "แคชเชียร์เข้าระบบแล้วเจอฟอร์มเปิดสัญญาใหม่ทันที", where: "console", for: ["Cashier"] },
   ],
 };
 

@@ -172,7 +172,10 @@ export type PhysioHistory = { id: string; title: string | null; body: string | n
   edited?: string | null; edited_by?: string | null;
   /** แก้ไขได้ถึง (UTC ISO · บันทึก + 7 วัน) */
   edit_until?: string | null;
-  vitals: Vitals | null; cc: string | null; pe: string | null; dx: string | null };
+  /** บันทึกการตรวจรักษา (8 ธ.ค. 2569): cc = Subjective · pe = Objective · dx = Diagnosis · ix = Intervention · goal = Goal · plan = Plan */
+  vitals: Vitals | null; cc: string | null; pe: string | null; dx: string | null; ix?: string | null; goal?: string | null;
+  /** วันเวลาที่ทำ ตามที่กรอกในฟอร์ม (YYYY-MM-DD HH:MM) · ไม่มี = ใช้เวลาบันทึก (at) */
+  when?: string | null };
 /** รูปเช็คอิน / รูปงาน (i = ลำดับรูปงาน 0–9) */
 export const photoUrl = (visitId: string, kind: "checkin" | "work", i = 0) => `/api/clinic?op=physio_photo&visit=${encodeURIComponent(visitId)}&kind=${kind}${kind === "work" ? `&i=${i}` : ""}`;
 export const MAX_PHOTOS = 10;

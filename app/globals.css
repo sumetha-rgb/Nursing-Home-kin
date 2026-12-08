@@ -1458,10 +1458,23 @@ button.room-card:hover:not(.is-full):not(.is-closed) { border-color:#c9a96a; box
 /* ใบเสนอราคา: บรรทัดรายการ (รายการ · จำนวน · หน่วย · ราคา · ลบ) */
 .quote-line { display:grid; grid-template-columns:minmax(0,1fr) 68px 118px 104px 96px 108px 48px; gap:8px; align-items:center; padding:10px; border:1px solid #e9e1d4; border-radius:12px; }
 .quote-line.quote-head { padding:0 10px; border:0; font-size:12px; color:#9a8566; }
-.quote-line > input, .quote-line > select { padding-left:12px; }
-.quote-line > select { padding-right:28px; }
+.quote-line input, .quote-line select, .quote-line textarea { padding-left:12px; }
+.quote-line select { padding-right:28px; }
+/* แต่ละช่องห่อด้วย label (ql-f) · ชื่อช่อง (ql-l) แสดงเฉพาะมือถือที่ไม่มีหัวตาราง */
+.ql-f { display:grid; gap:4px; min-width:0; }
+.ql-l { display:none; }
+.ql-desc textarea { resize:none; white-space:nowrap; overflow:hidden; line-height:1.4; }
 .quote-sum { text-align:right; font-size:14px; color:#3a2d1b; font-variant-numeric:tabular-nums; }
-@media (max-width:640px) { .quote-line { grid-template-columns:1fr 1fr; } .quote-line > input:first-child { grid-column:1/-1; } .quote-line.quote-head { display:none; } .quote-sum { text-align:left; } }
+@media (max-width:640px) {
+  .quote-line { grid-template-columns:1fr 1fr; gap:10px; padding:12px; }
+  .quote-line .ql-desc { grid-column:1/-1; }
+  .quote-line.quote-head { display:none; }
+  .ql-l { display:inline; font-size:12px; font-weight:600; color:#8a7553; }
+  .ql-desc textarea { white-space:pre-wrap; overflow:auto; min-height:64px; field-sizing:content; max-height:140px; }
+  .quote-sum { text-align:left; align-self:center; font-size:15px; }
+  .quote-sum > .ql-cap { display:block; margin-bottom:2px; }
+  .quote-line > .row-action { justify-self:end; align-self:end; padding:6px 16px; }
+}
 
 /* ใบแจ้งหนี้: บรรทัดรายการ (รายการ · จำนวน · ราคา · ส่วนลดบาท · ส่วนลด % · ลบ) */
 .bill-item { display:grid; gap:8px; padding:12px; border:1px solid #efe9df; border-radius:12px; grid-template-columns:minmax(0,1fr) 76px 110px 104px 88px auto auto; align-items:end; }
@@ -3191,6 +3204,15 @@ button.pa2-day:disabled { cursor:default; } button.pa2-day:focus-visible { outli
 .pk-num-in input { border:0 !important; background:transparent !important; box-shadow:none !important; padding:8px 0 !important; min-height:38px !important; min-width:0; width:100%; text-align:right; font-weight:600; }
 .pk-num-in em { font-style:normal; font-size:11px; color:#A58E65; white-space:nowrap; }
 .pk-num-in.is-auto { background:#f6f1e7; } .pk-num-in.is-auto input { color:#6b4f1e; text-align:center; }
+/* วันที่ + เวลาที่ทำ (บนสุดของฟอร์มบันทึกกายภาพ) */
+.pk-dt { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 12px; margin-bottom:12px; }
+.pk-dt > .pk-num { flex:0 1 auto; }
+.pk-dt input[type="date"] { min-height:40px; border:1px solid #E5D9C2; border-radius:10px; background:#fff; padding:0 10px; font-weight:600; }
+.pk-dt > .pk-vwarn { flex-basis:100%; margin:0; }
+.pk-time { display:flex; align-items:center; gap:6px; }
+.pk-time select { min-height:40px; min-width:68px; border:1px solid #E5D9C2; border-radius:10px; background:#fff; padding:0 8px; font-weight:600; }
+.pk-time b { color:#A58E65; }
+@media (max-width:480px) { .pk-vit3 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .pk-bp { grid-column:span 2; } .pk-bp .pk-num-in b { color:#A58E65; } .pk-bp input { text-align:center !important; }
 .pk-detail { width:100%; min-height:42px; font-weight:600; }
 /* KinApp นักกายภาพ: ตาราง สัปดาห์/เดือน · รายการนัดกดดูรายละเอียดได้ */

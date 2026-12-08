@@ -83,7 +83,8 @@ function Splash() {
 
 export default function Home() {
   const { user, ready, setUser, logout } = useSession();
-  const [view, setView] = useState<ViewId>("careplan");
+  /** null = ยังไม่ได้เลือกเมนู → หน้าแรกตามตำแหน่ง (homeOf) */
+  const [view, setView] = useState<ViewId | null>(null);
   const [pw, setPw] = useState(false);
   // ลิงก์จากแจ้งเตือนบนมือถือ: ?view=<เมนู>&filter=pending → เปิดเมนูนั้น (ตัวกรองรออนุมัติ) แล้วล้างที่อยู่เว็บ
   useEffect(() => {
@@ -100,7 +101,10 @@ export default function Home() {
   if (!hasConsole(user)) return <CashierOnly user={user} app="console" onLogout={logout} />;
   // เห็นเฉพาะเมนูที่ติ๊กสิทธิ์ไว้ (lib/perms)
   const views = NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : can(user, n.id)) ? [n.id] : []));
-  const shown = !views.includes(view) ? views[0] : view;
+  // หน้าแรกหลังเข้าสู่ระบบ: แคชเชียร์ = สัญญาบริการ (เปิดฟอร์มสัญญาใหม่ให้เลย · 8 ธ.ค. 2569) · อื่น ๆ = งานวันนี้
+  const home: ViewId = user.role === "Cashier" && views.includes("contracts") ? "contracts" : "careplan";
+  const want = view ?? home;
+  const shown = !views.includes(want) ? views[0] : want;
   const View = VIEWS[shown];
   const go = (v: ViewId) => { setView(v); window.scrollTo(0, 0); };
 

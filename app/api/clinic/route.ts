@@ -118,6 +118,14 @@ async function busyOn(who: { id: string; name: string }, dates: string[], a0: nu
 const onlyMine = (me: SessionUser) => !can(me, "physio") && !can(me, "physio.assign");
 const text = (v: unknown, max = 2000) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** ข้อมูลบันทึกกายภาพ: when (วันเวลาที่ทำ "YYYY-MM-DD HH:MM") ต้องถูกรูปแบบและไม่เกินเวลาปัจจุบัน (เวลาไทย) · ไม่ถูก = ไม่เก็บ */
+function physioData(d: Record<string, unknown>) {
+  const w = typeof d.when === "string" ? d.when.trim() : "";
+  const nowTh = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 16).replace("T", " ");
+  const ok = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(w) && !Number.isNaN(Date.parse(w.replace(" ", "T") + ":00Z")) && w <= nowTh;
+  const { when: _w, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
+  return ok ? { ...rest, when: w } : rest;
+}
 /** ยังไม่ได้เรียกเก็บ = ไม่ผูกใบแจ้งหนี้ หรือผูกกับใบที่ยกเลิกแล้ว (ข้อมูลเก่าก่อนที่การยกเลิกใบจะคืนรายการให้เอง) */
 const unbilledSql = (col: string) => `(${col} IS NULL OR EXISTS (SELECT 1 FROM invoices v WHERE v.id = ${col} AND v.status = 'ยกเลิก'))`;
 /** invoice_id ที่ส่งให้หน้าเว็บ: ผูกกับใบที่ยกเลิกแล้ว = ว่าง (ยังไม่เรียกเก็บ) */
@@ -220,7 +228,7 @@ export async function GET(req: NextRequest) {
         if (scoped(me) && c.branch_name !== me.branch && !inTeam(c, me.id)) return forbidden();
         if (onlyMine(me) && !inTeam(c, me.id)) return forbidden("ดูได้เฉพาะเคสของคุณ");
         const items = await sql(`SELECT n.id, n.title, n.body, n.author, ${TH_AT("n.created_at")} AS at, n.data->>'pain' AS pain, n.data->>'adl' AS adl, n.data->>'mobility' AS mobility, n.data->>'plan' AS plan,
-              n.data->'activities' AS activities, n.data->'vitals' AS vitals, n.data->>'cc' AS cc, n.data->>'pe' AS pe, n.data->>'dx' AS dx,
+              n.data->'activities' AS activities, n.data->'vitals' AS vitals, n.data->>'cc' AS cc, n.data->>'pe' AS pe, n.data->>'dx' AS dx, n.data->>'ix' AS ix, n.data->>'goal' AS goal, n.data->>'when' AS "when",
               v.id AS visit_id, ${HM("v.checkin_at")} AS checkin, ${HM("v.done_at")} AS done,
               coalesce((n.data->>'minutes_fixed')::int, round(extract(epoch FROM v.done_at - v.checkin_at) / 60)::int, (n.data->>'minutes')::int) AS minutes, ${WORK_N("v.work_photo")} AS work_n,
               n.data->>'edited_at' AS edited, n.data->>'edited_by' AS edited_by,
@@ -446,7 +454,7 @@ export async function POST(req: NextRequest) {
         const id = randomUUID();
         await sql`INSERT INTO clinical_notes (id, resident_id, resident_name, branch_name, kind, title, body, data, author)
                   VALUES (${id}, ${c.resident_id}, ${c.resident_name}, ${c.branch_name}, 'physio', ${`${c.name} ครั้งที่ ${done[0].used}/${done[0].total}`}, ${text(b.body, 4000) || null},
-                          ${JSON.stringify({ ...obj(b.data), course_id: c.id, session: done[0].used })}::jsonb, ${me.name})`;
+                          ${JSON.stringify({ ...physioData(obj(b.data)), course_id: c.id, session: done[0].used })}::jsonb, ${me.name})`;
         if (visitId) await sql`UPDATE physio_visits SET note_id = ${id}, work_photo = ${workPhoto}, done_at = now() WHERE id = ${visitId} AND note_id IS NULL`;
         await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, summary: `ใช้คอร์ส ${c.name} ครั้งที่ ${done[0].used}/${done[0].total} · ${c.resident_name}`, branch: c.branch_name }]);
         return NextResponse.json({ ok: true, used: done[0].used, total: done[0].total });
@@ -611,7 +619,7 @@ export async function POST(req: NextRequest) {
         if (!n.fresh) return bad("แก้ไขได้ภายใน 7 วันหลังบันทึกเท่านั้น", 409);
         if (n.author !== me.name && !isBoss(me)) return forbidden("แก้ไขได้เฉพาะผู้บันทึก หรือผู้จัดการสาขา");
         if (scoped(me) && n.branch_name !== me.branch && n.author !== me.name) return forbidden();
-        const d = obj(b.data), KEYS = ["pain", "adl", "plan", "mobility", "activities", "vitals", "cc", "pe", "dx"] as const;
+        const d = physioData(obj(b.data)), KEYS = ["pain", "adl", "plan", "mobility", "activities", "vitals", "cc", "pe", "dx", "ix", "goal", "when"] as const;
         const changed: Record<string, unknown> = Object.fromEntries(KEYS.filter((k) => k in d).map((k) => [k, d[k]]));
         const mins = Number(d.minutes);
         if (d.minutes !== undefined && d.minutes !== null && d.minutes !== "") {

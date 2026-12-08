@@ -33,6 +33,7 @@ import { seesAllBranches } from "@/lib/roles";
 import { can } from "@/lib/perms";
 import { findRoom, freeBed, RoomInfo, roomInfos, roomKey, roomProblem, staying, withRoom } from "@/lib/rooms";
 import { BlankForm, DataTable, Field, ThaiDateInput, FieldDef, FormDialog, Modal, PageHeader, Section, Select, StatFilter, Tabs, DateField } from "../ui";
+import { cashierLanded, cashierLanding } from "@/lib/staffIntent";
 import { CONTRACT_STATUSES, LIVE_CONTRACT, isLive, WAIT_DEPOSIT, type Dlg } from "./contractShared";
 
 const CANCELLED = "ยกเลิกสัญญา";
@@ -990,6 +991,12 @@ export function Contracts() {
   const res = useCrud("residents", RESIDENTS);
   const { confirm, toast, go } = useApp();
   const [creating, setCreating] = useState(false);
+  // แคชเชียร์เข้าระบบมา = เปิดฟอร์มสัญญาใหม่ให้เลย (ครั้งแรกของแท็บนี้)
+  // ข้อมูลผู้ใช้อาจมาทีหลังตอนเปิดหน้า → รอ role แล้วเปิดครั้งเดียวต่อการเปิดหน้า
+  const autoOpened = useRef(false);
+  useEffect(() => { if (!autoOpened.current && user?.role === "Cashier" && cashierLanding()) { autoOpened.current = true; setCreating(true); } }, [user?.role]);
+  const wasCreating = useRef(false);
+  useEffect(() => { if (wasCreating.current && !creating) cashierLanded(); wasCreating.current = creating; }, [creating]);
   const [sample, setSample] = useState(false);
   const DC_REASONS = [...useOptions("dc_reasons").values, OTHER];
   const [dlg, setDlg] = useState<Dlg>(null);

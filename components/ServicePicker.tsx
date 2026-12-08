@@ -79,13 +79,15 @@ export function ServiceLines({ items, onChange, total = true, exclude }: { items
       {items.map((x, k) => {
         const set = (p: Partial<ServiceLine>) => onChange(items.map((y, j) => (j === k ? { ...y, ...p } : y)));
         return (
+          // มือถือ (8 ธ.ค. 2569): หัวตารางซ่อน → แต่ละช่องมีชื่อกำกับของตัวเอง (ql-l) · ชื่อรายการยาวขึ้นบรรทัดใหม่ได้ · ปุ่มลบเล็กชิดขวา
           <div key={k} className="quote-line">
-            <input value={x.desc} onChange={(e) => set({ desc: e.target.value, code: undefined })} placeholder="รายการ" aria-label="รายการ" />
-            <input type="number" min={0} value={x.qty} onChange={(e) => set({ qty: Number(e.target.value) || 0 })} aria-label="จำนวน" />
-            <select value={x.unit} onChange={(e) => set({ unit: e.target.value })} aria-label="หน่วย">{(UNITS.includes(x.unit) ? UNITS : [x.unit, ...UNITS]).map((u) => <option key={u}>{u}</option>)}</select>
-            <input type="number" min={0} value={x.price} onChange={(e) => set({ price: Number(e.target.value) || 0 })} aria-label="ราคาต่อหน่วย" />
-            <input type="number" min={0} max={100} step="0.5" value={x.pct || ""} placeholder="0" disabled={!x.price} onChange={(e) => set({ pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)), discount: 0 })} aria-label="ส่วนลด (%)" />
-            <b className="quote-sum" aria-label="รวมบรรทัดนี้">{x.price ? <>{money(svcNet(x))}{svcDiscount(x) ? <small className="block font-normal text-gold-500">ลด {money(svcDiscount(x))}</small> : null}</> : "รวมในโปรแกรม"}</b>
+            <label className="ql-f ql-desc"><span className="ql-l">รายการ</span>
+              <textarea rows={1} value={x.desc} onChange={(e) => set({ desc: e.target.value.replace(/\s*\n\s*/g, " "), code: undefined })} placeholder="รายการ" aria-label="รายการ" /></label>
+            <label className="ql-f"><span className="ql-l">จำนวน</span><input type="number" min={0} value={x.qty} onChange={(e) => set({ qty: Number(e.target.value) || 0 })} aria-label="จำนวน" /></label>
+            <label className="ql-f"><span className="ql-l">หน่วย</span><select value={x.unit} onChange={(e) => set({ unit: e.target.value })} aria-label="หน่วย">{(UNITS.includes(x.unit) ? UNITS : [x.unit, ...UNITS]).map((u) => <option key={u}>{u}</option>)}</select></label>
+            <label className="ql-f"><span className="ql-l">ราคาต่อหน่วย (บาท)</span><input type="number" min={0} value={x.price} onChange={(e) => set({ price: Number(e.target.value) || 0 })} aria-label="ราคาต่อหน่วย" /></label>
+            <label className="ql-f"><span className="ql-l">ส่วนลด (%)</span><input type="number" min={0} max={100} step="0.5" value={x.pct || ""} placeholder="0" disabled={!x.price} onChange={(e) => set({ pct: Math.min(100, Math.max(0, Number(e.target.value) || 0)), discount: 0 })} aria-label="ส่วนลด (%)" /></label>
+            <b className="quote-sum" aria-label="รวมบรรทัดนี้"><span className="ql-l ql-cap">รวม</span>{x.price ? <>{money(svcNet(x))} <span className="ql-l">บาท</span>{svcDiscount(x) ? <small className="block font-normal text-gold-500">ลด {money(svcDiscount(x))}</small> : null}</> : "รวมในโปรแกรม"}</b>
             <button type="button" className="row-action danger" onClick={() => onChange(items.filter((_, j) => j !== k))}>ลบ</button>
           </div>
         );
