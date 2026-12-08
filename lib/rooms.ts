@@ -29,6 +29,35 @@ export const staying = (status: string) => !status.startsWith("ย้ายอ�
 /** ป้ายเตียงลำดับที่ i (0 = A) */
 export const bedLabel = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
 
+/**
+ * ชั้น/โซนที่มีตึก (8 ธ.ค. 2569): "ตึก REHAB · W3" = ตึก "ตึก REHAB" ชั้น "W3" · ไม่มี " · " = ชั้นอย่างเดียว (ไม่แยกตึก)
+ * หน้าห้องพักแสดงเป็นหัวข้อตึก แล้วแยกชั้นข้างใน
+ */
+export const FLOOR_SEP = " · ";
+export function floorParts(floor: string): { building: string; level: string } {
+  const f = (floor ?? "").trim(), k = f.indexOf(FLOOR_SEP);
+  return k > 0 ? { building: f.slice(0, k).trim(), level: f.slice(k + FLOOR_SEP.length).trim() } : { building: "", level: f };
+}
+const byName = (a: string, b: string) => (a || "ฮฮ").localeCompare(b || "ฮฮ", "th", { numeric: true });
+/**
+ * จัดห้องเป็นกลุ่ม ตึก → ชั้น · ตึกเรียงตามลำดับที่สร้าง (ตึกที่สร้างห้องก่อนขึ้นก่อน · ชุดข้อมูลเรียงใหม่ → เก่า จึงดู i มากสุด)
+ * ชั้นเรียงตามชื่อ (ตัวเลขเรียงแบบตัวเลข) · ไม่ระบุตึก/ชั้นไว้ท้าย
+ */
+export function groupByFloor<T extends { floor: string; i?: number }>(rooms: T[]): { building: string; floors: { floor: string; level: string; rooms: T[] }[] }[] {
+  const oldest = (fl: Map<string, T[]>) => Math.max(...[...fl.values()].flat().map((r) => r.i ?? 0));
+  const m = new Map<string, Map<string, T[]>>();
+  for (const r of rooms) {
+    const { building } = floorParts(r.floor);
+    const fl = m.get(building) ?? new Map<string, T[]>();
+    fl.set(r.floor.trim(), [...(fl.get(r.floor.trim()) ?? []), r]);
+    m.set(building, fl);
+  }
+  return [...m].sort((a, b) => (!a[0] || !b[0] ? byName(a[0], b[0]) : oldest(b[1]) - oldest(a[1]) || byName(a[0], b[0]))).map(([building, fl]) => ({
+    building,
+    floors: [...fl].map(([floor, rs]) => ({ floor, level: floorParts(floor).level, rooms: rs })).sort((a, b) => byName(a.level, b.level)),
+  }));
+}
+
 /** ห้องทั้งหมดพร้อมคนที่พักอยู่ (เรียงตามสาขา ชั้น แล้วเลขห้อง) */
 export function roomInfos(rooms: string[][], residents: string[][]): RoomInfo[] {
   return rooms.map((r, i) => {

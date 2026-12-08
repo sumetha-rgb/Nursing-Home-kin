@@ -6,7 +6,7 @@ import Shell from "@/components/Shell";
 import PasswordDialog from "@/components/PasswordDialog";
 import { AppProvider } from "@/lib/app";
 import { useSession } from "@/lib/session";
-import { can, hasConsole } from "@/lib/perms";
+import { can, hasConsole, residentsLite } from "@/lib/perms";
 import CashierOnly from "@/components/CashierOnly";
 import { wantStaffFilter } from "@/lib/staffIntent";
 import { EXPORT_SOURCES, NAV, ViewId } from "@/lib/nav";
@@ -100,7 +100,7 @@ export default function Home() {
   // บัญชีที่ไม่มีเมนูระบบจัดการ (พยาบาล นักกายภาพ) → พาไปแอปของตัวเอง
   if (!hasConsole(user)) return <CashierOnly user={user} app="console" onLogout={logout} />;
   // เห็นเฉพาะเมนูที่ติ๊กสิทธิ์ไว้ (lib/perms)
-  const views = NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : can(user, n.id)) ? [n.id] : []));
+  const views = NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : n.id === "residents" ? can(user, "residents") || residentsLite(user) : can(user, n.id)) ? [n.id] : []));
   // หน้าแรกหลังเข้าสู่ระบบ: แคชเชียร์ = สัญญาบริการ (เปิดฟอร์มสัญญาใหม่ให้เลย · 8 ธ.ค. 2569) · อื่น ๆ = งานวันนี้
   const home: ViewId = user.role === "Cashier" && views.includes("contracts") ? "contracts" : "careplan";
   const want = view ?? home;

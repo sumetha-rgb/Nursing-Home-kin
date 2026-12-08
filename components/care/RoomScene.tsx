@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import Icon from "../Icon";
-import { RoomInfo } from "@/lib/rooms";
+import { groupByFloor, RoomInfo } from "@/lib/rooms";
 
 /**
  * แผนผังห้องผู้ป่วย 3 มิติ (three.js · WebGL) หมุน ซูม เลื่อนได้ด้วยเมาส์และนิ้ว
@@ -59,7 +59,8 @@ export default function RoomScene({ rooms, selected, onRoom, onPerson, onFail }:
   const tip = useRef<HTMLDivElement>(null);
   const api = useRef<{ fit: (top?: boolean) => void; zoom: (k: number) => void; highlight: (i: number | null) => void } | null>(null);
   const cb = useRef({ onRoom, onPerson }); cb.current = { onRoom, onPerson };
-  const floors = useMemo(() => [...new Set(rooms.map((r) => r.floor))].sort((a, b) => (a || "ฮ").localeCompare(b || "ฮ", "th", { numeric: true })), [rooms]);
+  // ลำดับเดียวกับหน้าการ์ด: ตึก (ที่สร้างก่อนขึ้นก่อน) → ชั้น
+  const floors = useMemo(() => groupByFloor(rooms).flatMap((b) => b.floors.map((f) => f.floor)), [rooms]);
   const [floor, setFloor] = useState<string>("");
   const cur = floors.includes(floor) ? floor : floors[0] ?? "";
   const list = rooms.filter((r) => r.floor === cur);

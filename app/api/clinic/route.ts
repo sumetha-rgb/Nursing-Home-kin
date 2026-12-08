@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 import { can, canNurseNote, NURSE_NOTE_KINDS } from "@/lib/perms";
 import { attention } from "@/lib/attention";
 import type { SessionUser } from "@/lib/roles";
-import { NOTE_KINDS, NOTE_LABEL, NoteKind } from "@/lib/clinic";
+import { NOTE_KINDS, NOTE_LABEL, NoteKind, RECORDS, RECORD_KINDS, type RecordKind } from "@/lib/clinic";
 import { pushTo } from "@/lib/push";
 import { courseMinutes, dayLabel, dowOf, onDate, packSlots, schedOf, teamOf, thNowText, timeOn, whoOn, type PlanSlots } from "@/lib/physio";
 import { INTAKE_SINCE } from "@/lib/vitalPlan";
@@ -68,6 +68,21 @@ const canRead = (me: SessionUser) => can(me, "residents") || can(me, "health_log
 const canManage = (me: SessionUser) => can(me, "residents");
 /** ดูตารางกายภาพได้: เมนูตารางกายภาพ จ่ายเคส หรือบันทึกกายภาพ (นักกายภาพ) */
 const canPhysio = (me: SessionUser) => can(me, "physio") || can(me, "physio.assign") || can(me, "physio.record");
+/**
+ * ฝ่ายขาย/แคชเชียร์ (ดูกายภาพได้แต่ไม่มีสิทธิ์ข้อมูลการดูแล และไม่ใช่นักกายภาพ · 8 ธ.ค. 2569):
+ *  เห็นคอร์ส ครั้งที่ใช้/เหลือ วันเวลาที่ทำ ผู้ทำ นาที · ไม่เห็นเนื้อหาการรักษา (S/O/Dx/Intervention/Goal/Plan ปวด การเคลื่อนไหว สัญญาณชีพ) และรูป
+ */
+const physioMeta = (me: SessionUser) => !canRead(me) && !can(me, "physio.record");
+const CLIN_KEYS = ["body", "pain", "adl", "mobility", "plan", "activities", "vitals", "cc", "pe", "dx", "ix", "goal"];
+const NOTE_META = ["course_id", "nocourse", "minutes", "minutes_fixed", "when", "edited_at", "edited_by"];
+function stripPhysio<T>(x: T): T {
+  const o: Record<string, unknown> = { ...(x as Record<string, unknown>) };
+  for (const k of CLIN_KEYS) if (k in o) o[k] = k === "body" ? "" : null;
+  if (o.data && typeof o.data === "object") o.data = Object.fromEntries(Object.entries(o.data as Record<string, unknown>).filter(([k]) => NOTE_META.includes(k)));
+  if ("work_n" in o) o.work_n = 0;
+  if ("visit_id" in o) o.visit_id = null;
+  return o as T;
+}
 const BKK_TODAY = "(now() AT TIME ZONE 'Asia/Bangkok')::date";
 /** รูปถ่ายจากเครื่อง (data URL ย่อแล้ว) ไม่เกิน ~500KB · ไม่ถูกต้อง = "" */
 const imgOf = (v: unknown) => (typeof v === "string" && v.length <= 700_000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : "");
@@ -139,6 +154,8 @@ async function needsIntake(rid: string) {
     AND r.created_at >= (${INTAKE_SINCE}::date::timestamp AT TIME ZONE 'Asia/Bangkok') AND NOT EXISTS (SELECT 1 FROM resident_admissions a WHERE a.resident_id = r.id)`) as { n: number }[];
   return !!x;
 }
+/** ผลตรวจรายบุคคล (TMSE ผลแลป X-ray): บันทึกได้ = พยาบาล (เขียนบันทึกพยาบาล) หรือนักกายภาพ */
+const canRecordDoc = (me: SessionUser) => canRead(me) && (canNurseNote(me) || can(me, "physio.record"));
 async function residentOf(me: SessionUser, id: string) {
   const [r] = (await sql`SELECT id, full_name, branch_name, chronic_diseases FROM residents WHERE id = ${id}`) as { id: string; full_name: string; branch_name: string; chronic_diseases: string | null }[];
   if (!r) return { res: bad("ไม่พบผู้รับบริการ", 404) };
@@ -160,7 +177,7 @@ export async function GET(req: NextRequest) {
         // สาขานี้ หรือของฉัน (เคสข้ามสาขาที่ถูกจ่ายให้ · บันทึก/เช็คอินที่ฉันทำ) · $1 = สาขา, $2 = รหัส/ชื่อฉัน
         const pm = br ? [br, me.id] : [me.id], pn = br ? [br, me.name] : [me.name];
         const wOr = (col: string, mine: string) => (br ? `AND (${col} = $1 OR ${mine} = $2)` : "");
-        const [cases, therapists, today, month] = await Promise.all([
+        const [cases0, therapists, today0, month] = await Promise.all([
           sql(`SELECT c.id, c.resident_id, c.resident_name, c.branch_name, nullif(trim(r.hn), '') AS hn, nullif(trim(r.room), '-') AS room, nullif(nullif(trim(r.bed), '-'), '') AS bed, c.name, c.total, c.used, coalesce(c.price, 0)::float AS price,
                 NOT ${unbilledSql("c.invoice_id")} AS billed, coalesce((SELECT v.status = 'ชำระแล้ว' FROM invoices v WHERE v.id = c.invoice_id), false) AS paid, c.therapist_id, c.therapist_name, c.plan_days, c.plan_time, c.plan_minutes, c.plan_dates, c.plan_slots, c.price_code,
                 coalesce((SELECT json_agg(x) FROM (SELECT ${TH_AT("n.created_at")} AS at, n.author, n.title, n.body, n.data->>'pain' AS pain, n.data->>'plan' AS plan, n.data->>'mobility' AS mobility, n.data->>'cc' AS cc, n.data->>'dx' AS dx
@@ -187,6 +204,10 @@ export async function GET(req: NextRequest) {
               WHERE n.kind = 'physio' AND date_trunc('month', n.created_at AT TIME ZONE 'Asia/Bangkok') = date_trunc('month', now() AT TIME ZONE 'Asia/Bangkok') ${wOr("n.branch_name", "n.author")} ${br ? "" : "AND $1::text IS NOT NULL"} GROUP BY 1 ORDER BY 2 DESC`, pn),
         ]);
         const [{ d }] = (await sql(`SELECT ${BKK_TODAY}::text AS d`)) as { d: string }[];
+        // ฝ่ายขาย/แคชเชียร์: บันทึกล่าสุดของเคสไม่มีเนื้อหาการรักษา
+        const meta = physioMeta(me);
+        const cases = meta ? (cases0 as Record<string, unknown>[]).map((c) => ({ ...c, recent: ((c.recent ?? []) as Record<string, unknown>[]).map(stripPhysio) })) : cases0;
+        const today = meta ? (today0 as Record<string, unknown>[]).map(stripPhysio) : today0;
         // เช็คอินวันนี้ที่ยังไม่ได้บันทึก (กำลังทำ)
         const visits = await sql(`SELECT id, course_id, therapist_id, therapist_name, ${HM("checkin_at")} AS at, to_char(checkin_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS iso
             FROM physio_visits WHERE note_id IS NULL AND (checkin_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY} ${wOr("branch_name", "therapist_id")} ${br ? "" : "AND $1::text IS NOT NULL"} ORDER BY checkin_at`, pm);
@@ -235,10 +256,42 @@ export async function GET(req: NextRequest) {
               to_char(n.created_at + interval '7 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS edit_until
             FROM clinical_notes n LEFT JOIN physio_visits v ON v.note_id = n.id
             WHERE n.kind = 'physio' AND ${q.get("resident") && (c as { resident_id?: string | null }).resident_id ? "(n.data->>'course_id' = $1 OR n.resident_id = $2)" : "n.data->>'course_id' = $1"} ORDER BY n.created_at DESC LIMIT 200`, q.get("resident") && (c as { resident_id?: string | null }).resident_id ? [c.id, (c as { resident_id?: string | null }).resident_id] : [c.id]);
-        return NextResponse.json({ items, course: { name: c.name, total: c.total, used: c.used, branch: c.branch_name, resident: c.resident_name } });
+        return NextResponse.json({ items: physioMeta(me) ? (items as Record<string, unknown>[]).map(stripPhysio) : items, course: { name: c.name, total: c.total, used: c.used, branch: c.branch_name, resident: c.resident_name } });
+      }
+      case "records": {
+        // ผลตรวจรายบุคคลชนิดเดียว (ไม่ส่งรูป · n = จำนวนรูป เปิดทีละรูปที่ record_photo)
+        if (!canRead(me)) return forbidden();
+        const kind = q.get("kind") ?? "";
+        if (!(RECORD_KINDS as string[]).includes(kind)) return bad("ชนิดผลตรวจไม่ถูกต้อง");
+        const o = await residentOf(me, q.get("resident") ?? "");
+        if (!o.r) return o.res;
+        let items: unknown[];
+        try {
+          items = await sql(`SELECT id, kind, rec_date::text AS date, title, score, note, author, ${TH_AT("created_at")} AS at,
+              coalesce(json_array_length(CASE WHEN photos LIKE '[%' THEN photos::json END), 0) AS n
+            FROM resident_records WHERE resident_id = $1 AND kind = $2 ORDER BY rec_date DESC NULLS LAST, created_at DESC LIMIT 200`, [o.r.id, kind]);
+        } catch (e) {
+          // ฐานข้อมูลยังไม่มีตาราง resident_records (ยังไม่ได้รัน db:setup) → หน้าแจ้ง "รอเปิดใช้" แทน error
+          if (/resident_records/.test(String((e as Error).message))) return NextResponse.json({ items: [], canAdd: false, canDelete: false, notReady: true });
+          throw e;
+        }
+        return NextResponse.json({ items: (items as { author: string | null }[]).map((x) => ({ ...x, mine: x.author === me.name })), canAdd: canRecordDoc(me), canDelete: isBoss(me) || can(me, "residents") });
+      }
+      case "record_photo": {
+        if (!canRead(me)) return forbidden();
+        const [x] = (await sql`SELECT branch_name, photos FROM resident_records WHERE id = ${q.get("id") ?? ""}`) as { branch_name: string | null; photos: string | null }[];
+        if (!x) return bad("ไม่พบรูป", 404);
+        if (scoped(me) && x.branch_name !== me.branch) return forbidden();
+        let list: unknown = [];
+        try { list = JSON.parse(x.photos ?? "[]"); } catch { list = []; }
+        const src = (await loadFile(Array.isArray(list) ? String(list[Math.max(0, Number(q.get("i")) || 0)] ?? "") : "")) ?? "";
+        const m = src.match(/^data:(image\/[a-z]+);base64,(.+)$/);
+        if (!m) return bad("ไม่พบรูป", 404);
+        return new NextResponse(Buffer.from(m[2], "base64"), { headers: { "Content-Type": m[1], "Cache-Control": "private, max-age=86400" } });
       }
       case "physio_photo": {
         if (!canRead(me) && !canPhysio(me)) return forbidden();
+        if (physioMeta(me)) return forbidden("รูปกายภาพดูได้เฉพาะทีมดูแลและนักกายภาพ");
         const work = q.get("kind") === "work";
         const [v] = (await sql`SELECT v.branch_name, v.checkin_photo, v.work_photo, v.therapist_id, c.therapist_id AS owner, c.plan_slots AS slots FROM physio_visits v LEFT JOIN physio_courses c ON c.id = v.course_id WHERE v.id = ${q.get("visit") ?? ""}`) as { branch_name: string; checkin_photo: string; work_photo: string | null; therapist_id: string | null; owner: string | null; slots: unknown }[];
         if (!v) return bad("ไม่พบรูป", 404);
@@ -256,7 +309,7 @@ export async function GET(req: NextRequest) {
         const br = scoped(me) ? me.branch : q.get("branch") || null;
         const today = await sql(`SELECT n.resident_name, n.author, to_char(n.created_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS at, n.data->>'pain' AS pain
             FROM clinical_notes n WHERE n.kind = 'physio' AND (n.created_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY} ${br ? "AND n.branch_name = $1" : ""} ORDER BY n.created_at`, br ? [br] : []);
-        return NextResponse.json({ today });
+        return NextResponse.json({ today: physioMeta(me) ? (today as Record<string, unknown>[]).map(stripPhysio) : today });
       }
       case "resident": {
         // ผู้มีสิทธิ์งานกายภาพแต่ไม่ได้ดูข้อมูลการดูแล (ฝ่ายขาย/แคชเชียร์): เฉพาะส่วนกายภาพ = คอร์ส บันทึกกายภาพ และการเช็คอิน · ไม่ส่งแบบประเมิน บันทึกอื่น หรือเวชภัณฑ์
@@ -272,7 +325,10 @@ export async function GET(req: NextRequest) {
             sql(`SELECT id, note_id, ${HM("checkin_at")} AS checkin, ${HM("done_at")} AS done, round(extract(epoch FROM done_at - checkin_at) / 60)::int AS minutes, ${WORK_N("work_photo")} AS work_n
                 FROM physio_visits WHERE resident_id = $1 AND note_id IS NOT NULL`, [id]),
           ]);
-          return NextResponse.json({ admission: null, notes, courses, supplies: [], visits, contractAllergy: null, physioOnly: true });
+          // ฝ่ายขาย/แคชเชียร์: บันทึกกายภาพเหลือแค่ครั้งที่ วันเวลา ผู้ทำ นาที · การเช็คอินไม่ส่งรหัส (เปิดรูปไม่ได้)
+          const meta = physioMeta(me);
+          return NextResponse.json({ admission: null, notes: meta ? (notes as Record<string, unknown>[]).map(stripPhysio) : notes, courses, supplies: [],
+            visits: meta ? (visits as Record<string, unknown>[]).map((v) => ({ ...v, id: null, work_n: 0 })) : visits, contractAllergy: null, physioOnly: true, meta });
         }
         const [adm] = (await sql(`SELECT data, assessed_by, ${TH_AT("updated_at")} AS at FROM resident_admissions WHERE resident_id = $1`, [id])) as Record<string, unknown>[];
         // author_role = ตำแหน่งของผู้บันทึก (จับคู่ชื่อในทีม · คนที่ยังทำงานก่อน) ใช้ต่อท้ายชื่อ เช่น นภา (ผู้ช่วยพยาบาล)
@@ -366,6 +422,39 @@ export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   try {
     switch (b.op) {
+      case "record_add": {
+        // ผลตรวจ 1 ครั้ง: วันที่ (ไม่เกินวันนี้) หัวข้อ คะแนน (TMSE 0–30) รูปไม่เกิน 6 รูป บันทึก · ต้องมีรูป คะแนน หรือบันทึกอย่างน้อย 1 อย่าง
+        if (!canRecordDoc(me)) return forbidden("บันทึกผลตรวจได้เฉพาะพยาบาลและนักกายภาพ");
+        const kind = String(b.kind ?? "") as RecordKind;
+        if (!(RECORD_KINDS as string[]).includes(kind)) return bad("ชนิดผลตรวจไม่ถูกต้อง");
+        const o = await residentOf(me, String(b.residentId ?? ""));
+        if (!o.r) return o.res;
+        const [{ d: today }] = (await sql(`SELECT ${BKK_TODAY}::text AS d`)) as { d: string }[];
+        const date = String(b.date ?? "");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) return bad("วันที่ไม่ถูกต้อง (ไม่เกินวันนี้)");
+        const photos = (Array.isArray(b.photos) ? b.photos : []).map(imgOf).filter(Boolean);
+        if (photos.length > 6) return bad("แนบรูปได้ไม่เกิน 6 รูป");
+        const note = String(b.note ?? "").trim().slice(0, 4000), title = String(b.title ?? "").trim().slice(0, 200);
+        const sc = RECORDS[kind].score;
+        const score = sc && String(b.score ?? "").trim() !== "" ? Number(b.score) : null;
+        if (score !== null && (!Number.isInteger(score) || score < 0 || score > sc!.max)) return bad(`คะแนนต้องอยู่ระหว่าง 0–${sc!.max}`);
+        if (!photos.length && !note && score === null) return bad("กรุณาแนบรูป ใส่คะแนน หรือเขียนบันทึกอย่างน้อย 1 อย่าง");
+        const id = randomUUID();
+        const saved = await Promise.all(photos.map((p) => saveFile(p, "records")));
+        await sql`INSERT INTO resident_records (id, resident_id, resident_name, branch_name, kind, rec_date, title, score, photos, note, author)
+          VALUES (${id}, ${o.r.id}, ${o.r.full_name}, ${o.r.branch_name}, ${kind}, ${date}, ${title || null}, ${score}, ${JSON.stringify(saved)}, ${note || null}, ${me.name})`;
+        await audit(req, me, [{ area: "records", action: "create", recordId: id, branch: o.r.branch_name, summary: `${RECORDS[kind].title}${title ? ` ${title}` : ""}${score !== null ? ` ${score} คะแนน` : ""} · ${o.r.full_name}` }]);
+        return NextResponse.json({ ok: true, id });
+      }
+      case "record_delete": {
+        const [x] = (await sql`SELECT id, kind, title, author, branch_name, resident_name FROM resident_records WHERE id = ${String(b.id ?? "")}`) as { id: string; kind: RecordKind; title: string | null; author: string | null; branch_name: string | null; resident_name: string }[];
+        if (!x) return bad("ไม่พบรายการ", 404);
+        if (scoped(me) && x.branch_name !== me.branch) return forbidden();
+        if (x.author !== me.name && !isBoss(me) && !can(me, "residents")) return forbidden("ลบได้เฉพาะผู้บันทึกหรือผู้จัดการสาขา");
+        await sql`DELETE FROM resident_records WHERE id = ${x.id}`;
+        await audit(req, me, [{ area: "records", action: "delete", recordId: x.id, branch: x.branch_name, summary: `ลบ${RECORDS[x.kind]?.title ?? "ผลตรวจ"}${x.title ? ` ${x.title}` : ""} · ${x.resident_name}` }]);
+        return NextResponse.json({ ok: true });
+      }
       case "admission": {
         if (!canRead(me)) return forbidden();
         // บันทึกแรกรับเป็นงานของพยาบาล (สิทธิ์ เขียนบันทึกพยาบาล · หัวหน้าพยาบาล ผู้จัดการ)

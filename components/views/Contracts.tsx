@@ -587,7 +587,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
               renderSub={(n) => { const c = latest(2, n); return c ? `เคยมีสัญญา ${c[0]} · ${c[1]} · ดึงเลขบัตร อายุ ประวัติแพ้ โรงพยาบาลให้` : ""; }} />}
             {!lockNames && (oldRes ? <PastBox c={oldRes} pulled={pulledRes} kind="res" onPull={() => pickResident(oldRes[2])} /> : null)}</Field>
           <Field label="เลขที่บัตรประชาชนผู้รับบริการ" className={hide}><DigitsInput kind="id" name="resident_id" defaultValue={d(12)} /></Field>
-          <Field label="อายุ (ปี) ผู้รับบริการ"><input name="age" type="number" min={0} max={130} placeholder="เช่น 78" defaultValue={dn(13)} /></Field>
+          <Field label="อายุ (ปี) ผู้รับบริการ" optional><input name="age" type="number" min={0} max={130} placeholder="เช่น 78" defaultValue={dn(13)} /></Field>
           {booking && <Field label="วันที่จะเข้าพัก (ใส่ทีหลังได้)" required={!booking}><DateField required={!booking} value={start} onChange={(e) => setStart(e.target.value)} aria-label="วันเริ่มสัญญา" />
             {booking && <div className="mt-2 flex flex-wrap items-center gap-2">
               {start ? <button type="button" onClick={() => setStart("")} className="rounded-full px-3 py-1 text-xs text-gold-500 underline-offset-2 hover:underline">ล้างวันที่ (ยังไม่กำหนด)</button>

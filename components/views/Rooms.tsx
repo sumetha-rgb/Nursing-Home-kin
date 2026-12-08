@@ -19,7 +19,7 @@ import { useApp } from "@/lib/app";
 import { contractHandoff } from "@/lib/handoff";
 import { useSession } from "@/lib/session";
 import { can } from "@/lib/perms";
-import { findRoom, freeBed, RoomInfo, roomInfos, roomKey, roomLabel, roomProblem, ROOM_STATUSES, staying, withRoom } from "@/lib/rooms";
+import { findRoom, freeBed, groupByFloor, RoomInfo, roomInfos, roomKey, roomLabel, roomProblem, ROOM_STATUSES, staying, withRoom } from "@/lib/rooms";
 import { Modal, PageHeader, Section, Select, StatFilter, StatusBadge, Tabs } from "../ui";
 import { SearchSelect } from "../SearchSelect";
 
@@ -180,8 +180,8 @@ export function Rooms() {
     setDlg(null);
   };
 
-  const card = (r: RoomInfo, pick?: () => void) => (
-    <RoomCard key={r.i} room={r} onClick={pick} selected={!pick && sel === r.i}
+  const card = (r: RoomInfo, pick?: () => void, inGroup?: boolean) => (
+    <RoomCard key={r.i} room={r} onClick={pick} selected={!pick && sel === r.i} inGroup={inGroup}
       people={!pick && r.people.length > 0 && <div className="room-people">{r.beds.filter((b) => b.who).map((b) => <span key={b.label}><i className="not-italic text-gold-500">{b.label}</i> {b.who}{(() => { const c = reservedOf(b.who!, r.branch); return c ? <button type="button" className="room-people-open" onClick={() => openContract(c)}>เริ่มใช้สัญญา</button> : null; })()}{move && <button type="button" aria-label={`ย้าย ${b.who} ออกจากห้อง`} onClick={() => moveOut(b.who!, r)}>✕</button>}</span>)}</div>}>
       {(admin || move) && !pick && <div className="mt-1 flex flex-wrap items-center gap-2 border-t border-cream-200 pt-2">
         {admin && roomSwitch(r)}
@@ -272,7 +272,19 @@ export function Rooms() {
           {panel}
         </div>
         : <div>{branches.map((b) => <Section key={b} title={branches.length > 1 || !branch ? `สาขา${b}` : "ห้องทั้งหมด"} sub={`${list.filter((r) => r.branch === b).length} ห้อง · ว่าง ${list.filter((r) => r.branch === b && !r.closed).reduce((n, r) => n + r.free, 0)} เตียง`}>
-          <div className="room-grid">{list.filter((r) => r.branch === b && rfOk(r)).map((r) => card(r))}</div>
+          {/* มีชั้น/ตึก = แยกหัวข้อ ตึก → ชั้น · ไม่มี = การ์ดเรียงต่อกันเหมือนเดิม */}
+          {(() => {
+            const rs = list.filter((r) => r.branch === b && rfOk(r));
+            const g = groupByFloor(rs);
+            if (!rs.some((r) => r.floor)) return <div className="room-grid">{rs.map((r) => card(r))}</div>;
+            return g.map((x) => <div key={x.building || "-"} className={x.building ? "room-bld" : undefined}>
+              {x.building && <h3 className="room-bld-h">{x.building} <small>{x.floors.reduce((n, f) => n + f.rooms.length, 0)} ห้อง</small></h3>}
+              {x.floors.map((f) => <div key={f.floor || "-"} className="room-fl">
+                <h4 className="room-fl-h">{f.level || "ไม่ระบุชั้น/โซน"} <small>{f.rooms.length} ห้อง · ว่าง {f.rooms.filter((r) => !r.closed).reduce((n, r) => n + r.free, 0)} เตียง</small></h4>
+                <div className="room-grid">{f.rooms.map((r) => card(r, undefined, true))}</div>
+              </div>)}
+            </div>);
+          })()}
           {!list.some((r) => r.branch === b && rfOk(r)) && <p className="py-4 text-center text-sm text-gold-500">ไม่มีห้องตามตัวกรองนี้</p>}
         </Section>)}</div>}
       {!showMap && selected && <div className="mt-4">{panel}</div>}

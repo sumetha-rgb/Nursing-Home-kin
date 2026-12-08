@@ -21,43 +21,123 @@ export type Clinic = { admission: { data: Record<string, string>; assessed_by: s
   /** แพ้ยา / แพ้อาหารที่กรอกตอนเปิดสัญญา (ใช้เติมแบบประเมินแรกรับ) */
   contractAllergy?: { drug_allergy: string | null; food_allergy: string | null; regular_meds?: string | null } | null;
   /** โรคประจำตัวในทะเบียน (ใช้หารอบการวัดที่แนะนำในแบบประเมินแรกรับ) */
-  chronic?: string | null };
+  chronic?: string | null;
+  /** ฝ่ายขาย/แคชเชียร์: บันทึกกายภาพไม่มีเนื้อหาการรักษาและรูป (api/clinic physioMeta) */
+  meta?: boolean };
 
-/** ช่องในแบบประวัติและประเมินแรกรับ (เก็บเป็น JSON ตาม key) */
-export type AdmField = { key: string; label: string; options?: string[]; area?: boolean; placeholder?: string };
+/**
+ * ช่องในแบบประวัติและประเมินแรกรับ (เก็บเป็น JSON ตาม key · ค่าเป็นข้อความทั้งหมด)
+ *  options = เลือก 1 ข้อ · multi = ติ๊กได้หลายข้อ (เก็บ "A, B") · unit = หน่วยท้ายช่อง · small = ช่องสั้น (สัญญาณชีพ) · calc = คำนวณให้ (BMI)
+ *  gcs = ตาราง Glasgow Coma Scale (เก็บ gcs_e / gcs_v / gcs_m)
+ */
+export type AdmField = { key: string; label: string; options?: string[]; area?: boolean; placeholder?: string; multi?: string[]; unit?: string; small?: boolean; calc?: boolean; gcs?: boolean };
+/** Glasgow Coma Scale: [คะแนน, คำอธิบาย] ตามแบบฟอร์มกระดาษ */
+export const GCS: { key: "gcs_e" | "gcs_v" | "gcs_m"; label: string; short: string; items: [number, string][] }[] = [
+  { key: "gcs_e", label: "Eye Opening (4)", short: "E", items: [[4, "ลืมตาได้เอง"], [3, "ลืมตาเมื่อเรียก"], [2, "ลืมตาเมื่อรู้สึกปวด"], [1, "ไม่ลืมตาเลย"]] },
+  { key: "gcs_v", label: "Verbal (5)", short: "V", items: [[5, "พูดคุยได้ไม่สับสน"], [4, "พูดคุยได้แต่สับสน"], [3, "พูดเป็นคำ ๆ"], [2, "ส่งเสียงไม่เป็นคำพูด"], [1, "ไม่ออกเสียงเลย"]] },
+  { key: "gcs_m", label: "Movement (6)", short: "M", items: [[6, "ทำตามสั่งได้"], [5, "ทราบตำแหน่งที่เจ็บ"], [4, "ชักแขนขาหนีเมื่อเจ็บ"], [3, "แขนงอผิดปกติ"], [2, "แขนเหยียดผิดปกติ"], [1, "ไม่เคลื่อนไหวเลย"]] },
+];
+/** คะแนน GCS รวม เช่น "E4 V3 M6 = 13 คะแนน" · ยังไม่ครบทุกข้อ = แสดงเท่าที่มี · ไม่มีเลย = "" */
+export function gcsText(d: Record<string, string | undefined>) {
+  const got = GCS.filter((g) => d[g.key]);
+  if (!got.length) return "";
+  const sum = got.reduce((n, g) => n + Number(d[g.key]), 0);
+  return `${got.map((g) => `${g.short}${d[g.key]}`).join(" ")}${got.length === 3 ? ` = ${sum} คะแนน` : ""}`;
+}
+/** BMI จากน้ำหนัก (กก.) และส่วนสูง (ซม.) · ไม่ครบ = "" */
+export function bmiText(bw?: string, ht?: string) {
+  const w = Number(bw), h = Number(ht) / 100;
+  return w > 0 && h > 0.5 ? (w / (h * h)).toFixed(1) : "";
+}
+export const CHRONIC_LIST = ["ไม่มี", "HT", "DM", "DLP", "CA", "Stroke", "Migraine", "CHD", "Chest Pain", "Asthma", "Viral Hepatitis", "Gout", "TB", "Convulsion", "Rheumatoid", "Renal Failure"];
+/**
+ * แบบประวัติและประเมินแรกรับ (9 ธ.ค. 2569): เรียงตามแบบฟอร์มกระดาษข้อ 3–7 · ช่องเดิมทุกช่องยังอยู่ (key เดิม ข้อมูลเก่าแสดงต่อ)
+ *  เลิกถาม ADL (Barthel) · Braden · ระดับความปวด (ค่าเดิมยังอยู่ในข้อมูล · Braden < 13 ยังนับในตารางพลิกตัว)
+ */
 export const ADMISSION: { title: string; fields: AdmField[] }[] = [
-  { title: "ประวัติการเจ็บป่วย", fields: [
-    { key: "diagnosis", label: "การวินิจฉัยหลัก", placeholder: "เช่น Stroke (Rt. hemiparesis)" },
+  { title: "การตรวจสัญญาณชีพแรกรับ", fields: [
+    { key: "vs_t", label: "T (อุณหภูมิ)", unit: "°C", small: true },
+    { key: "vs_p", label: "P (ชีพจร)", unit: "/min", small: true },
+    { key: "vs_r", label: "R (หายใจ)", unit: "/min", small: true },
+    { key: "vs_bp", label: "BP (ความดัน)", unit: "mmHg", small: true, placeholder: "120/80" },
+    { key: "vs_o2", label: "O₂ sat", unit: "%", small: true },
+    { key: "vs_ht", label: "HT (ส่วนสูง)", unit: "cm", small: true },
+    { key: "vs_bw", label: "BW (น้ำหนัก)", unit: "kg", small: true },
+    { key: "vs_bmi", label: "BMI Index", small: true, calc: true },
+  ] },
+  { title: "ประวัติของผู้ป่วย", fields: [
+    { key: "general_status", label: "สภาพทั่วไป", multi: ["NG", "T-tube", "Oxygen", "On Foley cath"] },
+    { key: "devices", label: "อุปกรณ์ทางการแพทย์อื่น ๆ", placeholder: "เช่น Tracheostomy, PEG" },
+    { key: "hospital", label: "โรงพยาบาลที่รักษาประจำ / แพทย์เจ้าของไข้", placeholder: "เช่น รพ.ศิริราช · นพ.สมชาย" },
     { key: "admit_from", label: "รับมาจาก", options: ["บ้าน", "โรงพยาบาล", "สถานดูแลอื่น"] },
-    { key: "hospital", label: "โรงพยาบาล / แพทย์เจ้าของไข้", placeholder: "เช่น รพ.ศิริราช · นพ.สมชาย" },
+    { key: "arrive_by", label: "ผู้รับบริการมาโดย", options: ["ญาตินำส่งเอง", "รถพยาบาลไปรับจาก", "มาเอง", "อื่น ๆ"] },
+    { key: "arrive_note", label: "รายละเอียดการมา", placeholder: "เช่น รถ รพ.กรุงเทพคริสเตียนมาส่ง" },
+    { key: "chief_complaint", label: "อาการสำคัญ / ความต้องการสำคัญ", area: true, placeholder: "เช่น ฟื้นฟูร่างกายหลัง Stroke" },
+    { key: "chronic_list", label: "โรคประจำตัว", multi: CHRONIC_LIST },
+    { key: "chronic_other", label: "โรคประจำตัวอื่น ๆ", area: true, placeholder: "เช่น Hypothyroid, Neurogenic bladder, OSA on BiPAP ตอนนอน" },
+    { key: "allergy_drug", label: "ประวัติการแพ้ยา", placeholder: "ปฏิเสธ หรือระบุชื่อยาและอาการ" },
+    { key: "allergy_food", label: "ประวัติการแพ้อาหาร", placeholder: "ปฏิเสธ หรือระบุ" },
+    { key: "present_illness", label: "ประวัติการเจ็บป่วยปัจจุบัน", area: true },
+    { key: "history", label: "ประวัติการเจ็บป่วยในอดีต", area: true },
+    { key: "diagnosis", label: "การวินิจฉัยของแพทย์", placeholder: "เช่น Ischemic stroke" },
+    { key: "prior_treatment", label: "การรักษาที่เคยได้รับ", area: true, placeholder: "เช่น ทำกายภาพ วันละ 2 รอบ" },
+    { key: "surgery", label: "เคยได้รับการผ่าตัด", options: ["ไม่มี", "มี"] },
+    { key: "surgery_detail", label: "รายละเอียดการผ่าตัด", placeholder: "เช่น HNP ผ่าตัด ก.พ. 60 รพ.กรุงเทพคริสเตียน" },
     { key: "blood_group", label: "หมู่เลือด", options: ["A", "B", "AB", "O", "ไม่ทราบ"] },
-    { key: "history", label: "ประวัติการเจ็บป่วย / ผ่าตัด", area: true },
-    { key: "allergy_drug", label: "แพ้ยา", placeholder: "ไม่แพ้ หรือระบุชื่อยาและอาการ" },
-    { key: "allergy_food", label: "แพ้อาหาร", placeholder: "ไม่แพ้ หรือระบุ" },
+  ] },
+  { title: "อาหาร", fields: [
+    { key: "diet_type", label: "ประเภทอาหาร", options: ["อาหารธรรมดา", "อาหารอ่อน", "อาหารเหลว", "อาหารปั่นทางสาย", "อาหารเบาหวาน", "อาหารจำกัดเกลือ"] },
+    { key: "feeding", label: "การรับประทาน", options: ["ทานเองได้", "ช่วยป้อน", "ทางสายให้อาหาร"] },
+    { key: "diet_detail", label: "ประเภทและระดับอาหารที่ทาน (สูตร ปริมาณ มื้อ)", area: true, placeholder: "เช่น On NG feed, Glucerna 5.6 ช้อน + น้ำ 250 ml × 4 feed" },
+    { key: "diet_note", label: "ข้อจำกัด / สิ่งที่ห้าม", placeholder: "เช่น งดหวาน · น้ำไม่เกิน 1,500 มล./วัน" },
+  ] },
+  { title: "แบบแผนการดำเนินชีวิต ก่อนเข้ารับการฟื้นฟู", fields: [
+    { key: "life_sleep", label: "การพักผ่อนนอนหลับ", area: true },
+    { key: "life_eat", label: "การรับประทานอาหาร", area: true },
+    { key: "life_excrete", label: "การขับถ่ายอุจจาระ ปัสสาวะ", area: true },
+  ] },
+  { title: "ด้านจิตสังคมและจิตวิญญาณ", fields: [
+    { key: "illness_perception", label: "การรับรู้ความเจ็บป่วย", area: true },
+    { key: "rehab_goal", label: "ความคาดหวัง หรือเป้าหมายการฟื้นฟู", area: true },
+  ] },
+  { title: "ความสามารถในการปฏิบัติกิจวัตรประจำวันในปัจจุบัน", fields: [
+    { key: "adl_now", label: "ความสามารถในปัจจุบัน", area: true, placeholder: "เช่น รู้ตัวดี แขนซ้ายเกรด 2 ยกในแนวราบจะปวด" },
+  ] },
+  { title: "ประเมินระดับการเปลี่ยนแปลงของความรู้สึกตัว", fields: [{ key: "gcs", label: "Glasgow coma scale (GCS) 15 คะแนน", gcs: true }] },
+  { title: "ประเมินแรกรับ", fields: [
+    { key: "consciousness", label: "ระดับความรู้สึกตัว", options: ["รู้สึกตัวดี", "สับสน", "ซึม", "ไม่รู้สึกตัว"] },
+    { key: "mobility", label: "การเคลื่อนไหว", options: ["เดินได้เอง", "ใช้อุปกรณ์ช่วยเดิน", "รถเข็น", "ติดเตียง"] },
+    { key: "fall_risk", label: "ความเสี่ยงหกล้ม", options: ["ต่ำ", "ปานกลาง", "สูง"] },
+    { key: "pressure_sore", label: "แผลกดทับ", placeholder: "ไม่มี หรือระบุตำแหน่งและระดับ" },
+    { key: "cognition", label: "การรับรู้ / ความจำ", options: ["ปกติ", "หลงลืมเล็กน้อย", "สมองเสื่อม"] },
   ] },
   { title: "ผู้ติดต่อฉุกเฉิน", fields: [
     { key: "emergency_name", label: "ชื่อผู้ติดต่อ" },
     { key: "emergency_relation", label: "ความเกี่ยวข้อง" },
     { key: "emergency_phone", label: "เบอร์โทร", placeholder: "08X-XXX-XXXX" },
   ] },
-  { title: "ประเมินแรกรับ", fields: [
-    { key: "consciousness", label: "ระดับความรู้สึกตัว", options: ["รู้สึกตัวดี", "สับสน", "ซึม", "ไม่รู้สึกตัว"] },
-    { key: "mobility", label: "การเคลื่อนไหว", options: ["เดินได้เอง", "ใช้อุปกรณ์ช่วยเดิน", "รถเข็น", "ติดเตียง"] },
-    { key: "adl", label: "ADL (Barthel 0–20)", placeholder: "เช่น 12" },
-    { key: "fall_risk", label: "ความเสี่ยงหกล้ม", options: ["ต่ำ", "ปานกลาง", "สูง"] },
-    { key: "braden", label: "Braden score (6–23)", placeholder: "ต่ำกว่า 13 = เสี่ยงแผลกดทับสูง" },
-    { key: "pressure_sore", label: "แผลกดทับ", placeholder: "ไม่มี หรือระบุตำแหน่งและระดับ" },
-    { key: "pain", label: "ระดับความปวด (0–10)", placeholder: "0" },
-    { key: "devices", label: "อุปกรณ์ทางการแพทย์", placeholder: "เช่น NG tube, Foley cath, Tracheostomy" },
-    { key: "cognition", label: "การรับรู้ / ความจำ", options: ["ปกติ", "หลงลืมเล็กน้อย", "สมองเสื่อม"] },
-  ] },
-  { title: "อาหาร", fields: [
-    { key: "diet_type", label: "ประเภทอาหาร", options: ["อาหารธรรมดา", "อาหารอ่อน", "อาหารเหลว", "อาหารปั่นทางสาย", "อาหารเบาหวาน", "อาหารจำกัดเกลือ"] },
-    { key: "feeding", label: "การรับประทาน", options: ["ทานเองได้", "ช่วยป้อน", "ทางสายให้อาหาร"] },
-    { key: "diet_note", label: "ข้อจำกัด / สิ่งที่ห้าม", placeholder: "เช่น งดหวาน · น้ำไม่เกิน 1,500 มล./วัน" },
-  ] },
   { title: "หมายเหตุ", fields: [{ key: "note", label: "หมายเหตุเพิ่มเติม", area: true }] },
 ];
+/** ค่าที่แสดงของช่อง (GCS รวมคะแนน · สัญญาณชีพมีหน่วย) · ว่าง = "" */
+export function admValue(f: AdmField, d: Record<string, string | undefined>) {
+  if (f.gcs) return gcsText(d);
+  const v = (f.calc && f.key === "vs_bmi" ? d.vs_bmi || bmiText(d.vs_bw, d.vs_ht) : d[f.key] ?? "").trim();
+  return v && f.unit ? `${v} ${f.unit}` : v;
+}
+/**
+ * ผลตรวจรายบุคคล (หน้าแยกในกลุ่มข้อมูลทั่วไป · 9 ธ.ค. 2569): แต่ละครั้ง = วันที่ หัวข้อ รูป (ไม่เกิน 6 รูป) บันทึก · TMSE มีคะแนน 0–30
+ *  บันทึก: พยาบาล (สิทธิ์เขียนบันทึกพยาบาล) และนักกายภาพ · ลบได้: ผู้บันทึก / ผู้จัดการสาขา
+ */
+export type RecordKind = "tmse" | "lab" | "xray";
+export const RECORDS: Record<RecordKind, { tab: string; title: string; titleLabel: string; titlePh: string; hint: string; score?: { max: number; cut: number; low: string } }> = {
+  tmse: { tab: "ความจำ (TMSE)", title: "การรับรู้และความจำ (TMSE)", titleLabel: "หัวข้อ", titlePh: "เช่น ประเมินแรกรับ · ประเมินซ้ำ 3 เดือน",
+    hint: "Thai Mental State Examination 30 คะแนน · ถ่ายรูปแบบประเมินแนบไว้", score: { max: 30, cut: 23, low: "23 คะแนนลงไป = สงสัยภาวะสมองเสื่อม ควรปรึกษาแพทย์" } },
+  lab: { tab: "ผลแลป", title: "ผลแลป", titleLabel: "รายการตรวจ", titlePh: "เช่น CBC, BUN/Cr, Electrolyte, HbA1c", hint: "ถ่ายรูปใบผลแลปแนบ · บันทึกค่าที่ผิดปกติ" },
+  xray: { tab: "X-ray", title: "X-ray", titleLabel: "ตำแหน่ง / ชนิด", titlePh: "เช่น Chest PA, Lt. hip", hint: "ถ่ายรูปฟิล์มหรือผลอ่าน · บันทึกผลอ่านของแพทย์" },
+};
+export const RECORD_KINDS = Object.keys(RECORDS) as RecordKind[];
+export type ResidentRecord = { id: string; kind: RecordKind; date: string | null; title: string | null; score: number | null; note: string | null; author: string | null; at: string; n: number; mine?: boolean };
+
 export const ADMISSION_FIELDS = ADMISSION.flatMap((s) => s.fields);
 
 export async function call<T>(url: string, body?: object): Promise<T> {

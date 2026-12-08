@@ -47,7 +47,7 @@ export default function TurningBoard({ rows, phase, routineTasks, isToday, canSe
     },
   });
   return (
-    <Section title="ตารางพลิกตัวทุก 2 ชั่วโมง" sub="คนที่เสี่ยงแผลกดทับ (คะแนน Braden ต่ำกว่า 13 หรือติดเตียง) · เขียว = ทำแล้ว · แดง = เลยเวลา ยังไม่ได้ทำ · กรอบทอง = รอบตอนนี้">
+    <Section title="ตารางพลิกตัวทุก 2 ชั่วโมง" sub="คนที่เสี่ยงแผลกดทับ (ติดเตียง หรือ Braden ต่ำกว่า 13 จากแบบประเมินเดิม) · เขียว = ทำแล้ว · แดง = เลยเวลา ยังไม่ได้ทำ · กรอบทอง = รอบตอนนี้">
       <ul className="turn-list">
         {risk.map((p) => {
           const mine = rows.filter((r) => r[0] === p.name && r[1].startsWith("พลิกตัว "));

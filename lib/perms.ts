@@ -102,6 +102,14 @@ export const seesMoney = (u: { role: Role; perms?: string[] } | null | undefined
 export const canVitalPlan = (u: { role: Role; perms?: string[] } | null | undefined) => can(u, "residents") || can(u, "vitals.plan");
 /** เขียนบันทึกพยาบาล (Nurse Note / Problem list) ได้ = สิทธิ์เขียนบันทึกพยาบาล หรือสิทธิ์ผู้รับบริการ · ไม่ได้ = ดูได้อย่างเดียว */
 export const canNurseNote = (u: { role: Role; perms?: string[] } | null | undefined) => can(u, "notes.nurse") || can(u, "residents");
+/** เห็นข้อมูลการดูแล (โรคประจำตัว บันทึกพยาบาล สัญญาณชีพ ยา แผล แรกรับ เนื้อหาบันทึกกายภาพ) = ทีมดูแล ผู้จัดการ ผู้บริหาร นักกายภาพ */
+export const seesCare = (u: { role: Role; perms?: string[] } | null | undefined) => (["residents", "health_logs", "app.staff", "careplan", "tasks", "app.pharmacy"] as Perm[]).some((p) => can(u, p));
+/**
+ * เมนูผู้รับบริการแบบจำกัด (8 ธ.ค. 2569): ฝ่ายขาย/แคชเชียร์ที่ขายคอร์สกายภาพแต่ไม่มีสิทธิ์ผู้รับบริการ
+ *  เห็นชื่อ HN ห้อง สถานะ สัญญา และแท็บกายภาพ (คอร์ส ครั้งที่ใช้/เหลือ วันที่ทำ นักกายภาพ · ปุ่มซื้อคอร์ส) · ไม่เห็นเนื้อหาการรักษา
+ */
+export const residentsLite = (u: { role: Role; perms?: string[] } | null | undefined) =>
+  !can(u, "residents") && (can(u, "physio") || can(u, "physio.assign")) && (can(u, "billing") || can(u, "contracts"));
 /** โน้ตที่นับเป็นบันทึกพยาบาล (ฉีดอินซูลินไม่นับ เพราะเป็นการให้ยา) */
 export const NURSE_NOTE_KINDS = ["nurse", "problem"];
 /** เปิดระบบจัดการได้ = มีเมนูอย่างน้อย 1 เมนู */

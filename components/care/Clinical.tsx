@@ -7,7 +7,7 @@ import { useSession } from "@/lib/session";
 import { can, canNurseNote } from "@/lib/perms";
 import { ROLE_INFO, Role } from "@/lib/roles";
 import { money } from "@/lib/billing";
-import { ADMISSION, call, Clinic, clinic, fetchClinic, Note, SupplyItem } from "@/lib/clinic";
+import { ADMISSION, admValue, AdmField, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, SupplyItem } from "@/lib/clinic";
 import { DataTable, Field, Modal } from "../ui";
 import { SearchSelect } from "../SearchSelect";
 import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
@@ -65,6 +65,37 @@ const run = async (toast: (m: string) => void, body: object, ok: string, after: 
 };
 
 /* ---------- ประวัติและประเมินแรกรับ ---------- */
+/** ช่องกรอก 1 ช่องของแบบแรกรับ: เลือก 1 ข้อ · ติ๊กหลายข้อ · สัญญาณชีพมีหน่วย · BMI คำนวณให้ · ตาราง GCS */
+function AdmInput({ f, d, set }: { f: AdmField; d: Record<string, string>; set: (p: Record<string, string>) => void }) {
+  const v = d[f.key] ?? "";
+  if (f.gcs) return (
+    <div className="md:col-span-2 space-y-3">
+      <p className="text-sm font-medium text-gold-800">{f.label}</p>
+      <div className="grid gap-3 md:grid-cols-3">{GCS.map((g) => (
+        <div key={g.key} className="rounded-xl border border-cream-300 bg-white p-3" role="radiogroup" aria-label={g.label}>
+          <p className="mb-1.5 text-sm font-semibold text-gold-900">{g.label}</p>
+          {g.items.map(([n, t]) => { const on = d[g.key] === String(n); return (
+            <button key={n} type="button" role="radio" aria-checked={on} onClick={() => set({ [g.key]: on ? "" : String(n) })}
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition ${on ? "bg-gold-700 font-medium text-white" : "text-gold-800 hover:bg-cream-100"}`}>
+              <span>{t}</span><b className="tabular-nums">{n}</b></button>); })}
+        </div>))}</div>
+      <p className="text-sm text-gold-700">คะแนนรวม: <b className="text-gold-900">{gcsText(d) || "ยังไม่ได้ประเมิน"}</b></p>
+    </div>);
+  if (f.multi) { const on = v ? v.split(", ") : []; return (
+    <Field label={f.label} className="md:col-span-2">
+      <div className="flex flex-wrap gap-1.5">{f.multi.map((o) => { const x = on.includes(o); return (
+        <button key={o} type="button" aria-pressed={x} onClick={() => set({ [f.key]: (x ? on.filter((y) => y !== o) : o === "ไม่มี" ? [o] : [...on.filter((y) => y !== "ไม่มี"), o]).filter((y) => f.multi!.includes(y)).sort((a, b) => f.multi!.indexOf(a) - f.multi!.indexOf(b)).join(", ") })}
+          className={`rounded-full border px-3 py-1.5 text-sm transition ${x ? "border-gold-700 bg-gold-700 font-medium text-white" : "border-cream-300 bg-white text-gold-700 hover:border-gold-300"}`}>{x ? "✓ " : ""}{o}</button>); })}</div>
+    </Field>); }
+  if (f.calc) return <Field label={f.label}><input value={bmiText(d.vs_bw, d.vs_ht)} readOnly placeholder="คำนวณจากน้ำหนักและส่วนสูง" className="bg-cream-50" /></Field>;
+  return (
+    <Field label={f.unit ? `${f.label} (${f.unit})` : f.label} className={f.area ? "md:col-span-2" : ""}>
+      {f.options ? <select value={v} onChange={(e) => set({ [f.key]: e.target.value })}><option value="">-- เลือก --</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>
+        : f.area ? <textarea rows={3} value={v} placeholder={f.placeholder} onChange={(e) => set({ [f.key]: e.target.value })} />
+        : <input value={v} placeholder={f.placeholder} inputMode={f.small && f.key !== "vs_bp" ? "decimal" : undefined} onChange={(e) => set({ [f.key]: e.target.value })} />}
+    </Field>);
+}
+
 /** รอบการวัดตอนเปิดฟอร์ม: can = ตั้งรอบได้ (lib/perms canVitalPlan) · custom = มีคนตั้งไว้แล้ว */
 type PlanNow = { can: boolean; custom: boolean; by: string | null; plan: VitalPlan };
 function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boolean; onAutoDone?: () => void }) {
@@ -77,14 +108,16 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
   const [picked, setPicked] = useState<Partial<VitalPlan>>({});
   const [saving, setSaving] = useState(false);
   const data = c.admission?.data ?? {};
-  const filled = ADMISSION.flatMap((s) => s.fields).filter((f) => data[f.key]).length;
+  const filled = ADMISSION.flatMap((s) => s.fields).filter((f) => admValue(f, data)).length;
   // ช่องแพ้ยา/แพ้อาหารที่ยังว่าง เติมจากสัญญาให้ก่อน (พยาบาลแก้ได้)
   const ca = c.contractAllergy, ok = (v?: string | null) => !!v && v.trim() !== "" && v.trim() !== "-";
   const fromContract: Record<string, string> = { ...(ok(ca?.drug_allergy) ? { allergy_drug: ca!.drug_allergy! } : {}), ...(ok(ca?.food_allergy) ? { allergy_food: ca!.food_allergy! } : {}) };
   // โรคประจำตัวในทะเบียน + ยาประจำที่แจ้งตอนเปิดสัญญา ใช้หารอบแนะนำ (เช่น ยาเบาหวาน → DTX)
   const extra = [c.chronic, ca?.regular_meds].filter((x) => ok(x)).join(" ");
   const open = () => {
-    setEdit({ ...ADM_DEFAULTS, ...fromContract, ...data }); setPicked({}); setVp(null);
+    // โรคประจำตัวในทะเบียน (ยังไม่เคยกรอกในแบบประเมิน) → เติมช่องโรคประจำตัวอื่น ๆ ให้ก่อน
+    const chronic: Record<string, string> = !data.chronic_list && !data.chronic_other && ok(c.chronic) ? { chronic_other: c.chronic! } : {};
+    setEdit({ ...ADM_DEFAULTS, ...fromContract, ...chronic, ...data }); setPicked({}); setVp(null);
     fetchVitalDue({ id }).then((d) => { const r = d.items[0]; setVp(r ? { can: d.canEdit, custom: !!r.custom, by: r.by ?? null, plan: r.plan } : null); }).catch(() => setVp(null));
   };
   useEffect(() => { if (autoEdit) { open(); onAutoDone?.(); } }, [autoEdit]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -94,7 +127,7 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
     if (!edit || saving) return;
     setSaving(true);
     try {
-      await clinic({ op: "admission", residentId: id, data: edit });
+      await clinic({ op: "admission", residentId: id, data: { ...edit, vs_bmi: bmiText(edit.vs_bw, edit.vs_ht) } });
       let plan = "";
       if (vp?.can) {
         const next = Object.fromEntries(VITAL_ITEMS.map(({ k }) => [k, planOfK(k)])) as VitalPlan;
@@ -136,9 +169,10 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
           : <span className="rounded-full bg-cream-100 px-3 py-1 text-xs font-semibold text-gold-700">บันทึกและแก้ไขได้เฉพาะพยาบาล</span>}
       </div>
       {filled > 0 && ADMISSION.map((s) => {
-        const items = s.fields.filter((f) => data[f.key]);
+        const items = s.fields.filter((f) => admValue(f, data));
+        const small = s.fields.every((f) => f.small);
         return items.length ? <section key={s.title} className="profile-box"><h4>{s.title}</h4>
-          <dl className="grid gap-x-6 gap-y-1.5 text-sm sm:grid-cols-2">{items.map((f) => <div key={f.key} className={f.area ? "sm:col-span-2" : ""}><dt className="text-xs text-gold-500">{f.label}</dt><dd className="whitespace-pre-line text-gold-900">{data[f.key]}</dd></div>)}</dl>
+          <dl className={`grid gap-x-6 gap-y-1.5 text-sm ${small ? "grid-cols-2 sm:grid-cols-4" : "sm:grid-cols-2"}`}>{items.map((f) => <div key={f.key} className={f.area || f.multi || f.gcs ? "sm:col-span-2" : ""}><dt className="text-xs text-gold-500">{f.label}</dt><dd className="whitespace-pre-line text-gold-900">{admValue(f, data)}</dd></div>)}</dl>
         </section> : null;
       })}
       <Modal open={!!edit} wide title="ประวัติและประเมินแรกรับ" onClose={() => setEdit(null)}
@@ -147,13 +181,7 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
           {s.title === "หมายเหตุ" && planBox}
           <fieldset className="space-y-3">
             <legend className="mb-2 text-sm font-semibold text-gold-800">{s.title}</legend>
-            <div className="form-grid">{s.fields.map((f) => (
-              <Field key={f.key} label={f.label} className={f.area ? "md:col-span-2" : ""}>
-                {f.options ? <select value={edit[f.key] ?? ""} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })}><option value="">-- เลือก --</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>
-                  : f.area ? <textarea rows={3} value={edit[f.key] ?? ""} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })} />
-                  : <input value={edit[f.key] ?? ""} placeholder={f.placeholder} onChange={(e) => setEdit({ ...edit, [f.key]: e.target.value })} />}
-              </Field>
-            ))}</div>
+            <div className={s.fields.every((f) => f.small) ? "grid grid-cols-2 gap-3 md:grid-cols-4" : "form-grid"}>{s.fields.map((f) => <AdmInput key={f.key} f={f} d={edit} set={(p) => setEdit({ ...edit, ...p })} />)}</div>
           </fieldset>
         </Fragment>))}</div>}
       </Modal>
@@ -362,11 +390,14 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
             {canSell && k.used > 0 && left > 0 && <button type="button" className="row-action danger mt-2" onClick={() => setCloseT({ id: k.id, name: k.name, used: k.used, total: k.total, resident: name, billed: !!k.invoice_id,
               team: k.therapist_name ? teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }) : undefined })}>ปิดคอร์ส (ไม่ทำต่อ)</button>}
             {canSell && k.used === 0 && !k.invoice_id && <button className="row-action danger mt-2" onClick={() => confirm({ title: "ยกเลิกคอร์ส", danger: true, okLabel: "ยกเลิกคอร์ส", message: `ยกเลิกคอร์ส ${k.name} ${k.total} ครั้ง (ซื้อเมื่อ ${k.at}) ใช่หรือไม่ · ใช้กับคอร์สที่กดซ้ำหรือบันทึกผิด`, onOk: () => run(toast, { op: "course_cancel", courseId: k.id }, `ยกเลิกคอร์สแล้ว · ${k.name}`, reload) })}>ยกเลิกคอร์ส</button>}
+            {/* คอร์สที่ยังไม่ใช้แต่ออกใบแจ้งหนี้แล้ว: ปุ่มยกเลิกคอร์สขึ้นหลังแคชเชียร์ยกเลิกใบแจ้งหนี้ (ใบยกเลิกแล้ว คอร์สหลุดจากใบเอง) */}
+            {canSell && k.used === 0 && !!k.invoice_id && !k.paid && <p className="mt-2 text-xs text-gold-500">ต้องการยกเลิกคอร์สนี้: ยกเลิกใบแจ้งหนี้ที่เมนูใบแจ้งหนี้และใบเสร็จก่อน แล้วปุ่ม &ldquo;ยกเลิกคอร์ส&rdquo; จะขึ้นที่นี่</p>}
           </section>
         );
       })}</div>
-      <div><h4 className="profile-sub">ประเมินและ Progress note</h4>
-        <PhysioSessions items={sessions.map(toHist)} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={(h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
+      <div><h4 className="profile-sub">{c.meta ? "วันที่ทำกายภาพ" : "ประเมินและ Progress note"}</h4>
+        {c.meta && <p className="mb-2 text-xs text-gold-500">แสดงครั้งที่ วันเวลา และนักกายภาพ · เนื้อหาการรักษาดูได้เฉพาะทีมดูแลและนักกายภาพ</p>}
+        <PhysioSessions items={sessions.map(toHist)} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={c.meta ? undefined : (h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
           setRecT({ courseId: k?.id ?? "", courseName: k?.name ?? h.title ?? "", used: k?.used ?? 0, total: k?.total ?? 0, residentName: name, edit: h }); }} /></div>
       <PhysioAssign c={assign} cases={board?.cases ?? []} therapists={board?.therapists ?? []} blocks={board?.blocks} hours={board?.hours} today={board?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10)}
         doneToday={!!assign && !!board?.today.some((t) => t.course_id === assign.id)} onClose={() => setAssign(null)} onSaved={() => { setBoard(null); reload(); }} />

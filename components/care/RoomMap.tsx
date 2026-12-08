@@ -1,6 +1,6 @@
 "use client";
 import { memo, useMemo } from "react";
-import { RoomInfo } from "@/lib/rooms";
+import { groupByFloor, RoomInfo } from "@/lib/rooms";
 
 /**
  * แผนผังห้องแบบ 3 มิติเอียง (isometric) วาดจากข้อมูลห้องล้วน ๆ ไม่ใช้รูปภาพหรือ WebGL (เบา ใช้ได้ทุกเครื่อง)
@@ -146,11 +146,10 @@ function Floor({ rooms, selected, onSelect }: { rooms: RoomInfo[]; selected: num
 }
 
 export default function RoomMap({ rooms, selected, onSelect }: { rooms: RoomInfo[]; selected: number | null; onSelect: (i: number) => void }) {
-  const groups = useMemo(() => {
-    const m = new Map<string, RoomInfo[]>();
-    for (const r of rooms) m.set(r.floor || "", [...(m.get(r.floor || "") ?? []), r]);
-    return [...m].sort((a, b) => (a[0] || "ฮ").localeCompare(b[0] || "ฮ", "th", { numeric: true }));
-  }, [rooms]);
+  // ตึก → ชั้น (ชั้นที่ตั้งเป็น "ตึก REHAB · W3") · ไม่มีตึก = แสดงเป็นชั้นอย่างเดียวเหมือนเดิม
+  const blds = useMemo(() => groupByFloor(rooms), [rooms]);
+  const nFloors = blds.reduce((n, b) => n + b.floors.length, 0);
+  const free = (rs: RoomInfo[]) => rs.filter((r) => !r.closed).reduce((n, r) => n + r.free, 0);
   return (
     <div className="rmap">
       <ul className="rmap-legend" aria-label="สีของห้อง">
@@ -158,11 +157,16 @@ export default function RoomMap({ rooms, selected, onSelect }: { rooms: RoomInfo
         <li><i style={{ background: TONE.full.floor, borderColor: TONE.full.edge }} />เต็ม</li><li><i style={{ background: TONE.closed.floor, borderColor: TONE.closed.edge }} />ปิดปรับปรุง</li>
         <li><i style={{ background: BLANKET }} />เตียงมีผู้พัก</li><li><i style={{ background: BLANKET_FREE }} />เตียงว่าง</li><li><i style={{ background: CURTAIN }} />ม่าน</li><li><i style={{ background: SCREEN }} />ฉากกั้น</li>
       </ul>
-      {groups.map(([floor, rs]) => (
-        <div key={floor || "-"} className="rmap-floor">
-          {(groups.length > 1 || floor) && <h4>{floor || "ไม่ระบุชั้น/โซน"} <small>{rs.length} ห้อง · ว่าง {rs.filter((r) => !r.closed).reduce((n, r) => n + r.free, 0)} เตียง</small></h4>}
-          <Floor rooms={rs} selected={selected} onSelect={onSelect} />
-        </div>
+      {blds.map((b) => (
+        <section key={b.building || "-"} className={b.building ? "rmap-bld" : undefined}>
+          {b.building && <h3>{b.building} <small>{b.floors.reduce((n, f) => n + f.rooms.length, 0)} ห้อง · ว่าง {free(b.floors.flatMap((f) => f.rooms))} เตียง</small></h3>}
+          {b.floors.map(({ floor, level, rooms: rs }) => (
+            <div key={floor || "-"} className="rmap-floor">
+              {(nFloors > 1 || floor) && <h4>{level || "ไม่ระบุชั้น/โซน"} <small>{rs.length} ห้อง · ว่าง {free(rs)} เตียง</small></h4>}
+              <Floor rooms={rs} selected={selected} onSelect={onSelect} />
+            </div>
+          ))}
+        </section>
       ))}
     </div>
   );

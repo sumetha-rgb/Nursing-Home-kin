@@ -33,7 +33,6 @@ const partsOf = (h: PhysioHistory) => {
   const m = h.at.match(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2})/);
   return m ? { date: `${Number(m[3]) - 543}-${m[2]}-${m[1]}`, time: m[4] } : nowParts();
 };
-const HOURS = Array.from({ length: 24 }, (_, i) => pad(i)), MINS = Array.from({ length: 60 }, (_, i) => pad(i));
 
 /** ท้ายรายการประวัติ: ตัวหนังสือแดงบอกเวลาที่ยังแก้ได้ + ปุ่มแก้ไข (ผู้บันทึก / ผู้จัดการสาขา) */
 export function EditNote({ h, onEdit, onCopy }: { h: PhysioHistory; onEdit: () => void; onCopy?: () => void }) {
@@ -126,14 +125,16 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   };
   const warn = vitalWarnings(vitals());
   const txDone = [f.cc, f.pe, f.dx, f.ix, f.goal, f.plan].some((x) => x.trim());
-  const now = nowParts(), when = `${f.date} ${f.time}`, future = when > `${now.date} ${now.time}`;
-  const miss = [!f.date && "วันที่", future && "วันเวลาที่ไม่เกินตอนนี้", needPhoto && !f.photos.length && "รูปงาน", !txDone && "บันทึกการตรวจรักษา"].filter(Boolean) as string[];
+  const when = `${f.date} ${f.time}`;
+  const miss = [needPhoto && !f.photos.length && "รูปงาน", !txDone && "บันทึกการตรวจรักษา"].filter(Boolean) as string[];
 
   const send = async () => {
     const v = vitals();
     // ข้อความรวม (แสดงในตาราง Progress note ของโปรไฟล์ผู้รับบริการ)
     const body = [f.cc && `S: ${f.cc}`, f.pe && `O: ${f.pe}`, f.dx && `Dx: ${f.dx}`, f.ix && `Intervention: ${f.ix}`, f.goal && `Goal: ${f.goal}`, f.plan && `Plan: ${f.plan}`, vitalsText(v) && `สัญญาณชีพ: ${vitalsText(v)}`].filter(Boolean).join("\n");
-    const tx = { vitals: v, cc: f.cc, pe: f.pe, dx: f.dx, ix: f.ix, goal: f.goal, plan: f.plan, when };
+    // วันเวลาที่ทำ: บันทึกใหม่ = ตอนกดบันทึก · แก้ไข = วันเวลาเดิมของบันทึกนั้น
+    const at = nowParts();
+    const tx = { vitals: v, cc: f.cc, pe: f.pe, dx: f.dx, ix: f.ix, goal: f.goal, plan: f.plan, when: ed ? when : `${at.date} ${at.time}` };
     setBusy(true);
     if (ed) {
       const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
@@ -192,16 +193,10 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
         </> : <p className="pk-who-line"><b>{t.residentName || t.courseName}</b>{t.hn ? ` · ${t.hn}` : ""} · ครั้งที่ {t.used + 1}/{t.total}{t.visit ? ` · เช็คอิน ${t.visit.at} น.` : ""}{t.forName ? ` · บันทึกแทน ${t.forName}` : ""}</p>}
         {t.copy && !ed && <p className="pk-copied"><b>คัดลอกจากบันทึก {t.copy.at.slice(0, 16)}{t.copy.author ? ` · ${t.copy.author}` : ""}</b> ยังไม่บันทึก · ตรวจแก้ให้ตรงกับวันนี้ แล้วกด บันทึก เอง · สัญญาณชีพวัดใหม่</p>}
 
-        <div className="pk-dt">
-          <label className="pk-num"><span>วันที่</span><input type="date" value={f.date} max={now.date} onChange={(e) => set({ date: e.target.value })} aria-label="วันที่ทำ" /></label>
-          <label className="pk-num"><span>เวลาบันทึก</span><span className="pk-time">
-            <select value={f.time.slice(0, 2)} onChange={(e) => set({ time: `${e.target.value}:${f.time.slice(3, 5)}` })} aria-label="ชั่วโมง">{HOURS.map((h) => <option key={h}>{h}</option>)}</select>
-            <b>:</b>
-            <select value={f.time.slice(3, 5)} onChange={(e) => set({ time: `${f.time.slice(0, 2)}:${e.target.value}` })} aria-label="นาที">{MINS.map((m) => <option key={m}>{m}</option>)}</select>
-          </span></label>
+        {/* วันเวลาที่ทำ = เวลาตอนกดบันทึก (ไม่มีช่องให้เลือก · 9 ธ.ค. 2569) · แก้ไขบันทึกเดิม = คงวันเวลาเดิม แก้ได้แค่นาทีที่ทำ */}
+        {ed && <div className="pk-dt">
           {ed && <label className="pk-num"><span>ระยะเวลาที่ทำ (นาที)</span><span className="pk-num-in"><input type="number" inputMode="numeric" min={1} max={300} value={f.minutes} onChange={(e) => set({ minutes: e.target.value })} aria-label="ระยะเวลาที่ทำ (นาที)" /></span></label>}
-          {future && <p role="alert" className="pk-vwarn">วันเวลาเลยเวลาปัจจุบัน · เลือกใหม่</p>}
-        </div>
+        </div>}
 
         <section className="pk-step is-opt">
           <button type="button" className="pk-step-h" aria-expanded={f.showVit} onClick={() => set({ showVit: !f.showVit })}>

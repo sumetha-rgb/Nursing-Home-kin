@@ -19,11 +19,14 @@ const BOSS: Role[] = ["Branch Admin", "Head Nurse"];
 const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 
 export const RELEASE: Release = {
-  date: "8 ธ.ค. 2569",
+  date: "9 ธ.ค. 2569",
   items: [
-    { text: "บันทึกกายภาพแบบใหม่ 3 ส่วน: วันเวลาที่ทำ · สัญญาณชีพ (BW Ht BMI BT PR RR O₂sat ความดัน) · บันทึกการตรวจรักษา Subjective / Objective / Diagnosis / Intervention / Goal / Plan", for: ["Physio", "Head Nurse", "Branch Admin"] },
-    { text: "รายการค่าบริการในสัญญาและใบเสนอราคาบนมือถือ มีชื่อกำกับทุกช่อง ชื่อรายการยาวไม่ถูกตัด", for: MONEY },
-    { text: "แคชเชียร์เข้าระบบแล้วเจอฟอร์มเปิดสัญญาใหม่ทันที", where: "console", for: ["Cashier"] },
+    { text: "บันทึกแรกรับแบบใหม่ตามแบบฟอร์มกระดาษ: สัญญาณชีพแรกรับ สภาพทั่วไป โรคประจำตัว ประวัติการเจ็บป่วย แบบแผนการดำเนินชีวิต จิตสังคม ADL ปัจจุบัน และ GCS", for: [...NURSE, "Branch Admin"] },
+    { text: "หน้าใหม่ในประวัติผู้รับบริการ: ความจำ (TMSE) ผลแลป X-ray · ถ่ายรูปแนบและเขียนบันทึกได้ · TMSE เทียบคะแนนกับครั้งก่อน", for: [...CARE, "Physio", "Branch Admin"] },
+    { text: "บันทึกกายภาพลงเวลาตอนกดบันทึกเอง ไม่ต้องเลือกวันเวลา", for: ["Physio", "Head Nurse", "Branch Admin"] },
+    { text: "ห้องพักและเตียงจัดกลุ่มตามอาคารและชั้น", where: "console", for: BOSS },
+    { text: "แคชเชียร์ดูรายชื่อผู้รับบริการและหน้ากายภาพ (ซื้อคอร์ส) ได้ โดยไม่เห็นข้อมูลการรักษา", where: "console", for: ["Cashier"] },
+    { text: "คอร์สกายภาพที่ออกใบแจ้งหนี้แล้วแต่ยังไม่ใช้ บอกวิธียกเลิกคอร์สบนการ์ด", where: "console", for: MONEY },
   ],
 };
 

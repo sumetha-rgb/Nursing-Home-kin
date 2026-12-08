@@ -1607,3 +1607,21 @@ CREATE TABLE IF NOT EXISTS acc_bank_lines (
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS acc_bank_lines_acc ON acc_bank_lines (company, account, stmt_date);
+
+-- ผลตรวจรายบุคคล (9 ธ.ค. 2569): การรับรู้ความจำ TMSE · ผลแลป · X-ray · แต่ละครั้งมีวันที่ หัวข้อ คะแนน (TMSE) รูปหลายรูป และบันทึก
+CREATE TABLE IF NOT EXISTS resident_records (
+  id            text PRIMARY KEY,
+  resident_id   text REFERENCES residents(id) ON DELETE CASCADE,
+  resident_name text NOT NULL,
+  branch_name   text,
+  kind          text NOT NULL,            -- tmse | lab | xray
+  rec_date      date,
+  title         text,
+  score         int,
+  photos        text,                     -- JSON array: "blob:<path>" หรือ data URL
+  note          text,
+  author        text,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS resident_records_res ON resident_records (resident_id, kind, rec_date DESC);
+COMMENT ON TABLE resident_records IS 'ผลตรวจรายบุคคล: TMSE ผลแลป X-ray (รูปและบันทึก)';

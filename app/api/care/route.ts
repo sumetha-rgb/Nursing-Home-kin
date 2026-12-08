@@ -4,7 +4,7 @@ import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import type { SessionUser } from "@/lib/roles";
-import { can, canVitalPlan } from "@/lib/perms";
+import { can, canVitalPlan, seesCare } from "@/lib/perms";
 import { SHARED_BRANCHES } from "@/lib/schema";
 import { INTAKE_SINCE, planOf, presetLabel, VITAL_ITEMS } from "@/lib/vitalPlan";
 import { vitalDueRows } from "@/lib/vitalDue";
@@ -70,6 +70,11 @@ async function profile(me: SessionUser, id: string) {
   if (!r) return null;
   if (scoped(me) && r.branch_name !== me.branch) return "forbidden";
   const p = [r.id, r.full_name, r.branch_name];
+  // ฝ่ายขาย/แคชเชียร์ (ไม่มีสิทธิ์ข้อมูลการดูแล): ชื่อ HN ห้อง สถานะ และสัญญาเท่านั้น · ไม่ส่งโรคประจำตัว บันทึก สัญญาณชีพ ยา แพ้ยา (8 ธ.ค. 2569)
+  if (!seesCare(me)) {
+    const contracts = !can(me, "contracts") ? [] : await sql(`SELECT id, contract_no, employer_name, monthly_fee, status, start_date::text AS start_date FROM contracts WHERE ${MINE} ORDER BY created_at DESC`, p);
+    return { resident: { ...r, chronic_diseases: null }, health: [], daily: [], meds: [], packs: [], appts: [], tasks: [], handovers: [], alerts: [], contracts, plans: [], stockMeds: [], medMoves: [], withdrawals: [], careInfo: null, lite: true };
+  }
   const q = (text: string) => sql(text, p) as Promise<Record<string, unknown>[]>;
   const [health, daily, meds, packs, appts, tasks, handovers, alerts, contracts, plans, stockMeds, care, medMoves, withdrawals] = await Promise.all([
     q(`SELECT id, recorded_at::text AS at, vital_signs, o2_sat, dtx, weight_height, note, recorded_by FROM health_logs WHERE ${MINE} ORDER BY recorded_at DESC NULLS LAST LIMIT 90`),

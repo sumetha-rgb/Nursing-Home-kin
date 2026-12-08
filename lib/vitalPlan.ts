@@ -117,11 +117,12 @@ export function suggestPlan(a: Record<string, string | undefined>, extra = ""): 
   const plan: VitalPlan = { ...DEFAULT_PLAN };
   const why: Partial<Record<VitalKey, string>> = {};
   const v = (k: string) => (a[k] ?? "").trim();
-  const dev = v("devices").replace(/^(ไม่มี|-)$/, "");
-  if (/เบาหวาน|\bDM\b|diabet|insulin|อินซูลิน/i.test(`${v("diagnosis")} ${v("history")} ${v("diet_type")} ${v("diet_note")} ${extra}`)) {
+  // อุปกรณ์: ช่องอุปกรณ์อื่น ๆ + สภาพทั่วไปที่ติ๊ก (NG · T-tube · Oxygen · Foley)
+  const dev = [v("devices").replace(/^(ไม่มี|-)$/, ""), v("general_status")].filter(Boolean).join(" ");
+  if (/เบาหวาน|\bDM\b|diabet|insulin|อินซูลิน/i.test(`${v("diagnosis")} ${v("history")} ${v("chronic_list")} ${v("chronic_other")} ${v("diet_type")} ${v("diet_note")} ${extra}`)) {
     plan.dtx = "2d"; why.dtx = "มีเบาหวานในประวัติ";
   }
-  if (/trach|เจาะคอ|ออกซิเจน|\bO2\b|ventilat|เครื่องช่วยหายใจ/i.test(dev) || v("consciousness") === "ไม่รู้สึกตัว") {
+  if (/trach|t-tube|เจาะคอ|ออกซิเจน|oxygen|\bO2\b|ventilat|เครื่องช่วยหายใจ/i.test(dev) || v("consciousness") === "ไม่รู้สึกตัว") {
     plan.vs = "2d"; plan.o2 = "2d"; why.vs = why.o2 = "ใช้อุปกรณ์ช่วยหายใจ หรือไม่รู้สึกตัว";
   } else if (v("mobility") === "เดินได้เอง" && v("consciousness") === "รู้สึกตัวดี" && !dev) {
     plan.vs = "1d"; why.vs = "เดินได้เอง รู้สึกตัวดี ไม่มีอุปกรณ์";
