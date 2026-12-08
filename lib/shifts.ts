@@ -52,3 +52,15 @@ export const nightAfterMidnight = (t: string, c: ShiftCfg) => hourOf(t) < c.d;
 export const workDayOf = (ms: number, c: ShiftCfg) => new Date(ms + 7 * 3600e3 - c.d * 3600e3).toISOString().slice(0, 10);
 /** เวลาทำงานแนะนำตอนมอบหมาย: 1 ชั่วโมงหลังเริ่มกะ (07:00/19:00 → 08:00/20:00) */
 export const suggestTimes = (c: ShiftCfg) => ({ กะเช้า: hm(c.d + 1), กะดึก: hm(c.n + 1) });
+
+/**
+ * เวลาทำงานปกติ (8 ธ.ค. 2569 · ตาม KIN HR กะ KnO / "09-18")
+ *  พนักงานที่ไม่ใช่พยาบาลและไม่ใช่นักกายภาพ (แคชเชียร์ การเงิน แอดมินสาขา ผู้ดูแลระบบ) ไม่ต้องอยู่ในตารางเวร
+ *  เข้างาน 09:00 ออกงาน 18:00 · เช็คชื่อเข้าหลัง 09:00 + เวลาผ่อนผัน = สาย
+ *  พยาบาล/ผู้ช่วยพยาบาล/หัวหน้าพยาบาลใช้ตารางเวร · นักกายภาพใช้เวลาทำงานของตัวเองในหน้ากายภาพ
+ */
+export const OFFICE_HOURS = { s: 9, e: 18 } as const;
+export const OFFICE_ROLES = ["Cashier", "Finance", "Branch Admin", "Global Admin"] as const;
+export const isOfficeRole = (role: string | null | undefined) => (OFFICE_ROLES as readonly string[]).includes(role ?? "");
+/** "09:00–18:00" */
+export const officeRange = () => `${hm(OFFICE_HOURS.s)}–${hm(OFFICE_HOURS.e)}`;

@@ -34,7 +34,7 @@ import { OfflineBar, usePwa } from "@/components/Pwa";
 import { usePush } from "@/lib/usePush";
 import { CheckInCard, StaffRoster } from "@/components/roster/StaffRoster";
 import { fetchMonth, fetchToday, shortName, stampPhoto, type Month } from "@/lib/roster";
-import { hm, nightAfterMidnight, shiftRange, workDayOf } from "@/lib/shifts";
+import { hm, isOfficeRole, nightAfterMidnight, officeRange, shiftRange, workDayOf } from "@/lib/shifts";
 import { useShiftCfg } from "@/lib/shiftsClient";
 import type { StaffReview } from "@/lib/reviews";
 import { KPI_PARTS, KpiResp, pointsOf } from "@/lib/kpi";
@@ -374,7 +374,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const others = pendingAll.filter((k) => !isMine(k));
   const doneForMe = doneTasks.filter((k) => k.owner === user.name && k.by && k.by !== user.name);
   const fixCount = myReviews.filter((r) => r.stars <= 2).length;
-  const myShiftText = shownShift === undefined ? "กำลังตรวจตารางเวร…" : shownShift ? `เวร${shownShift} ${shiftRange(shStart, shownShift === "ดึก")}` : "วันนี้ไม่มีเวรในตาราง";
+  const myShiftText = shownShift === undefined ? "กำลังตรวจตารางเวร…" : shownShift ? `เวร${shownShift} ${shiftRange(shStart, shownShift === "ดึก")}` : isOfficeRole(user.role) ? `เวลาทำงานปกติ ${officeRange()}` : "วันนี้ไม่มีเวรในตาราง";
   const roomOf = (name: string) => { const r = RESIDENTS.find((x) => x.name === name)?.room; return r && r !== "-" ? r : ""; };
   const ownerTag = (k: Task) => (k.owner === user.name ? <em className="ka-me">งานของคุณ</em> : !isMine(k) ? <em className="ka-own">{k.owner ? `ของ${k.owner}` : `ทีม${k.shift ?? "เวร"}`}</em> : null);
   // ตามงาน: แถบแดงบนสุด + ป้าย "ถูกตาม" ที่งาน · ตอบว่าทำไม่ได้ = ส่งเหตุผลถึงหัวหน้า

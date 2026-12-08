@@ -19,10 +19,12 @@ const BOSS: Role[] = ["Branch Admin", "Head Nurse"];
 const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 
 export const RELEASE: Release = {
-  date: "3 ธ.ค. 2569",
+  date: "8 ธ.ค. 2569",
   items: [
-    { text: "แอปบัญชี KIN Account: ลงบัญชี ลูกหนี้ เจ้าหนี้ ขอเบิก ธนาคาร ภาษี งบการเงิน · เปิดจากปุ่มแอป (เฉพาะคนที่ได้สิทธิ์บัญชี)", where: "console", for: ["Finance"] },
-    { text: "ติดตั้ง KIN Account เป็นแอปบนคอมพิวเตอร์ได้ จากปุ่มติดตั้งบนเครื่องนี้ในเมนูซ้าย", where: "console", for: ["Finance"] },
+    { text: "ตารางเวรสาขาลาดพร้าว 71 แสดงตาม KIN HR (ชื่อพนักงาน รหัสเวร วันหยุด) จัดหรือย้ายเวรที่ KIN HR แล้วอัปเดตตามเอง", where: "console", for: BOSS },
+    { text: "ปุ่ม จัดเวรที่ KIN HR ในหน้าตารางเวร (เฉพาะสาขาที่จัดเวรที่ KIN HR)", for: ["Branch Admin", "Head Nurse"] },
+    { text: "สาขาอื่นจัดตารางเวรแบบใหม่เหมือน KIN HR: ตารางทั้งรอบ 26–25 เลือกเวร D / N / D+N / หยุด แก้หลายช่องแล้วบันทึกครั้งเดียว", where: "console", for: BOSS },
+    { text: "พนักงานสำนักงาน (แคชเชียร์ การเงิน ผู้จัดการ) ไม่ต้องจัดเวร ใช้เวลาทำงานปกติ 09:00–18:00 · เช็คชื่อหลัง 09:15 นับว่าสาย", for: ["Branch Admin", "Cashier", "Finance"] },
   ],
 };
 

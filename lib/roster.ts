@@ -7,8 +7,10 @@ export const SHIFTS = [
   { key: "ดึก", label: "เวรดึก" },
 ] as const;
 export type Shift = { id: string; branch_name: string; staff_id: string; staff_name: string; date: string; shift: string };
-export type Attendance = { id: string; staff_id: string; staff_name: string; date: string; shift: string | null; kind: "in" | "out"; time: string; late_min: number | null; photo?: string };
-export type Month = { shifts: Shift[]; attendance: Attendance[]; team: { id: string; name: string; role: string }[]; branch: string | null; me: { id: string; name: string; role: string } };
+export type Attendance = { id: string; staff_id: string; staff_name: string; date: string; shift: string | null; kind: "in" | "out"; time: string; late_min: number | null; photo?: string; role?: string | null };
+export type Month = { shifts: Shift[]; attendance: Attendance[]; team: { id: string; name: string; role: string }[]; branch: string | null; me: { id: string; name: string; role: string };
+  /** เชื่อม KIN HR: on = ตารางเวรจัดที่ KIN HR (KIN Care แสดงตามอย่างเดียว) · error = ดึงล่าสุดไม่สำเร็จ */
+  hr?: { on: boolean; error: string | null } };
 
 async function call<T>(url: string, body?: object): Promise<T> {
   const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
@@ -24,6 +26,31 @@ export const assignShift = (date: string, shift: string, staffIds: string[], bra
 /** เพิ่ม (on) / เอาออกคนเดียวจากเวร · ไม่แตะคนอื่นในเวร */
 export const assignOne = (date: string, shift: string, staffId: string, on: boolean, branch?: string) => call<{ ok: boolean; changed: boolean; count: number }>("/api/roster", { op: "assign_one", date, shift, staffId, on, branch });
 export const checkIn = (kind: "in" | "out", photo: string) => call<{ ok: boolean; at: string; shift: string | null; late: number | null }>("/api/roster", { op: "checkin", kind, photo });
+/** บันทึกหลายช่องพร้อมกัน (ตารางจัดเวรทั้งรอบ) · shifts [] = หยุด */
+export const assignBulk = (items: { staffId: string; date: string; shifts: string[] }[], branch?: string) => call<{ ok: boolean; changed: number }>("/api/roster", { op: "assign_bulk", items, branch });
+
+/** ตารางเวรของ KIN HR (แสดงตรง ๆ ในหน้าตารางเวร · lib/hrSync hrRoster) · cells = วันที่ → id กะ · offs = คำขอหยุด ดำ/เทา */
+export type HrShift = { id: number; label: string; name: string; time: string; tone: "amber" | "violet" | "sky" | "emerald" };
+export type HrRow = { id: number; name: string; sub: string; dept: string | null; email: string | null; cells: Record<string, number>; offs: Record<string, "must" | "prefer"> };
+export type HrRoster = { shifts: HrShift[]; rows: HrRow[]; holidays: Record<string, string>; branch: string | null; syncError: string | null };
+export const fetchHrRoster = (from: string, to: string, branch?: string) => call<HrRoster>(`/api/roster?op=hr_roster&from=${from}&to=${to}${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`);
+/** หน้าจัดตารางเวรของ KIN HR (แก้เวรที่นี่) */
+export const HR_ROSTER_URL = "https://kin-hr-cloud.vercel.app/roster";
+
+/** รอบตารางเวร 26 – 25 เหมือน KIN HR: รอบ "2026-12" = 26 พ.ย. – 25 ธ.ค. · ไม่ระบุ = รอบที่มีวันนี้ */
+export const CYCLE_START_DAY = 26;
+export function rosterCycle(today: string, ym?: string) {
+  let [y, m] = (ym && /^\d{4}-\d{2}$/.test(ym) ? ym : today.slice(0, 7)).split("-").map(Number);
+  if (!ym && Number(today.slice(8)) >= CYCLE_START_DAY) { if (m === 12) { y += 1; m = 1; } else m += 1; }
+  const key = (yy: number, mm: number) => `${yy}-${String(mm).padStart(2, "0")}`;
+  const prev = m === 1 ? key(y - 1, 12) : key(y, m - 1);
+  const next = m === 12 ? key(y + 1, 1) : key(y, m + 1);
+  const start = `${prev}-${CYCLE_START_DAY}`;
+  const end = `${key(y, m)}-${CYCLE_START_DAY - 1}`;
+  const dates: string[] = [];
+  for (let d = new Date(start + "T00:00:00"); isoDate(d) <= end; d.setDate(d.getDate() + 1)) dates.push(isoDate(d));
+  return { ym: key(y, m), year: y, month: m, prev, next, start, end, dates };
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

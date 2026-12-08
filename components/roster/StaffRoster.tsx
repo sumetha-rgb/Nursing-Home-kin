@@ -7,8 +7,8 @@ import { Modal } from "@/components/ui";
 import { useApp } from "@/lib/app";
 import { useAutoRefresh } from "@/lib/autoRefresh";
 import type { SessionUser } from "@/lib/roles";
-import { checkIn, dayTitle, fetchMonth, fetchToday, isoDate, Month, shortName, SHIFTS, stampPhoto, WEEKDAYS, ymOf } from "@/lib/roster";
-import { hm, shiftLength, shiftRange, shiftStartHour, type ShiftCfg } from "@/lib/shifts";
+import { checkIn, dayTitle, fetchMonth, fetchToday, HR_ROSTER_URL, isoDate, Month, shortName, SHIFTS, stampPhoto, WEEKDAYS, ymOf } from "@/lib/roster";
+import { hm, isOfficeRole, officeRange, shiftLength, shiftRange, shiftStartHour, type ShiftCfg } from "@/lib/shifts";
 import { useShiftCfg } from "@/lib/shiftsClient";
 
 type Today = Awaited<ReturnType<typeof fetchToday>>;
@@ -91,7 +91,7 @@ export function CheckInCard({ user, onChange, compact = false }: { user: Session
         <Icon name="camera" className="h-5 w-5 shrink-0" />
         <span className="ka-t">
           <b>{cin ? `เข้างานแล้ว ${cin.time} น.` : "ยังไม่เช็คชื่อเข้างาน"}{(cin?.late_min ?? 0) > 0 && <em className="ka-flag warn">สาย {cin!.late_min} นาที</em>}</b>
-          <small>{shift ? `เวร${shift.shift} ${shiftTime(shift.shift, shStart)}` : "ไม่มีเวรในตาราง · บันทึกเป็นนอกตาราง"}</small>
+          <small>{shift ? `เวร${shift.shift} ${shiftTime(shift.shift, shStart)}` : isOfficeRole(user.role) ? `เวลาทำงานปกติ ${officeRange()}` : "ไม่มีเวรในตาราง · บันทึกเป็นนอกตาราง"}</small>
         </span>
         <button type="button" className={cin ? "btn-soft ka-btn-sm" : "btn-primary ka-btn-sm"} onClick={() => setKind(cin ? "out" : "in")}>{cin ? "เช็คชื่อออก" : "เช็คชื่อ"}</button>
         {dialog}
@@ -105,7 +105,7 @@ export function CheckInCard({ user, onChange, compact = false }: { user: Session
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gold-100 text-gold-700"><Icon name="camera" /></span>
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-gold-800">เช็คชื่อเข้างาน</p>
-          <p className="text-xs text-gold-600">{shift ? `เวร${shift.shift} ${shiftTime(shift.shift, shStart)} · ${dayTitle(shift.date)}` : "วันนี้ไม่มีเวรของคุณในตาราง (เช็คชื่อได้ ระบบจะบันทึกว่านอกตาราง)"}</p>
+          <p className="text-xs text-gold-600">{shift ? `เวร${shift.shift} ${shiftTime(shift.shift, shStart)} · ${dayTitle(shift.date)}` : isOfficeRole(user.role) ? `เวลาทำงานปกติ ${officeRange()}` : "วันนี้ไม่มีเวรของคุณในตาราง (เช็คชื่อได้ ระบบจะบันทึกว่านอกตาราง)"}</p>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
@@ -186,8 +186,15 @@ export function StaffRoster({ user }: { user: SessionUser }) {
           <b>{dayWord(next.date) ? `${dayWord(next.date)} ` : ""}{shortDay(next.date)} · เวร{next.shift}</b>
           <span>{shiftTime(next.shift, shStart)} · {nextStart <= now ? "กำลังอยู่เวร" : hoursTo < 1 ? "เริ่มในไม่ถึง 1 ชั่วโมง" : `อีก ${hoursTo} ชั่วโมง`}</span>
           {mates.length > 0 && <p className="ka-mates">{mates.slice(0, 4).map((m) => <i key={m.id}>{shortName(m.staff_name).slice(0, 2)}</i>)}<span>เข้าเวรด้วย: {mates.map((m) => shortName(m.staff_name)).join(" ")}</span></p>}
-        </> : <b className="!text-base">ยังไม่มีเวรของคุณ · ผู้จัดการสาขาจัดเวรได้ที่เมนู &quot;ตารางเวร&quot;</b>}
+        </> : isOfficeRole(user.role) ? <b className="!text-base">เวลาทำงานปกติ {officeRange()} · ไม่ต้องจัดเวร</b> : <b className="!text-base">{all.some((m) => m.hr?.on) ? "ยังไม่มีเวรของคุณ · ตารางเวรจัดที่ KIN HR (อีเมลบัญชี KIN Care ต้องตรงกับใน KIN HR)" : <>ยังไม่มีเวรของคุณ · ผู้จัดการสาขาจัดเวรได้ที่เมนู &quot;ตารางเวร&quot;</>}</b>}
       </section>
+      {/* สาขาที่จัดเวรที่ KIN HR: หัวหน้าพยาบาล/ผู้จัดการไปหน้าจัดตารางเวรของ KIN HR ได้ในคลิกเดียว (เปิดแท็บใหม่ · ต้องมีบัญชี KIN HR) */}
+      {all.some((m) => m.hr?.on) && ["Head Nurse", "Branch Admin", "Global Admin"].includes(user.role) && (
+        <a className="ka-hr-link" href={HR_ROSTER_URL} target="_blank" rel="noopener noreferrer">
+          <span><b>จัดเวรที่ KIN HR</b><small>ตารางเวรของสาขานี้จัดที่ KIN HR · แก้แล้ว KIN Care อัปเดตตามเอง</small></span>
+          <Icon name="external" className="h-5 w-5 shrink-0" />
+        </a>
+      )}
 
       <div className="ka-week">
         <button type="button" className="ka-week-nav" aria-label="สัปดาห์ก่อน" onClick={() => setDay(addDays(week[0], -7))}><Icon name="chevron" className="h-4 w-4 rotate-90" /></button>
