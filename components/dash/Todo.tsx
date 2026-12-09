@@ -15,15 +15,15 @@ export type HomeData = {
   monthDue?: { no: string; name: string; due: string }[]; quoteCall?: { no: string; name: string; due: string }[]; deposit?: { no: string; name: string; billed: boolean }[];
   stock?: { meds: number; supplies: number; central: number }; noRoom?: { name: string }[]; checkin?: { name: string; shift: string }[];
   rosterGap?: { n: number; first: string | null; soon: number; branches: number };
-  /** คอร์สกายภาพที่ยังไม่มีผู้รับผิดชอบ (คนที่มีสิทธิ์จ่ายเคส) */
+  /** คอร์สทีมฟื้นฟูที่ยังไม่มีผู้รับผิดชอบ (คนที่มีสิทธิ์จ่ายเคส) */
   physioOpen?: { name: string }[];
-  /** เมื่อวานมีนัดกายภาพแต่ไม่มีบันทึก */
+  /** เมื่อวานมีนัดทีมฟื้นฟูแต่ไม่มีบันทึก */
   physioMissed?: { name: string; who: string }[];
-  /** คอร์สกายภาพเหลือ 1–2 ครั้ง */
+  /** คอร์สทีมฟื้นฟูเหลือ 1–2 ครั้ง */
   physioLow?: { name: string; left: number }[];
   /** คนสมัครใช้งานเองที่รออนุมัติ (ผู้จัดการสาขา/ผู้บริหาร) · days = รอมากี่วัน */
   signups?: { name: string; branch: string; days: number }[];
-  /** นักกายภาพขอคนแทน (ยังไม่มีใครจัด) */
+  /** นักบำบัดขอคนแทน (ยังไม่มีใครจัด) */
   physioReq?: { name: string; date: string; who: string; reason: string }[];
   /** คนที่ถึงรอบวัดสัญญาณชีพตอนนี้ · over = มีรายการเลยกำหนด */
   vitalDue?: { n: number; over: number; names: string[] };
@@ -104,7 +104,7 @@ export function buildTodos(d: HomeData, user: SessionUser | null | undefined): T
     c.push({ key: "monthDue", short: "ครบรอบบิล", meta: m.length ? `ครบแล้ว ${late} · ใน 7 วัน ${m.length - late}` : undefined, title: "ครบรอบบิล ยังไม่ออกใบ", brief: m.length ? (m.length === 1 ? who[0] : `${who[0]} และอีก ${m.length - 1} สัญญา`) : undefined, n: m.length, unit: "สัญญา", detail: m.length ? `ครบรอบตามวันเริ่มสัญญาแล้ว ${late} สัญญา · จะครบใน 7 วัน ${m.length - late} สัญญา · ${who.slice(0, 3).join(", ")}${m.length > 3 ? ` และอีก ${m.length - 3} สัญญา` : ""}` : "ออกใบครบทุกรอบบิลแล้ว", cta: "ไปออกใบรายเดือน", urgent: late > 0, warn: true, view: "billing" });
   }
   if (d.drafts !== undefined) c.push({ key: "drafts", short: "ใบรอตรวจยอด", title: "ใบแจ้งหนี้รอตรวจสอบยอด", n: d.drafts, unit: "ใบ", detail: d.drafts ? "ออกจากสัญญาอัตโนมัติ · ตรวจรายการแล้วกด ยืนยันยอด จึงรับชำระได้" : "ไม่มีใบรอตรวจสอบ", cta: "ไปตรวจยอด", view: "billing" });
-  if (d.courses !== undefined) c.push({ key: "courses", short: "คอร์สรอออกใบ", title: "คอร์สกายภาพรอออกใบ", n: d.courses, unit: "คอร์ส", detail: d.courses ? "ซื้อคอร์สแล้วแต่ยังไม่ออกใบแจ้งหนี้ · นักกายภาพเริ่มทำได้แล้ว อย่าลืมออกใบเรียกเก็บ" : "ไม่มีคอร์สรอออกใบ", cta: "ไปออกใบ", view: "billing" });
+  if (d.courses !== undefined) c.push({ key: "courses", short: "คอร์สรอออกใบ", title: "คอร์สทีมฟื้นฟูรอออกใบ", n: d.courses, unit: "คอร์ส", detail: d.courses ? "ซื้อคอร์สแล้วแต่ยังไม่ออกใบแจ้งหนี้ · นักบำบัดเริ่มทำได้แล้ว อย่าลืมออกใบเรียกเก็บ" : "ไม่มีคอร์สรอออกใบ", cta: "ไปออกใบ", view: "billing" });
   if (d.incidents?.length) {
     const l = d.incidents, hurt = l.filter((x) => x.severity !== "ไม่บาดเจ็บ").length, old = Math.max(...l.map((x) => x.mins));
     c.push({ key: "incidents", short: "เหตุการณ์รอรับทราบ", title: "เหตุการณ์ไม่พึงประสงค์ รอหัวหน้ารับทราบ", brief: `${l[0].kind} · ${l[0].name}${l.length > 1 ? ` และอีก ${l.length - 1} เรื่อง` : ""}`, n: l.length, unit: "เรื่อง",
@@ -122,21 +122,21 @@ export function buildTodos(d: HomeData, user: SessionUser | null | undefined): T
   if (d.physio !== undefined) c.push({ key: "physio", short: "กายภาพรอราคา", title: "กายภาพรอกำหนดราคา", n: d.physio, unit: "ครั้ง", detail: d.physio ? "ทำไปแล้วโดยยังไม่มีคอร์ส · ใส่ราคาแล้วดึงเข้าใบแจ้งหนี้" : "ไม่มีรายการรอราคา", cta: "ไปที่ใบแจ้งหนี้และใบเสร็จ", view: "billing" });
   if (d.physioReq) {
     const q = d.physioReq, soon = q.filter((x) => x.date <= bkkTodayPlus1()).length;
-    c.push({ key: "physioReq", short: "ขอคนแทนกายภาพ", title: "นักกายภาพขอคนแทน", brief: q.length ? `${q.slice(0, 2).map((x) => `${x.who} · ${dayText(x.date)}`).join(", ")}${q.length > 2 ? ` และอีก ${q.length - 2} นัด` : ""}` : undefined, n: q.length, unit: "นัด",
-      detail: q.length ? `${q.slice(0, 3).map((x) => `${x.name} ${dayText(x.date)} (${x.who}: ${x.reason})`).join(", ")}${q.length > 3 ? ` และอีก ${q.length - 3} นัด` : ""} · กดนัดในตารางกายภาพเพื่อเลือกคนทำแทน` : "ไม่มีคำขอคนแทน",
-      cta: "ไปที่ตารางกายภาพ", urgent: soon > 0, warn: true, view: "physio" });
+    c.push({ key: "physioReq", short: "ขอคนแทนทีมฟื้นฟู", title: "นักบำบัดขอคนแทน", brief: q.length ? `${q.slice(0, 2).map((x) => `${x.who} · ${dayText(x.date)}`).join(", ")}${q.length > 2 ? ` และอีก ${q.length - 2} นัด` : ""}` : undefined, n: q.length, unit: "นัด",
+      detail: q.length ? `${q.slice(0, 3).map((x) => `${x.name} ${dayText(x.date)} (${x.who}: ${x.reason})`).join(", ")}${q.length > 3 ? ` และอีก ${q.length - 3} นัด` : ""} · กดนัดในตารางทีมฟื้นฟูเพื่อเลือกคนทำแทน` : "ไม่มีคำขอคนแทน",
+      cta: "ไปที่ตารางทีมฟื้นฟู", urgent: soon > 0, warn: true, view: "physio" });
   }
   if (d.physioMissed) {
     const m = d.physioMissed, who = [...new Set(m.map((x) => x.who))];
-    c.push({ key: "physioMissed", short: "กายภาพเมื่อวานไม่ได้ทำ", title: "นัดกายภาพเมื่อวานที่ไม่มีบันทึก", brief: m.length ? `${namesOf(m.map((x) => x.name))} · ${who.slice(0, 2).join(", ")}` : undefined, n: m.length, unit: "นัด",
-      detail: m.length ? `${m.slice(0, 3).map((x) => `${x.name} (${x.who})`).join(", ")}${m.length > 3 ? ` และอีก ${m.length - 3} นัด` : ""} · ดูรายละเอียดที่ติดตามการส่งงาน` : "นัดเมื่อวานบันทึกครบแล้ว", cta: "ไปที่ตารางกายภาพ", warn: true, view: "physio" });
+    c.push({ key: "physioMissed", short: "ทีมฟื้นฟูเมื่อวานไม่ได้ทำ", title: "นัดทีมฟื้นฟูเมื่อวานที่ไม่มีบันทึก", brief: m.length ? `${namesOf(m.map((x) => x.name))} · ${who.slice(0, 2).join(", ")}` : undefined, n: m.length, unit: "นัด",
+      detail: m.length ? `${m.slice(0, 3).map((x) => `${x.name} (${x.who})`).join(", ")}${m.length > 3 ? ` และอีก ${m.length - 3} นัด` : ""} · ดูรายละเอียดที่ติดตามการส่งงาน` : "นัดเมื่อวานบันทึกครบแล้ว", cta: "ไปที่ตารางทีมฟื้นฟู", warn: true, view: "physio" });
   }
   if (d.physioLow) {
     const l = d.physioLow;
-    c.push({ key: "physioLow", short: "คอร์สกายภาพใกล้หมด", title: "คอร์สกายภาพใกล้หมด (เหลือ 1–2 ครั้ง)", brief: l.length ? namesOf(l.map((x) => x.name)) : undefined, n: l.length, unit: "คอร์ส",
-      detail: l.length ? `${l.slice(0, 3).map((x) => `${x.name} (เหลือ ${x.left} ครั้ง)`).join(", ")}${l.length > 3 ? ` และอีก ${l.length - 3} คอร์ส` : ""} · แจ้งญาติเรื่องต่อคอร์สก่อนครบ` : "ไม่มีคอร์สใกล้หมด", cta: "ไปที่ตารางกายภาพ", view: "physio" });
+    c.push({ key: "physioLow", short: "คอร์สทีมฟื้นฟูใกล้หมด", title: "คอร์สทีมฟื้นฟูใกล้หมด (เหลือ 1–2 ครั้ง)", brief: l.length ? namesOf(l.map((x) => x.name)) : undefined, n: l.length, unit: "คอร์ส",
+      detail: l.length ? `${l.slice(0, 3).map((x) => `${x.name} (เหลือ ${x.left} ครั้ง)`).join(", ")}${l.length > 3 ? ` และอีก ${l.length - 3} คอร์ส` : ""} · แจ้งญาติเรื่องต่อคอร์สก่อนครบ` : "ไม่มีคอร์สใกล้หมด", cta: "ไปที่ตารางทีมฟื้นฟู", view: "physio" });
   }
-  if (d.physioOpen) { const ps = d.physioOpen.map((x) => x.name); c.push({ key: "physioCase", short: "เคสกายภาพรอจ่าย", title: "เคสกายภาพยังไม่มีผู้รับผิดชอบ", brief: namesOf(ps), n: ps.length, unit: "เคส", detail: ps.length ? `${namesOf(ps, 3)} · เลือกนักกายภาพ วัน และเวลา ที่เมนูตารางกายภาพ` : "ทุกเคสมีนักกายภาพรับผิดชอบแล้ว", cta: "ไปที่ตารางกายภาพ", warn: true, view: "physio" }); }
+  if (d.physioOpen) { const ps = d.physioOpen.map((x) => x.name); c.push({ key: "physioCase", short: "เคสทีมฟื้นฟูรอจ่าย", title: "เคสทีมฟื้นฟูยังไม่มีผู้รับผิดชอบ", brief: namesOf(ps), n: ps.length, unit: "เคส", detail: ps.length ? `${namesOf(ps, 3)} · เลือกนักบำบัด วัน และเวลา ที่เมนูตารางทีมฟื้นฟู` : "ทุกเคสมีนักบำบัดรับผิดชอบแล้ว", cta: "ไปที่ตารางทีมฟื้นฟู", warn: true, view: "physio" }); }
   if (d.signups) {
     const s = d.signups, oldest = s.reduce((m, x) => Math.max(m, x.days), 0);
     c.push({ key: "signup", short: "สมัครใหม่รออนุมัติ", title: "สมัครใหม่รออนุมัติ", n: s.length, unit: "คน", warn: true,

@@ -11,7 +11,7 @@ import { RESIDENTS } from "@/lib/mock";
 import { syncPackageCourses, voidQuery } from "@/lib/physioPackages";
 import { DEFAULT_SHIFT } from "@/lib/shifts";
 import { shiftCfgs } from "@/lib/shiftsServer";
-import { seesAllBranches, type SessionUser } from "@/lib/roles";
+import { isTherapist, seesAllBranches, type SessionUser } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -231,8 +231,8 @@ async function list(key: string, s: Spec, branch: string | null, me?: SessionUse
   const w = where(s, branch, 1, true);
   const rows = (await sql(`SELECT id, ${s.cols.map(selectExpr).join(", ")} FROM ${s.table} WHERE true${w.clause} ORDER BY sort_order DESC, created_at DESC`, w.params)) as Record<string, unknown>[];
   let items = rows.map((r) => rowToItem(s, r));
-  // นักกายภาพ: งานประจำวันเห็นเฉพาะงานที่ระบุชื่อตัวเอง (ไม่เห็นงานดูแลผู้รับบริการคนอื่นในสาขา)
-  if (me?.role === "Physio" && key.startsWith("daily-")) {
+  // นักบำบัด: งานประจำวันเห็นเฉพาะงานที่ระบุชื่อตัวเอง (ไม่เห็นงานดูแลผู้รับบริการคนอื่นในสาขา)
+  if (isTherapist(me?.role) && key.startsWith("daily-")) {
     const ai = s.cols.findIndex((c) => c.col === "assignee");
     items = items.filter((it) => String(values(s, it.data)[ai] ?? "") === me.name);
   }
@@ -593,7 +593,7 @@ export async function POST(req: NextRequest, { params }: { params: { key: string
         if (key === "invoices") await sql(`UPDATE invoices i SET contract_no = c.contract_no
           FROM (SELECT DISTINCT ON (resident_id) resident_id, contract_no FROM contracts WHERE resident_id IS NOT NULL ORDER BY resident_id, created_at DESC) c
           WHERE i.id = ANY($1) AND c.resident_id = i.resident_id AND (i.contract_no IS NULL OR i.contract_no = '')`, [body.items.map((x) => x.id)]);
-        // แพ็กเกจกายภาพในใบ (เช่น PT-22-P 30 ครั้ง/เดือน) → คอร์สให้นักกายภาพตัดครั้ง · แก้ใบแล้วปรับตาม (lib/physioPackages)
+        // แพ็กเกจกายภาพในใบ (เช่น PT-22-P 30 ครั้ง/เดือน) → คอร์สให้นักบำบัดตัดครั้ง · แก้ใบแล้วปรับตาม (lib/physioPackages)
         if (key === "invoices") for (const c of await syncPackageCourses(body.items.map((x) => x.id))) logs.push({ area: "physio", action: "create", recordId: c.id, summary: c.summary, branch: c.branch });
         fresh.forEach((it, i) => {
           const after = asRec(s, values(s, it.data));
@@ -676,7 +676,7 @@ const INVOICE_LINKED = ["supply_issues", "stock_moves", "physio_courses", "clini
  *    ช่องอื่น (วันที่ ประเภท เลขที่สัญญา ผู้รับบริการ HN ผู้ชำระ) ใช้ค่าบน server · แก้ได้เฉพาะ INV_LOCKED_EDITABLE (หน้าเว็บไม่ได้แก้ใบหลังรับเงิน)
  *  - ยกเลิกใบ: ต้องมีสิทธิ์ "ยกเลิกใบแจ้งหนี้ / ใบเสร็จ" และใบใน server ต้องยังไม่ได้รับเงิน
  *    ยกเว้นตอนยกเลิกสัญญา: ใบที่ยังไม่ได้รับเงินของสัญญาที่ถูกยกเลิกแล้ว ผู้มีสิทธิ์สัญญายกเลิกตามได้
- *  - ยกเลิกแล้ว: คืนยา เวชภัณฑ์ คอร์สกายภาพ กายภาพรายครั้งที่ผูกกับใบนี้ (invoice_id = NULL) ให้ดึงเข้าใบใหม่ได้ · อยู่ในคำสั่งชุดเดียวกับการบันทึก
+ *  - ยกเลิกแล้ว: คืนยา เวชภัณฑ์ คอร์สทีมฟื้นฟู กายภาพรายครั้งที่ผูกกับใบนี้ (invoice_id = NULL) ให้ดึงเข้าใบใหม่ได้ · อยู่ในคำสั่งชุดเดียวกับการบันทึก
  */
 async function guardInvoices(s: Spec, me: SessionUser, items: Item[], prev: Map<string, { rec: Rec; branch: string | null }>): Promise<InvGuard> {
   const at = (it: Item, col: string) => values(s, it.data)[s.cols.findIndex((c) => c.col === col)];

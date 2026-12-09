@@ -116,13 +116,13 @@ export function Dashboard() {
   // 4 กลุ่ม + แท็บย่อย · หมวดการเงินเฉพาะผู้มีสิทธิ์การเงิน (กลุ่มที่ไม่มีแท็บย่อยให้ดู = ซ่อน)
   const GROUPS: TabGroup[] = care ? [
     { name: "ภาพรวม", subs: ["ตัวชี้วัดหลัก"], hint: "ตัวชี้วัดงานดูแลเทียบเป้า" },
-    { name: "การดูแล", subs: ["สุขภาพผู้รับบริการ", "คุณภาพการดูแล", "กายภาพ"] },
+    { name: "การดูแล", subs: ["สุขภาพผู้รับบริการ", "คุณภาพการดูแล", "ทีมฟื้นฟู"] },
     { name: "ทีมงานและเวร", subs: ["ทีมงาน"], hint: "คนเข้าเวร · มาสาย · ขาดงาน" },
     { name: "ห้องและการรับเข้า", subs: ["การเข้าพัก", "รับเข้า-จำหน่าย"] },
   ] : [
     { name: "ภาพรวม", subs: ["ตัวชี้วัดหลัก"], hint: user?.role === "Global Admin" ? "ตัวชี้วัดเทียบเป้า · เทียบสาขา" : "ตัวชี้วัดเทียบเป้า" },
     { name: "การเงิน", subs: [...(fin ? ["การเงิน"] : []), ...(sales ? ["ยอดขายตามหมวด"] : [])] },
-    { name: "การดูแล", subs: ["สุขภาพผู้รับบริการ", "คุณภาพการดูแล", "กายภาพ"] },
+    { name: "การดูแล", subs: ["สุขภาพผู้รับบริการ", "คุณภาพการดูแล", "ทีมฟื้นฟู"] },
     { name: "ห้องและทีม", subs: ["การเข้าพัก", "รับเข้า-จำหน่าย", "ทีมงาน"] },
   ].filter((g) => g.subs.length && (!readOnlyRole(user?.role) || g.name === "ภาพรวม" || g.name === "การเงิน"));
   const [view, setView] = useState("ตัวชี้วัดหลัก");
@@ -344,7 +344,7 @@ export function Dashboard() {
           drill={{ from: R.from, to: R.to, label: R.cur, branch: shiftBranch, money: fin, go, ranges: { collect: finDrill } }} /></Reserve>
         {ins?.compare && ins.compare.length > 1 && <BranchCompareTable rows={ins.compare} store={store} money={fin} onPick={(b) => { setShiftBranch(b); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
         {care && ins && <CareCards d={ins} complaints={(d?.branches ?? []).reduce((n, b) => n + b.complaints, 0)} fam={kpis.find((k) => k.key === "fam")} go={go} onResident={openResident} />}
-        <section><h3 className="dash-h">กายภาพ <button className="dash-more" onClick={() => setView("กายภาพ")}>ดูรายละเอียด</button></h3><CourseSummary branch={shiftBranch} compact /></section>
+        <section><h3 className="dash-h">ทีมฟื้นฟู <button className="dash-more" onClick={() => setView("ทีมฟื้นฟู")}>ดูรายละเอียด</button></h3><CourseSummary branch={shiftBranch} compact /></section>
       </div>}
 
       {view === "การเงิน" && <FinanceAnalytics branch={shiftBranch} month={finMonth} prevMonth={finPrev} onSummary={setFinSum} collectGoal={T.collect} rng={finRng} />}
@@ -353,7 +353,7 @@ export function Dashboard() {
       {view === "สุขภาพผู้รับบริการ" && (ins ? <HealthTab d={ins} t={T} vs={vs} onResident={openResident} /> : <p className="text-sm text-gold-500">กำลังโหลด…</p>)}
       {view === "ทีมงาน" && (ins ? <TeamTab d={ins} t={T} vs={vs} /> : <p className="text-sm text-gold-500">กำลังโหลด…</p>)}
       {view === "รับเข้า-จำหน่าย" && (ins ? <FlowTab d={ins} vs={vs} sales={sales} /> : <p className="text-sm text-gold-500">กำลังโหลด…</p>)}
-      {view === "กายภาพ" && <CourseSummary branch={shiftBranch} />}
+      {view === "ทีมฟื้นฟู" && <CourseSummary branch={shiftBranch} />}
 
       {view === "คุณภาพการดูแล" && <div className="space-y-6">
         <IncidentStats branch={scopeBranch} showBranch={global && !shiftBranch} />

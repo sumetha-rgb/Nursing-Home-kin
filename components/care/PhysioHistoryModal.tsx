@@ -8,7 +8,7 @@ import PhysioSessions from "./PhysioSessions";
 import { CourseInfo, PhysioProgress, PhysioSummaryDoc } from "./PhysioProgress";
 
 /**
- * ประวัติกายภาพทุกครั้งของคอร์ส (ระบบจัดการ): กราฟความก้าวหน้า (ปวด · ADL) · เวลาเช็คอิน/บันทึก ระยะเวลา ผู้บันทึก สัญญาณชีพ บันทึกการตรวจรักษา และรูป (โหลดเมื่อเปิด)
+ * ประวัติการฟื้นฟูทุกครั้งของคอร์ส (ระบบจัดการ): กราฟความก้าวหน้า (ปวด · ADL) · เวลาเช็คอิน/บันทึก ระยะเวลา ผู้บันทึก สัญญาณชีพ บันทึกการตรวจรักษา และรูป (โหลดเมื่อเปิด)
  *  ปุ่ม "สรุปผลจบคอร์ส" = เอกสารพิมพ์ให้ญาติ (ครั้งแรกเทียบล่าสุด + คำแนะนำ)
  *  courseId = null → ปิด · title = ชื่อผู้รับบริการ
  */
@@ -27,7 +27,7 @@ export default function PhysioHistoryModal({ courseId, title, onClose }: { cours
   const done = !!course && course.used >= course.total;
   return (
     <>
-      <Modal open={!!courseId && !sum} wide title={`ประวัติกายภาพ · ${title}`} onClose={onClose}
+      <Modal open={!!courseId && !sum} wide title={`ประวัติการฟื้นฟู · ${title}`} onClose={onClose}
         footer={<>
           {!!items?.length && course && <button className={done ? "btn-primary" : "btn-soft"} onClick={() => setSum(true)}><Icon name="print" className="h-4 w-4" /> สรุปผล{done ? "จบคอร์ส" : "ถึงตอนนี้"}</button>}
           <button className={items?.length && course && done ? "btn-soft" : "btn-primary"} onClick={onClose}>ปิด</button>
@@ -35,7 +35,7 @@ export default function PhysioHistoryModal({ courseId, title, onClose }: { cours
         {!!items?.length && <PhysioProgress items={items} />}
         <PhysioSessions items={items} empty="ยังไม่มีบันทึก" onEdit={(h) => setEdT({ courseId: courseId ?? "", courseName: h.title ?? "", used: 0, total: 0, residentName: title, edit: h })} />
       </Modal>
-      <Modal open={!!courseId && sum} wide title={`สรุปผลการทำกายภาพ · ${title}`} onClose={() => setSum(false)}
+      <Modal open={!!courseId && sum} wide title={`สรุปผลการฟื้นฟู · ${title}`} onClose={() => setSum(false)}
         footer={<><button className="btn-soft" onClick={() => setSum(false)}>กลับไปดูประวัติ</button><button className="btn-primary" onClick={() => window.print()}><Icon name="print" className="h-4 w-4" /> พิมพ์ให้ญาติ</button></>}>
         {items && course && <PhysioSummaryDoc items={items} course={course} />}
       </Modal>

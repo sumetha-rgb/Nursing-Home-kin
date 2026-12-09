@@ -11,7 +11,7 @@ import { Modal, Tabs } from "./ui";
 import { thDateText } from "@/lib/servicePeriod";
 import { usePwa } from "./Pwa";
 
-const ROLE_ICON: Record<Role, string> = { "Global Admin": "grid", "Branch Admin": "building", "Head Nurse": "pill", Cashier: "receipt", Finance: "chart", Physio: "pulse", Nurse: "heart", "Nurse Aide": "user" };
+const ROLE_ICON: Record<Role, string> = { "Global Admin": "grid", "Branch Admin": "building", "Head Nurse": "pill", Cashier: "receipt", Finance: "chart", Physio: "pulse", OT: "walk", Nurse: "heart", "Nurse Aide": "user" };
 /** ขั้นตอนสมัครใช้งาน (ลำดับจริง) */
 const STEPS: [string, string][] = [["กรอกข้อมูลสมัคร", "ชื่อ อีเมล สาขา และตั้งรหัสผ่าน"], ["ผู้จัดการสาขาอนุมัติ", "ตรวจชื่อ และกำหนดตำแหน่งให้ตรงงาน"], ["เข้าสู่ระบบได้", "ใช้อีเมลและรหัสผ่านที่ตั้งไว้"]];
 /** "2026-11-12 14:20" → "12 พ.ย. 14:20" */
@@ -188,7 +188,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
         {errBox}
         <button className="btn-primary auth-submit" disabled={busy}>{busy ? "กำลังส่ง…" : "ส่งคำขอสมัคร"} <Icon name="arrow" className="h-5 w-5" /></button>
       </form>
-      <p className="auth-note"><Icon name="user" className="h-4 w-4 shrink-0" /><span>สมัครเองได้ในตำแหน่งพยาบาล · นักกายภาพ ฝ่ายขาย หรือตำแหน่งอื่น ผู้จัดการสาขาปรับตำแหน่งให้ตอนอนุมัติ หรือสร้างบัญชีให้แทนได้</span></p>
+      <p className="auth-note"><Icon name="user" className="h-4 w-4 shrink-0" /><span>สมัครเองได้ในตำแหน่งพยาบาล · นักบำบัด ฝ่ายขาย หรือตำแหน่งอื่น ผู้จัดการสาขาปรับตำแหน่งให้ตอนอนุมัติ หรือสร้างบัญชีให้แทนได้</span></p>
     </>;
   } else {
     panel = <>

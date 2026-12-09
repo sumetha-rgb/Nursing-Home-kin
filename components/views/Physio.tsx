@@ -15,7 +15,7 @@ import PhysioBlockDialog, { BlockTarget } from "@/components/care/PhysioBlock";
 import PhysioHoursDialog, { HoursTarget } from "@/components/care/PhysioHours";
 import ResidentProfile from "@/components/care/ResidentProfile";
 import PhysioCloseCourse, { CloseTarget } from "@/components/care/PhysioCloseCourse";
-import { teamOf, teamText, timeOn } from "@/lib/physio";
+import { discTag, teamOf, teamText, timeOn } from "@/lib/physio";
 import { useSession } from "@/lib/session";
 import { can } from "@/lib/perms";
 import { useBranchNames } from "@/lib/branches";
@@ -23,15 +23,15 @@ import { downloadCsv } from "@/lib/store";
 import { DAY_FULL, dowOf, leftOf, loadOf, onDate, PhysioBoard, PhysioCase, payOf, PayState, schedOf, schedText, TRACK_TEXT, trackRows, TrackRow, TrackStatus, weekDates, addDays, dayLabel } from "@/lib/physio";
 
 /**
- * ตารางกายภาพ (เมนูงานดูแล): จ่ายเคสให้นักกายภาพ · ตารางสัปดาห์รายคน · ภาระงาน · ผลงานเดือนนี้
- *  ข้อมูลจาก /api/clinic?op=physio_board · จ่ายเคสได้เมื่อมีสิทธิ์ "จ่ายเคสกายภาพ"
+ * ตารางทีมฟื้นฟู (เมนูงานดูแล): จ่ายเคสให้นักบำบัด · ตารางสัปดาห์รายคน · ภาระงาน · ผลงานเดือนนี้
+ *  ข้อมูลจาก /api/clinic?op=physio_board · จ่ายเคสได้เมื่อมีสิทธิ์ "จ่ายเคสทีมฟื้นฟู"
  */
 /** ใบแจ้งหนี้ของคอร์ส (คอลัมน์ในตารางเคสทั้งหมด) */
 const PAY_SHORT: Record<PayState, string> = { free: "คอร์สฟรี", none: "ยังไม่ออกใบ", open: "ออกใบแล้ว · รอชำระ", paid: "ชำระแล้ว" };
 
-/** แท็บของหน้าตารางกายภาพ */
-/** ชื่อแท็บ: ตารางงานนักกายภาพ (นัดทั้งหมด) · ตารางว่างนักกายภาพ (ใครว่างวันไหน) */
-const PAGES = ["ตารางงานนักกายภาพ", "ตารางว่างนักกายภาพ", "ติดตามการส่งงาน", "เคสทั้งหมด", "ผลงานเดือนนี้"];
+/** แท็บของหน้าตารางทีมฟื้นฟู */
+/** ชื่อแท็บ: ตารางงานทีมฟื้นฟู (นัดทั้งหมด) · ตารางว่างทีมฟื้นฟู (ใครว่างวันไหน) */
+const PAGES = ["ตารางงานทีมฟื้นฟู", "ตารางว่างทีมฟื้นฟู", "ติดตามการส่งงาน", "เคสทั้งหมด", "ผลงานเดือนนี้"];
 
 export function Physio() {
   const { user } = useSession();
@@ -43,14 +43,14 @@ export function Physio() {
   const [d, setD] = useState<PhysioBoard | null>(null);
   const [pick, setPick] = useState<PhysioCase | null>(null);
   /** แท็บของหน้า (หน้ายาว 6 ส่วน → แยกเป็น 4 แท็บ) */
-  const [pg, setPg] = useState("ตารางงานนักกายภาพ");
-  /** ติดตามการส่งงาน: ช่วงวัน · นักกายภาพ · สถานะ · ประวัติที่เปิดดู */
+  const [pg, setPg] = useState("ตารางงานทีมฟื้นฟู");
+  /** ติดตามการส่งงาน: ช่วงวัน · นักบำบัด · สถานะ · ประวัติที่เปิดดู */
   const [trk, setTrk] = useState("สัปดาห์นี้");
   const [trkWho, setTrkWho] = useState("");
   const [trkSt, setTrkSt] = useState("");
   /** กรองตามผู้รับบริการ (ชื่อ) */
   const [trkRes, setTrkRes] = useState("");
-  /** โปรไฟล์ผู้รับบริการ (เปิดที่แท็บกายภาพ) */
+  /** โปรไฟล์ผู้รับบริการ (เปิดที่แท็บทีมฟื้นฟู) */
   const [prof, setProf] = useState<string | null>(null);
   /** ปิดคอร์ส (ผู้จัดการสาขา/ผู้บริหาร) */
   const [closeT, setCloseT] = useState<CloseTarget | null>(null);
@@ -63,16 +63,18 @@ export function Physio() {
   const [slot, setSlot] = useState<{ c: PhysioCase; date: string } | null>(null);
   /** วางนัด / ย้ายนัด (ปฏิทิน) */
   const [book, setBook] = useState<BookTarget | null>(null);
-  /** ตั้งนักกายภาพไม่ว่าง (ตารางว่าง) */
+  /** ตั้งนักบำบัดไม่ว่าง (ตารางว่าง) */
   const [blk, setBlk] = useState<BlockTarget | null>(null);
-  /** ตั้งเวลางานนักกายภาพ */
+  /** ตั้งเวลางานนักบำบัด */
   const [hrsT, setHrsT] = useState<HoursTarget | null>(null);
+  /** ดูทั้งทีม / เฉพาะนักกายภาพบำบัด (PT) / เฉพาะนักกิจกรรมบำบัด (OT) */
+  const [disc, setDisc] = useState<"" | "PT" | "OT">("");
   const load = useCallback(() => {
     fetch(`/api/clinic?op=physio_board${br ? `&branch=${encodeURIComponent(br)}` : ""}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).then((x) => setD(x ?? { cases: [], therapists: [], today: [], month: [], date: "" })).catch(() => {});
   }, [br]);
   useEffect(() => { load(); }, [load]);
-  // ได้แจ้งเตือนเรื่องกายภาพ (เช่น นักกายภาพขอคนแทน) = ดึงตารางใหม่ทันที
+  // ได้แจ้งเตือนเรื่องกายภาพ (เช่น นักบำบัดขอคนแทน) = ดึงตารางใหม่ทันที
   usePushRefresh((t) => t.startsWith("physio"), load);
 
   const cases = useMemo(() => d?.cases ?? [], [d]);
@@ -86,11 +88,16 @@ export function Physio() {
   /** วันจันทร์–อาทิตย์ของสัปดาห์นี้ (ตารางสัปดาห์ใช้วันที่จริง รองรับนัดแบบเลือกวันเอง) */
   /** สัปดาห์นี้ (ใช้กับติดตามการส่งงาน) · wk = สัปดาห์ที่กำลังดูในตาราง */
   const wk0 = weekDates(tIso);
-  // แถวของตาราง = นักกายภาพในสาขา + คนที่มีเคสอยู่แต่ไม่อยู่ในรายชื่อแล้ว (ย้ายสาขา/ลาออก)
-  // แถวของตาราง = นักกายภาพของสาขาที่เลือก (ทุกสาขา = ทุกคน) + คนสาขาอื่นที่มาทำเคสที่นี่ + คนที่ไม่อยู่ในทีมแล้วแต่ยังมีเคส
+  // แถวของตาราง = นักบำบัดในสาขา + คนที่มีเคสอยู่แต่ไม่อยู่ในรายชื่อแล้ว (ย้ายสาขา/ลาออก)
+  // แถวของตาราง = นักบำบัดของสาขาที่เลือก (ทุกสาขา = ทุกคน) + คนสาขาอื่นที่มาทำเคสที่นี่ + คนที่ไม่อยู่ในทีมแล้วแต่ยังมีเคส
   const withCase = new Set(cases.flatMap((c) => teamOf(c).map((t) => t.id)));
-  const rows = [...(d?.therapists ?? []).filter((t) => !br || t.branch === br || withCase.has(t.id)).map((t) => ({ id: t.id, name: br && t.branch !== br ? `${t.name} · 📍${t.branch}` : t.name, branch: t.branch })),
-    ...[...new Map(cases.filter((c) => c.therapist_id && !d?.therapists.some((t) => t.id === c.therapist_id)).map((c) => [c.therapist_id!, { id: c.therapist_id!, name: `${c.therapist_name} (ไม่อยู่ในทีมแล้ว)`, branch: c.branch_name }])).values()]];
+  // ชื่อมีป้าย PT/OT ตามตำแหน่ง · author = ชื่อจริง (เทียบกับผู้บันทึก)
+  const tagOf = (role: string) => { const t = discTag(role); return t ? ` · ${t}` : ""; };
+  const rows = [...(d?.therapists ?? []).filter((t) => (!br || t.branch === br || withCase.has(t.id)) && (!disc || discTag(t.role) === disc))
+      .map((t) => ({ id: t.id, name: (br && t.branch !== br ? `${t.name} · 📍${t.branch}` : t.name) + tagOf(t.role), branch: t.branch, author: t.name })),
+    ...(disc ? [] : [...new Map(cases.filter((c) => c.therapist_id && !d?.therapists.some((t) => t.id === c.therapist_id)).map((c) => [c.therapist_id!, { id: c.therapist_id!, name: `${c.therapist_name} (ไม่อยู่ในทีมแล้ว)`, branch: c.branch_name, author: c.therapist_name ?? "" }])).values()])];
+  const roleMap = Object.fromEntries((d?.therapists ?? []).map((t) => [t.id, t.role]));
+  const nDisc = (x: "PT" | "OT") => (d?.therapists ?? []).filter((t) => (!br || t.branch === br || withCase.has(t.id)) && discTag(t.role) === x).length;
   /** รหัสผู้รับบริการของแถวติดตาม (จากคอร์ส · คอร์สที่ครบแล้วเทียบชื่อ) */
   const residentOf = (x: TrackRow) => cases.find((c) => c.id === x.caseId)?.resident_id ?? cases.find((c) => c.resident_name === x.resident)?.resident_id ?? null;
   const openRow = (x: TrackRow) => {
@@ -105,20 +112,20 @@ export function Physio() {
   const statusOf = (c: PhysioCase) => payOf(c) === "none" ? "ยังไม่ออกใบแจ้งหนี้" : leftOf(c) <= 2 ? `ใกล้หมด (เหลือ ${leftOf(c)})` : !c.therapist_id ? "ยังไม่มีผู้รับผิดชอบ" : "อยู่ระหว่างคอร์ส";
 
   const exportMonth = () => {
-    downloadCsv(`กายภาพ-ผลงานเดือนนี้${br ? `-${br}` : ""}`, ["นักกายภาพ / ผู้บันทึก", "จำนวนครั้งที่บันทึกเดือนนี้", "เคสที่รับผิดชอบ", "ชั่วโมงตามแผนต่อสัปดาห์"],
-      [...new Set([...rows.map((r) => r.name), ...(d?.month ?? []).map((m) => m.author)])].map((name) => {
-        const r = rows.find((x) => x.name === name), l = r ? loadOf(cases, r.id) : { cases: 0, hours: 0 };
+    downloadCsv(`ทีมฟื้นฟู-ผลงานเดือนนี้${br ? `-${br}` : ""}`, ["นักบำบัด / ผู้บันทึก", "จำนวนครั้งที่บันทึกเดือนนี้", "เคสที่รับผิดชอบ", "ชั่วโมงตามแผนต่อสัปดาห์"],
+      [...new Set([...rows.map((r) => r.author), ...(d?.month ?? []).map((m) => m.author)])].map((name) => {
+        const r = rows.find((x) => x.author === name), l = r ? loadOf(cases, r.id) : { cases: 0, hours: 0 };
         return [name, String(d?.month.find((m) => m.author === name)?.n ?? 0), String(l.cases), String(l.hours)];
       }));
   };
-  const exportCases = () => downloadCsv(`กายภาพ-เคสทั้งหมด${br ? `-${br}` : ""}`, ["ผู้รับบริการ", "สาขา", "ห้อง", "คอร์ส", "ใช้ไป", "ทั้งหมด", "เหลือ", "นักกายภาพ", "วัน", "เวลา", "นาที", "สถานะ"],
+  const exportCases = () => downloadCsv(`ทีมฟื้นฟู-เคสทั้งหมด${br ? `-${br}` : ""}`, ["ผู้รับบริการ", "สาขา", "ห้อง", "คอร์ส", "ใช้ไป", "ทั้งหมด", "เหลือ", "นักบำบัด", "วัน", "เวลา", "นาที", "สถานะ"],
     cases.map((c) => [c.resident_name, c.branch_name, c.room ?? "-", c.name, String(c.used), String(c.total), String(leftOf(c)), c.therapist_name ?? "-", schedText(c) || "-", c.plan_time ?? "-", String(c.plan_minutes ?? "-"), statusOf(c)]));
 
   return (
     <>
-      <PageHeader title="ตารางกายภาพ" sub={canAssign ? "จ่ายเคสให้นักกายภาพ · กดเคสในตารางเพื่อเปลี่ยนคน วัน หรือเวลา" : "เคสและตารางของนักกายภาพ"}
+      <PageHeader title="ตารางทีมฟื้นฟู" sub={canAssign ? "จ่ายเคสให้นักบำบัด · กดเคสในตารางเพื่อเปลี่ยนคน วัน หรือเวลา" : "เคสและตารางของนักบำบัด"}
         actions={<>
-          {canAssign && <button className="btn-soft" title="ย้ายเคสทั้งหมดของนักกายภาพคนหนึ่งไปให้อีกคน (ลา ลาออก ย้ายสาขา)" onClick={() => setMv(true)}>⇄ ย้ายเคส</button>}
+          {canAssign && <button className="btn-soft" title="ย้ายเคสทั้งหมดของนักบำบัดคนหนึ่งไปให้อีกคน (ลา ลาออก ย้ายสาขา)" onClick={() => setMv(true)}>⇄ ย้ายเคส</button>}
           <button className="btn-soft" onClick={exportCases}><CsvIcon /> เคสทั้งหมด</button>
           <button className="btn-soft" onClick={exportMonth}><CsvIcon /> ผลงานเดือนนี้</button>
           <OptionSettings group="physio" />
@@ -133,9 +140,13 @@ export function Physio() {
         </div>
 
         <div className="pt-pages"><Tabs tabs={PAGES} value={pg} onChange={setPg} /></div>
+        <div className="disc-pick" role="group" aria-label="เลือกดูตามสาขาวิชา">
+          {([["", "ทั้งทีม", nDisc("PT") + nDisc("OT")], ["PT", "PT กายภาพบำบัด", nDisc("PT")], ["OT", "OT กิจกรรมบำบัด", nDisc("OT")]] as const).map(([k, t, n]) => (
+            <button key={k || "all"} type="button" aria-pressed={disc === k} className={disc === k ? "is-selected" : ""} onClick={() => setDisc(k)}>{t} <small>{n}</small></button>))}
+        </div>
 
-        {pg === "ตารางงานนักกายภาพ" && <>
-        {open.length > 0 && <Section title={`ยังไม่มีผู้รับผิดชอบ (${open.length})`} sub={canAssign ? "เลือกนักกายภาพ วัน และเวลา" : "รอผู้จัดการหรือฝ่ายขายจ่ายเคส"}>
+        {pg === "ตารางงานทีมฟื้นฟู" && <>
+        {open.length > 0 && <Section title={`ยังไม่มีผู้รับผิดชอบ (${open.length})`} sub={canAssign ? "เลือกนักบำบัด วัน และเวลา" : "รอผู้จัดการหรือฝ่ายขายจ่ายเคส"}>
           <ul className="pt-open">{open.map((c) => (
             <li key={c.id}>
               <span><b>{c.resident_name}</b><small>{c.name} · เหลือ {leftOf(c)}/{c.total}{c.room ? ` · ห้อง ${c.room}` : ""}{!br ? ` · ${c.branch_name}` : ""}{payOf(c) === "none" ? " · ยังไม่ออกใบแจ้งหนี้" : ""}</small></span>
@@ -144,14 +155,14 @@ export function Physio() {
           ))}</ul>
         </Section>}
 
-        <Section title="ตารางงานนักกายภาพ" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · กดค้างที่นัดแล้วลากเพื่อย้ายวันหรือเวลา · กดนัดเพื่อดูรายละเอียด เปลี่ยนคน หรือยกเลิก" : "นัดของนักกายภาพทุกคน"}>
-          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow}
+        <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · กดค้างที่นัดแล้วลากเพื่อย้ายวันหรือเวลา · กดนัดเพื่อดูรายละเอียด เปลี่ยนคน หรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>
+          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set(rows.map((r) => r.id)) : null}
             onAdd={(date, time) => setBook({ mode: "add", date, time })}
             onMove={(x, date, time) => { const c = cases.find((k) => k.id === x.caseId); if (c) setBook({ mode: "move", c, from: x.date, date, time: time || timeOn(c, x.date) }); }} />
         </Section>
         </>}
 
-        {pg === "ตารางว่างนักกายภาพ" && <Section title="ตารางว่างนักกายภาพ" sub="ดูว่านักกายภาพคนไหนว่างวันไหน · ตั้งวันลาล่วงหน้าได้ · เลือกเคสเพื่อดูเฉพาะคนที่ว่าง">
+        {pg === "ตารางว่างทีมฟื้นฟู" && <Section title="ตารางว่างทีมฟื้นฟู" sub="ดูว่านักบำบัดคนไหนว่างวันไหน · ตั้งวันลาล่วงหน้าได้ · เลือกเคสเพื่อดูเฉพาะคนที่ว่าง">
           <PhysioAvail cases={cases} therapists={rows} today={todayIso} branch={br || undefined} canAssign={canAssign} blocks={d.blocks} onBook={(date, time, cid, tid) => setBook({ mode: "add", date, time, cid, tid })}
             onBlock={(tid, tname, date) => setBlk({ tid, tname, date })} hours={d.hours} onHours={(tid, tname) => setHrsT({ tid, tname })} />
         </Section>}
@@ -167,24 +178,24 @@ export function Physio() {
           const due = all.filter((x) => x.status === "done" || x.status === "missed" || x.status === "noRecord");
           const doneN = due.filter((x) => x.status === "done").length, missN = due.filter((x) => x.status === "missed" || x.status === "noRecord").length;
           const pct = due.length ? Math.round((doneN / due.length) * 100) : null;
-          const exportTrack = () => downloadCsv(`กายภาพ-ติดตามการส่งงาน-${range[0]}-ถึง-${range[1]}${br ? `-${br}` : ""}`, ["วันที่", "เวลานัด/บันทึก", "ผู้รับบริการ", "นักกายภาพ", "สถานะ", "ผู้บันทึก", "เวลาเช็คอิน/บันทึก"],
+          const exportTrack = () => downloadCsv(`ทีมฟื้นฟู-ติดตามการส่งงาน-${range[0]}-ถึง-${range[1]}${br ? `-${br}` : ""}`, ["วันที่", "เวลานัด/บันทึก", "ผู้รับบริการ", "นักบำบัด", "สถานะ", "ผู้บันทึก", "เวลาเช็คอิน/บันทึก"],
             list.map((x) => [x.date, x.time, x.resident, x.therapist, TRACK_TEXT[x.status], x.author ?? "", x.at ?? ""]));
           return (
-            <Section title="ติดตามการส่งงาน" sub="นัดที่วางไว้ เทียบกับที่นักกายภาพบันทึกจริง · &quot;ไม่ได้ทำ&quot; เริ่มนับจากวันที่มอบเคสหรือแก้แผนครั้งล่าสุด"
+            <Section title="ติดตามการส่งงาน" sub="นัดที่วางไว้ เทียบกับที่นักบำบัดบันทึกจริง · &quot;ไม่ได้ทำ&quot; เริ่มนับจากวันที่มอบเคสหรือแก้แผนครั้งล่าสุด"
               actions={<><Tabs tabs={["วันนี้", "สัปดาห์นี้", "สัปดาห์ก่อน", "30 วันล่าสุด"]} value={trk} onChange={setTrk} /><button className="btn-soft" onClick={exportTrack}><CsvIcon /> ส่งออก</button></>}>
               <div className="pt-trk-sum">
                 <span><b>{due.length}</b> นัดที่ถึงกำหนด</span>
                 <span className="is-done"><b>{doneN}</b> ทำแล้ว</span>
                 <span className={missN ? "is-miss" : ""}><b>{missN}</b> ไม่ได้ทำ / ไม่บันทึก</span>
                 <span><b>{pct === null ? "-" : `${pct}%`}</b> ทำตามนัด</span>
-                <select aria-label="นักกายภาพ" value={trkWho} onChange={(e) => setTrkWho(e.target.value)} className="!w-auto"><option value="">นักกายภาพทุกคน</option>{rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+                <select aria-label="นักบำบัด" value={trkWho} onChange={(e) => setTrkWho(e.target.value)} className="!w-auto"><option value="">นักบำบัดทุกคน</option>{rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
                 <select aria-label="ผู้รับบริการ" value={trkRes} onChange={(e) => setTrkRes(e.target.value)} className="!w-auto"><option value="">ผู้รับบริการทุกคน</option>{resNames.map((n) => <option key={n} value={n}>{n}</option>)}</select>
                 <select aria-label="สถานะ" value={trkSt} onChange={(e) => setTrkSt(e.target.value)} className="!w-auto"><option value="">ทุกสถานะ</option>{(Object.keys(TRACK_TEXT) as TrackStatus[]).map((k) => <option key={k} value={k}>{TRACK_TEXT[k]}</option>)}</select>
               </div>
-              <DataTable search={false} columns={["วันที่", "เวลา", "ผู้รับบริการ", "นักกายภาพ", "สถานะ", "ผู้บันทึก"]}
+              <DataTable search={false} columns={["วันที่", "เวลา", "ผู้รับบริการ", "นักบำบัด", "สถานะ", "ผู้บันทึก"]}
                 rows={list.map((x) => [dayLabel(x.date), x.time || "-", x.resident, x.therapist, x.status, x.author ? `${x.author} · ${x.at}` : x.status === "noRecord" ? `เช็คอิน ${x.at}` : "-"])}
                 render={(k, col, value) => (col === 4 ? <span className={`pt-st is-${value}`}>{TRACK_TEXT[value as TrackStatus]}</span>
-                  : col === 2 && residentOf(list[k]) ? <button type="button" className="pt-reslink" title="ดูข้อมูลผู้รับบริการ (แท็บกายภาพ)" onClick={() => setProf(residentOf(list[k]))}>{value}</button> : undefined)}
+                  : col === 2 && residentOf(list[k]) ? <button type="button" className="pt-reslink" title="ดูข้อมูลผู้รับบริการ (แท็บทีมฟื้นฟู)" onClick={() => setProf(residentOf(list[k]))}>{value}</button> : undefined)}
                 actions={[{ label: "ดูรายละเอียด", hidden: (k) => !list[k].caseId || !["done", "noRecord"].includes(list[k].status), onClick: (k) => setHist({ id: list[k].caseId!, name: list[k].resident }) },
                   { label: "ข้อมูลผู้รับบริการ", more: true, hidden: (k) => !residentOf(list[k]), onClick: (k) => setProf(residentOf(list[k])) }]}
                 empty="ไม่มีนัดในช่วงนี้" />
@@ -193,26 +204,26 @@ export function Physio() {
         })()}
 
         {pg === "เคสทั้งหมด" && <Section title={`เคสทั้งหมด (${cases.length})`} sub="คอร์สที่ยังเหลือครั้ง">
-          <DataTable columns={["ผู้รับบริการ", "ห้อง", "คอร์ส", "ใช้ไป", "นักกายภาพ", "วัน · เวลา", "ใบแจ้งหนี้", "สถานะเคส"]}
-            rows={cases.map((c) => [c.resident_name, c.room ?? "-", c.name, `${c.used}/${c.total}`, teamText(c) || "-", c.plan_time ? `${schedText(c)} ${c.plan_time} (${c.plan_minutes ?? 60} น.)` : "-", payOf(c), caseState(c)])}
-            render={(row, col, value) => col === 0 ? <button type="button" className="pt-reslink" title="ดูข้อมูลผู้รับบริการ (แท็บกายภาพ)" onClick={() => setProf(cases[row].resident_id)}>{value}</button>
+          <DataTable columns={["ผู้รับบริการ", "ห้อง", "คอร์ส", "ใช้ไป", "นักบำบัด", "วัน · เวลา", "ใบแจ้งหนี้", "สถานะเคส"]}
+            rows={cases.map((c) => [c.resident_name, c.room ?? "-", c.name, `${c.used}/${c.total}`, teamText(c, roleMap) || "-", c.plan_time ? `${schedText(c)} ${c.plan_time} (${c.plan_minutes ?? 60} น.)` : "-", payOf(c), caseState(c)])}
+            render={(row, col, value) => col === 0 ? <button type="button" className="pt-reslink" title="ดูข้อมูลผู้รับบริการ (แท็บทีมฟื้นฟู)" onClick={() => setProf(cases[row].resident_id)}>{value}</button>
               : col === 6 ? <span className={`pt-pay is-${value}`}>{value === "paid" ? "✓ " : ""}{PAY_SHORT[value as PayState]}</span>
               : col === 7 ? <span className={`pt-st is-${!cases[row].therapist_id ? "noRecord" : leftOf(cases[row]) <= 2 ? "todo" : "done"}`}>{value}</span> : undefined}
             actions={[{ label: "ประวัติ", hidden: (k) => cases[k].used === 0, onClick: (k) => setHist({ id: cases[k].id, name: cases[k].resident_name }) },
               { label: "ข้อมูลผู้รับบริการ", more: true, onClick: (k) => setProf(cases[k].resident_id) },
-              ...(boss ? [{ label: "ปิดคอร์ส (ไม่ทำต่อ)", more: true, danger: true, hidden: (k: number) => cases[k].used === 0, onClick: (k: number) => { const c = cases[k]; setCloseT({ id: c.id, name: c.name, used: c.used, total: c.total, resident: c.resident_name, billed: c.billed, team: teamText(c) || undefined }); } }] : []), ...(canAssign ? [{ label: "จ่ายเคส", onClick: (k: number) => setPick(cases[k]) }] : [])]} empty="ยังไม่มีคอร์สกายภาพที่ใช้ได้" />
+              ...(boss ? [{ label: "ปิดคอร์ส (ไม่ทำต่อ)", more: true, danger: true, hidden: (k: number) => cases[k].used === 0, onClick: (k: number) => { const c = cases[k]; setCloseT({ id: c.id, name: c.name, used: c.used, total: c.total, resident: c.resident_name, billed: c.billed, team: teamText(c) || undefined }); } }] : []), ...(canAssign ? [{ label: "จ่ายเคส", onClick: (k: number) => setPick(cases[k]) }] : [])]} empty="ยังไม่มีคอร์สทีมฟื้นฟูที่ใช้ได้" />
         </Section>}
 
-        {pg === "ผลงานเดือนนี้" && <Section title="ผลงานเดือนนี้" sub="นักกายภาพแต่ละคนทำไปกี่ครั้ง (ทำ 1 ครั้ง = หักคอร์ส 1 ครั้ง) · ชั่วโมง = จากตอนถ่ายรูปเริ่มงาน ถึงตอนกดบันทึก · ทำแทน = ทำเคสของคนอื่น"
-          actions={d.month.length ? <button className="btn-soft" onClick={() => downloadCsv(`ผลงานกายภาพ-${d.date.slice(0, 7)}${br ? `-${br}` : ""}`, ["นักกายภาพ", "ครั้ง", "ชั่วโมง", "เคส", "ทำแทน (ครั้ง)"], d.month.map((m) => [m.author, String(m.n), String(m.hours ?? 0), String(m.cases ?? 0), String(m.sub ?? 0)]))}><CsvIcon /> ส่งออกให้บัญชี</button> : undefined}>
-          {d.month.length === 0 ? <p className="rounded-xl bg-cream-50 px-4 py-6 text-center text-sm text-gold-600">ยังไม่มีบันทึกกายภาพเดือนนี้</p> : (
-            <DataTable search={false} columns={["นักกายภาพ", "ครั้ง", "ชั่วโมง", "เคส", "ทำแทน"]}
+        {pg === "ผลงานเดือนนี้" && <Section title="ผลงานเดือนนี้" sub="นักบำบัดแต่ละคนทำไปกี่ครั้ง (ทำ 1 ครั้ง = หักคอร์ส 1 ครั้ง) · ชั่วโมง = จากตอนถ่ายรูปเริ่มงาน ถึงตอนกดบันทึก · ทำแทน = ทำเคสของคนอื่น"
+          actions={d.month.length ? <button className="btn-soft" onClick={() => downloadCsv(`ผลงานทีมฟื้นฟู-${d.date.slice(0, 7)}${br ? `-${br}` : ""}`, ["นักบำบัด", "ครั้ง", "ชั่วโมง", "เคส", "ทำแทน (ครั้ง)"], d.month.map((m) => [m.author, String(m.n), String(m.hours ?? 0), String(m.cases ?? 0), String(m.sub ?? 0)]))}><CsvIcon /> ส่งออกให้บัญชี</button> : undefined}>
+          {d.month.length === 0 ? <p className="rounded-xl bg-cream-50 px-4 py-6 text-center text-sm text-gold-600">ยังไม่มีบันทึกการฟื้นฟูเดือนนี้</p> : (
+            <DataTable search={false} columns={["นักบำบัด", "ครั้ง", "ชั่วโมง", "เคส", "ทำแทน"]}
               rows={d.month.map((m) => [m.author, String(m.n), (m.hours ?? 0).toFixed(1), String(m.cases ?? 0), String(m.sub ?? 0)])} />
           )}
         </Section>}
       </div>}
       <PhysioCloseCourse target={closeT} onClose={() => setCloseT(null)} onDone={load} />
-      <ResidentProfile id={prof} initialTab="กายภาพ" onClose={() => { setProf(null); load(); }} />
+      <ResidentProfile id={prof} initialTab="ทีมฟื้นฟู" onClose={() => { setProf(null); load(); }} />
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.name ?? ""} onClose={() => setHist(null)} />
       <PhysioSlot target={slot} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
       <PhysioBook target={book} cases={cases} therapists={d?.therapists ?? []} today={todayIso} blocks={d?.blocks} hours={d?.hours} onClose={() => setBook(null)} onSaved={load} />

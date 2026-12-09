@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../ui";
+import PickList from "../PickList";
 import { hourOf, shiftOfHour, type ShiftCfg } from "@/lib/shifts";
 import { DAYS_TH, isoDow, parseRepeat, parseWindows, repeatText, type Repeat } from "@/lib/taskPlan";
 
@@ -189,10 +190,8 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
           {/* ให้ใครทำ: ต่อจาก "ให้ใคร" ในคอลัมน์เดียวกัน · ไม่บังคับ (ค่าเริ่มต้น = ทีมในเวร) */}
           {staff.length > 0 && <div className="as2-who-do">
             <label className="as2-inline">ใครเป็นคนทำ <span className="as2-opt">ไม่บังคับ</span>
-              <select value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="ผู้รับผิดชอบงานของวันนี้">
-                <option value="">ทุกคนในเวร (ใครว่างก็รับทำ)</option>
-                {staff.map((x) => <option key={x} value={x}>{x}{staffSub[x] ? ` · ${staffSub[x]}` : ""}</option>)}
-              </select></label>
+              <PickList className="as2-who-pick" value={owner} onChange={setOwner} aria-label="ผู้รับผิดชอบงานของวันนี้"
+                options={[{ value: "", title: "ทุกคนในเวร", sub: "ใครว่างก็รับทำ", tone: "muted" }, ...staff.map((x) => ({ value: x, title: x, sub: staffSub[x] || undefined }))]} /></label>
             {owner && <p className="as2-hint">งานขึ้นในรายการของ {owner}{rep.rep !== "once" ? " (เฉพาะวันนี้ · วันต่อไปขึ้นให้ทุกคนในเวร)" : ""}</p>}
           </div>}
         </section>
@@ -205,11 +204,12 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
           {cats.length > 0 && <div className="as2-cats" role="group" aria-label="หมวดงาน">
             {["*", ...cats].map((c) => <button key={c} type="button" aria-pressed={cat === c} onClick={() => setCat(cat === c ? "" : c)}>{c === "*" ? "ใช้บ่อย" : c.replace(/\s*\(.*\)$/, "")}</button>)}
           </div>}
-          {cat ? <select className="as2-pick" value={fromLib && pool.includes(fromLib) ? name : ""} aria-label="เลือกงาน"
-              onChange={(e) => { const r = lib.find((x) => x[1] === e.target.value); if (r) pickTask(r); }}>
-              <option value="">เลือกงาน · {cat === "*" ? "ใช้บ่อย" : cat.replace(/\s*\(.*\)$/, "")} ({pool.length} งาน)</option>
-              {pool.map((r) => <option key={r[1]} value={r[1]}>{r[1]}</option>)}
-            </select>
+          {/* ชื่องานตัวหนา · วิธีทำบรรทัดล่าง · ค้นหาได้เมื่องานในหมวดเกิน 7 รายการ */}
+          {cat ? <PickList className="as2-pick" value={fromLib && pool.includes(fromLib) ? name : ""} aria-label="เลือกงาน"
+              title={`เลือกงาน · ${cat === "*" ? "ใช้บ่อย" : cat.replace(/\s*\(.*\)$/, "")}`}
+              placeholder={`เลือกงาน · ${cat === "*" ? "ใช้บ่อย" : cat.replace(/\s*\(.*\)$/, "")} (${pool.length} งาน)`}
+              onChange={(v) => { const r = lib.find((x) => x[1] === v); if (r) pickTask(r); }}
+              options={pool.map((r) => ({ value: r[1], title: r[1], sub: r[2] && r[2] !== "-" ? r[2] : undefined }))} />
             : <p className="as2-hint">เลือกหมวดก่อน แล้วเลือกงาน</p>}
           <input type="text" value={fromLib ? "" : task} onChange={(e) => setTask(e.target.value)} placeholder="ไม่มีในรายการ? พิมพ์ชื่องานเอง" aria-label="พิมพ์ชื่องานเอง" />
           {name && <p className="as2-chosen">งานที่เลือก: <b>{name}</b>{!fromLib && <small> (พิมพ์เอง)</small>}

@@ -12,7 +12,7 @@ import { thNowText } from "@/lib/physio";
 export type CloseTarget = { id: string; name: string; used: number; total: number; resident: string; billed: boolean; team?: string };
 
 /**
- * ปิดคอร์สกายภาพที่ใช้ไปแล้วแต่ไม่ทำต่อ (ผู้จัดการสาขา/ผู้บริหาร) · ต้องมีเหตุผล
+ * ปิดคอร์สทีมฟื้นฟูที่ใช้ไปแล้วแต่ไม่ทำต่อ (ผู้จัดการสาขา/ผู้บริหาร) · ต้องมีเหตุผล
  *  ผู้จัดการสาขา ผู้บริหาร ฝ่ายขาย/แคชเชียร์ · ครั้งที่เหลือยกเลิก · นัดและทีมถูกล้าง · ประวัติการรักษาคงไว้ · เงินคืน/ส่วนต่าง = แคชเชียร์ออกใบลดหนี้แยก
  */
 export default function PhysioCloseCourse({ target, onClose, onDone }: { target: CloseTarget | null; onClose: () => void; onDone: () => void }) {
@@ -34,7 +34,7 @@ export default function PhysioCloseCourse({ target, onClose, onDone }: { target:
     toast(`ปิดคอร์ส${t.resident}แล้ว · ยกเลิก ${left} ครั้งที่เหลือ`); onDone(); onClose();
   };
   return (
-    <Modal open title="ปิดคอร์สกายภาพ" onClose={onClose}
+    <Modal open title="ปิดคอร์สทีมฟื้นฟู" onClose={onClose}
       footer={<>
         <button type="button" className="btn-soft" disabled={busy} onClick={onClose}>ไม่ปิด</button>
         <button type="button" className="btn-cancelred" disabled={busy || !why.trim()} onClick={save}>{busy ? "กำลังปิด…" : "ยืนยันปิดคอร์ส"}</button>
@@ -45,7 +45,7 @@ export default function PhysioCloseCourse({ target, onClose, onDone }: { target:
           <div className="pc-info">
             <b>{t.resident}</b>
             <span>{t.name}</span>
-            {t.team && <span>นักกายภาพ: {t.team}</span>}
+            {t.team && <span>นักบำบัด: {t.team}</span>}
           </div>
           <em className="pc-tag">ยกเลิก {left} ครั้ง</em>
         </div>
@@ -59,7 +59,7 @@ export default function PhysioCloseCourse({ target, onClose, onDone }: { target:
         <div>
           <p className="pc-h">หลังปิดคอร์ส</p>
           <ul className="pc-after">
-            <li>ยกเลิก <b>{left} ครั้งที่เหลือ</b> และนัดที่วางไว้ทั้งหมด · คอร์สหายจากตารางกายภาพและคิวของนักกายภาพ</li>
+            <li>ยกเลิก <b>{left} ครั้งที่เหลือ</b> และนัดที่วางไว้ทั้งหมด · คอร์สหายจากตารางทีมฟื้นฟูและคิวของนักบำบัด</li>
             <li>ประวัติ <b>{t.used} ครั้งที่ทำไปแล้ว</b> เก็บไว้ครบ (บันทึก สัญญาณชีพ รูป) ดูได้ที่โปรไฟล์ผู้รับบริการ</li>
             <li>{t.billed ? <>คอร์สนี้ออกใบแจ้งหนี้แล้ว · ถ้าต้องคืนเงินหรือลดยอด ให้แคชเชียร์ออก<b>ใบลดหนี้</b>ที่เมนูใบแจ้งหนี้และใบเสร็จ</> : <>ยังไม่ออกใบแจ้งหนี้ · แคชเชียร์ปรับยอดตามครั้งที่ใช้จริงตอนออกใบ</>}</li>
             {t.team && <li>{t.team} ได้แจ้งเตือนบนมือถือ</li>}

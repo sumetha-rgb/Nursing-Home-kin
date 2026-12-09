@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../ui";
+import PickList from "../PickList";
 import { useApp } from "@/lib/app";
-import { addMonth, blockHit, blockText, clashes, courseMinutes, DAY_FULL, DAY_TH, dayLabel, dowOf, hoursOn, leftOf, loadOf, monthCells, monthLabel, PhysioBlock, PhysioCase, PhysioHours, projectDates, Sched, Therapist, WEEK } from "@/lib/physio";
+import { discTag, nameTag, addMonth, blockHit, blockText, clashes, courseMinutes, DAY_FULL, DAY_TH, dayLabel, dowOf, hoursOn, leftOf, loadOf, monthCells, monthLabel, PhysioBlock, PhysioCase, PhysioHours, projectDates, Sched, Therapist, WEEK } from "@/lib/physio";
 import { useOptions } from "../OptionSettings";
 import { useSession } from "@/lib/session";
 
@@ -16,7 +17,7 @@ const PRESETS: { label: string; days: number[] }[] = [
 const same = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /**
- * จ่ายเคสกายภาพ: 1 เลือกนักกายภาพ (เห็นภาระงาน) · 2 วัน (ปุ่มลัด) · 3 เวลา (ปุ่มเวลา ช่วงที่ไม่ว่างมีป้ายบอก) · 4 ครั้งละกี่นาที
+ * จ่ายเคสทีมฟื้นฟู: 1 เลือกนักบำบัด (เห็นภาระงาน) · 2 วัน (ปุ่มลัด) · 3 เวลา (ปุ่มเวลา ช่วงที่ไม่ว่างมีป้ายบอก) · 4 ครั้งละกี่นาที
  *  ด้านขวา = ปฏิทินทั้งเดือน บอกวันที่ทำครั้งที่ 1…N จนครบคอร์ส · กดวันที่ = เพิ่ม/ยกเลิกนัดทีละวัน (เปลี่ยนเป็น "เลือกวันเอง")
  *  cases = เคสทั้งหมดในสาขา (คิดภาระงานและเวลาชน) · today = วันนี้ (YYYY-MM-DD) · doneToday = บันทึกเคสนี้แล้ววันนี้
  */
@@ -40,14 +41,14 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
   const [minutes, setMinutes] = useState(60);
   const [ym, setYm] = useState(today.slice(0, 7));
   const [busy, setBusy] = useState(false);
-  /** คนทำประจำวัน: "0"–"6" → รหัสนักกายภาพ (ไม่มี = ผู้รับผิดชอบหลัก) */
+  /** คนทำประจำวัน: "0"–"6" → รหัสนักบำบัด (ไม่มี = ผู้รับผิดชอบหลัก) */
   const [dowT, setDowT] = useState<Record<string, string>>({});
   /** ทีมประจำเคส (ไม่รวมผู้รับผิดชอบหลัก · หลักอยู่ในทีมเสมอ) */
   const [crew, setCrew] = useState<string[]>([]);
   useEffect(() => {
     if (!c) return;
     const team = therapists.filter((t) => t.branch === c.branch_name); // ค่าเริ่มต้น: สาขานี้มีคนเดียว = เลือกให้
-    // เคสใหม่ที่สาขามีนักกายภาพคนเดียว = เลือกให้เลย
+    // เคสใหม่ที่สาขามีนักบำบัดคนเดียว = เลือกให้เลย
     setTid(c.therapist_id ?? (team.length === 1 ? team[0].id : "")); setDays(c.plan_days ?? []); setDates(c.plan_dates ?? []); setTime(c.plan_time ?? "");
     setMinutes(c.plan_minutes ?? courseMinutes(c) ?? 60); setWhy(""); setYm(today.slice(0, 7));
     setDowT(Object.fromEntries(Object.entries(c.plan_slots?.dow ?? {}).map(([k, v]) => [k, v.id])));
@@ -120,7 +121,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
   };
   const save = async () => {
     if (need.length) return toast(`กรุณาเลือก${need.join("และ")}`);
-    if (blocked || leave.length) return toast("นักกายภาพไม่ว่างบางวัน · เลือกเวลา วัน หรือคนอื่นก่อน");
+    if (blocked || leave.length) return toast("นักบำบัดไม่ว่างบางวัน · เลือกเวลา วัน หรือคนอื่นก่อน");
     const { r, d } = await send();
     // ชนวันลา: ถามก่อน (ยืนยันแล้วบันทึกได้ เช่น ลาเปลี่ยนใจ)
     if (!r.ok) return toast(d.error || "บันทึกไม่สำเร็จ");
@@ -132,7 +133,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
     onSaved(); onClose();
   };
   return (
-    <Modal open wide title={`จ่ายเคสกายภาพ · ${c.resident_name}`} onClose={onClose}
+    <Modal open wide title={`จ่ายเคสทีมฟื้นฟู · ${c.resident_name}`} onClose={onClose}
       footer={<>
         {c.therapist_id && <button className="btn-soft pa-unassign" disabled={busy} onClick={() => { setTid(""); setDays([]); setDates([]); setTime(""); }}>ไม่ระบุผู้รับผิดชอบ</button>}
         {need.length > 0 ? <span className="pa-need">ยังไม่ได้เลือก{need.join(" · ")}</span> : (blocked || leave.length > 0) && <span className="pa-need is-stop">⛔ ยังบันทึกไม่ได้ · ดูกล่องสีแดง</span>}
@@ -144,8 +145,8 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
           <p className="pa-case">{c.name} · ใช้ไป {c.used}/{c.total} · <b>เหลือ {leftOf(c)} ครั้ง</b>{c.room ? ` · ห้อง ${c.room}${c.bed ? ` เตียง ${c.bed}` : ""}` : ""}</p>
 
           <section className="pa2-step">
-            <h4><i>1</i>นักกายภาพผู้รับผิดชอบ</h4>
-            {team.length === 0 ? <p className="pa-empty">ยังไม่มีบัญชีนักกายภาพ · สร้างบัญชีตำแหน่ง "นักกายภาพบำบัด" ที่เมนูทีมและสิทธิ์การใช้งาน</p> : <>
+            <h4><i>1</i>ผู้รับผิดชอบ (ทีมฟื้นฟู)</h4>
+            {team.length === 0 ? <p className="pa-empty">ยังไม่มีบัญชีนักบำบัด · สร้างบัญชีตำแหน่ง "นักกายภาพบำบัด" ที่เมนูทีมและสิทธิ์การใช้งาน</p> : <>
               {[{ title: `สาขา${c.branch_name}`, list: local }, { title: "สาขาอื่น · รับงานข้ามสาขา (เห็นเฉพาะเคสนี้)", list: away }].filter((g) => g.list.length).map((g) => (
                 <div key={g.title} className="pa-group">
                   <p className="pa-group-h">{g.title}</p>
@@ -154,7 +155,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
                     return (
                       <label key={t.id} className={tid === t.id ? "is-on" : ""}>
                         <input type="radio" name="pa-t" checked={tid === t.id} onChange={() => setTid(t.id)} />
-                        <b>{t.name}</b>
+                        <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}</b>
                         <small>{t.branch !== c.branch_name ? `📍 ${t.branch} · ` : ""}{all - mineHere > 0 ? `มีเคส ${all - mineHere} เคส${l.hours ? ` · ที่นี่ ${l.hours} ชม./สัปดาห์` : ""}` : "ยังไม่มีเคส"}</small>
                       </label>
                     );
@@ -190,7 +191,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
               {clash.length > 0 && <div role="alert" className="pa-stop">
                 <b>⛔ เวลา {time} ไม่ว่าง</b>
                 <ul>{clash.map((x) => <li key={x.id}>มีนัด <strong>{x.resident_name}</strong> {x.plan_time} ยังทำไม่จบ</li>)}</ul>
-                <p>เลือกเวลาอื่น หรือเลือกนักกายภาพคนอื่น</p>
+                <p>เลือกเวลาอื่น หรือเลือกนักบำบัดคนอื่น</p>
               </div>}
             </section>
 
@@ -211,7 +212,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
                   <label key={t.id} className={on ? "is-on" : ""}>
                     <input type="checkbox" checked={on} disabled={main || split.some((x) => doerOf(x) === t.id)}
                       onChange={(e) => setCrew(e.target.checked ? [...crew, t.id] : crew.filter((x) => x !== t.id))} />
-                    <span>{t.name}{main && <em>หลัก</em>}{t.branch !== c.branch_name && <small>📍 {t.branch}</small>}</span>
+                    <span>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}{main && <em>หลัก</em>}{t.branch !== c.branch_name && <small>📍 {t.branch}</small>}</span>
                   </label>
                 );
               })}</div>
@@ -225,11 +226,10 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
                 return (
                   <label key={x} className={id !== tid ? "is-split" : ""}>
                     <span>ทุกวัน{DAY_FULL[x]}</span>
-                    <select aria-label={`คนทำวัน${DAY_FULL[x]}`} value={id === tid ? "" : id} onChange={(e) => setDowT({ ...dowT, [String(x)]: e.target.value })}>
-                      <option value="">{team.find((t) => t.id === tid)?.name ?? "-"} (ผู้รับผิดชอบหลัก)</option>
-                      {crewIds.length > 1 && <optgroup label="ทีมประจำเคส">{team.filter((t) => t.id !== tid && inCrew(t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</optgroup>}
-                      <optgroup label={crewIds.length > 1 ? "คนอื่น" : "นักกายภาพ"}>{team.filter((t) => t.id !== tid && !inCrew(t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}{t.branch !== c.branch_name ? ` · ${t.branch}` : ""}</option>)}</optgroup>
-                    </select>
+                    <PickList className="pa-day-pick" aria-label={`คนทำวัน${DAY_FULL[x]}`} title={`คนทำทุกวัน${DAY_FULL[x]}`} value={id === tid ? "" : id} onChange={(v) => setDowT({ ...dowT, [String(x)]: v })}
+                      options={[{ value: "", title: team.find((t) => t.id === tid)?.name ?? "-", badge: "ผู้รับผิดชอบหลัก" },
+                        ...team.filter((t) => t.id !== tid && inCrew(t.id) && crewIds.length > 1).map((t) => ({ value: t.id, title: nameTag(t), group: "ทีมประจำเคส" })),
+                        ...team.filter((t) => t.id !== tid && !inCrew(t.id)).map((t) => ({ value: t.id, title: nameTag(t), sub: t.branch !== c.branch_name ? t.branch : undefined, group: crewIds.length > 1 ? "คนอื่น" : "นักบำบัด" }))]} />
                     {b.length > 0 && <small className="pa-busy">ไม่ว่าง: {b.map((k) => `${k.resident_name} ${k.plan_time}`).join(", ")}</small>}
                   </label>
                 );
@@ -239,7 +239,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
           </>}
         </div>
 
-        <aside className="pa2-cal" aria-label="วันที่จะทำกายภาพ">
+        <aside className="pa2-cal" aria-label="วันนัดทีมฟื้นฟู">
           <div className="pa2-cal-h">
             <button type="button" aria-label="เดือนก่อน" onClick={() => setYm(addMonth(ym, -1))}>‹</button>
             <b>{monthLabel(ym)}</b>
@@ -257,12 +257,12 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
           </div>
           {tid && <div className="pa2-legend"><span><i className="is-on" />วันนัด</span><span><i className="is-leave" />ลา / ไม่ว่าง</span><em>กดวันที่เพื่อเพิ่มหรือเอาออก</em></div>}
           {leave.length > 0 && <div role="alert" className="pa-stop pa-leave">
-            <b>⛔ บันทึกไม่ได้ · นักกายภาพไม่ว่าง {leave.length} วัน</b>
+            <b>⛔ บันทึกไม่ได้ · นักบำบัดไม่ว่าง {leave.length} วัน</b>
             <ul>{leave.slice(0, 4).map((x) => <li key={x.d}><strong>{dayLabel(x.d)}</strong> {x.why}<small>{x.who}</small></li>)}{leave.length > 4 && <li>และอีก {leave.length - 4} วัน</li>}</ul>
             <p>แก้ได้ 3 ทาง</p>
-            <ol><li>กดวันที่สีแดงเพื่อเอาออก</li><li>เลือกเวลาอื่น</li><li>เลือกนักกายภาพคนอื่น</li></ol>
+            <ol><li>กดวันที่สีแดงเพื่อเอาออก</li><li>เลือกเวลาอื่น</li><li>เลือกนักบำบัดคนอื่น</li></ol>
           </div>}
-          <p className="pa2-sum">{!tid ? "เลือกนักกายภาพ วัน และเวลา เพื่อดูวันนัด"
+          <p className="pa2-sum">{!tid ? "เลือกนักบำบัด วัน และเวลา เพื่อดูวันนัด"
             : !plan.length ? "เลือกวันในสัปดาห์ หรือกดวันที่ในปฏิทิน"
             : <>นัด <b>{plan.length} ครั้ง</b>{time ? ` เวลา ${time}` : ""} · เริ่ม <b>{dayLabel(plan[0].date)}</b> · {plan.length >= leftOf(c) ? <>ครบครั้งที่ {c.total} ประมาณ <b>{dayLabel(plan[plan.length - 1].date)}</b></> : <>นัดไว้ถึง <b>{dayLabel(plan[plan.length - 1].date)}</b> · ยังเหลืออีก {leftOf(c) - plan.length} ครั้งที่ยังไม่ได้นัด</>}</>}</p>
           {plan.length > 0 && plan[plan.length - 1].date.slice(0, 7) !== ym && <button type="button" className="pa2-jump" onClick={() => setYm(plan[plan.length - 1].date.slice(0, 7))}>ดูเดือนที่ครบคอร์ส ›</button>}

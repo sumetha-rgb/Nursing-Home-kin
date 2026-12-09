@@ -49,7 +49,7 @@ export function Residents() {
   const [roomF, setRoomF] = useState("");
   const [statusF, setStatusF] = useState("");
   const canDelete = user?.role === "Global Admin" || user?.role === "Branch Admin";
-  // ฝ่ายขาย/แคชเชียร์ (ไม่มีสิทธิ์ผู้รับบริการ · lib/perms residentsLite): ดูรายชื่อ ห้อง สถานะ แล้วเปิดประวัติไปที่แท็บกายภาพ (ซื้อคอร์ส)
+  // ฝ่ายขาย/แคชเชียร์ (ไม่มีสิทธิ์ผู้รับบริการ · lib/perms residentsLite): ดูรายชื่อ ห้อง สถานะ แล้วเปิดประวัติไปที่แท็บทีมฟื้นฟู (ซื้อคอร์ส)
   //  ไม่มีโรคประจำตัว ป้ายแพ้ยา รอแรกรับ ลิงก์ครอบครัว แก้ไข/ลบ (8 ธ.ค. 2569)
   const lite = !can(user, "residents");
   const norm = (x: string) => x.trim().replace(/\s+/g, " ");
@@ -128,7 +128,7 @@ export function Residents() {
             return undefined;
           }}
           empty={roomF || statusF || intakeF ? "ไม่พบผู้รับบริการตามตัวกรอง" : undefined}
-          onRow={(k) => setProfile(ids[shown[k].i])} rowLabel={lite ? "กดเพื่อดูคอร์สกายภาพ" : "กดเพื่อเปิดประวัติ"}
+          onRow={(k) => setProfile(ids[shown[k].i])} rowLabel={lite ? "กดเพื่อดูคอร์สทีมฟื้นฟู" : "กดเพื่อเปิดประวัติ"}
           actions={[
             // กดแถว = ประวัติ · จัดห้องขึ้นเฉพาะคนที่ยังพักอยู่แต่ยังไม่มีห้อง · ที่เหลืออยู่ใน ⋯ (ลบท้ายสุด)
             // จองห้องไว้ (สัญญารอชำระมัดจำ): ปุ่มหลัก = เปิดสัญญา (ฟอร์มเปิดสัญญาที่ดึงข้อมูลตอนจองมาให้ เลือกห้องในขั้นที่ 3)
@@ -136,7 +136,7 @@ export function Residents() {
             { label: "จัดห้อง", tone: "primary", hidden: (k) => !noRoomOf(shown[k].r) || !can(user, "rooms") || !!reservedOf(shown[k].r), onClick: () => go("rooms") },
             // รอแรกรับ: เปิดประวัติที่แท็บแรกรับพร้อมฟอร์ม (มีส่วนรอบการวัดท้ายฟอร์ม)
             { label: "บันทึกแรกรับ", tone: "primary", hidden: (k) => pendingOf(shown[k].i) === undefined || (noRoomOf(shown[k].r) && can(user, "rooms") && !reservedOf(shown[k].r)), onClick: (k) => openAdmit(shown[k].i) },
-            { label: lite ? "กายภาพ / ซื้อคอร์ส" : "ประวัติ", more: !lite, onClick: (k) => setProfile(ids[shown[k].i]) },
+            { label: lite ? "ทีมฟื้นฟู / ซื้อคอร์ส" : "ประวัติ", more: !lite, onClick: (k) => setProfile(ids[shown[k].i]) },
             { label: "ลิงก์ครอบครัว", more: true, hidden: () => lite, onClick: (k) => setFamily(ids[shown[k].i]) },
             { label: "แก้ไขข้อมูล", more: true, hidden: () => lite, onClick: (k) => setDlg({ mode: "edit", i: shown[k].i }) },
             // ลบได้เฉพาะผู้จัดการสาขา/ผู้บริหาร และคนที่ไม่เคยมีสัญญา (เช่น บันทึกผิด) · คนที่มีสัญญาให้ D/C / ย้ายออกแทน (server ตรวจซ้ำ)

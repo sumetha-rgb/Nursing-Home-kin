@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Modal } from "../ui";
 import { PhysioHistory, photoUrl, VITAL_RANGE, Vitals } from "@/lib/physio";
+import { DISC_TH, type Disc } from "@/lib/roles";
 import { EditNote } from "./PhysioRecord";
 
 /** สัญญาณชีพเป็นป้ายสั้น ๆ · ค่านอกช่วงที่เป็นไปได้ = สีแดง */
@@ -14,16 +15,26 @@ const odd = (k: keyof Vitals, v?: number) => { const r = VITAL_RANGE[k]; return 
 const painTone = (p: string) => (Number(p) >= 7 ? "is-hi" : Number(p) >= 4 ? "is-mid" : "is-lo");
 
 /**
- * บันทึกกายภาพทีละครั้งแบบการ์ด (อ่านง่ายทั้งคอมและมือถือ) · ใช้ร่วมกัน: โปรไฟล์ผู้รับบริการ · หน้าต่างประวัติ · KinApp
+ * บันทึกการฟื้นฟู (กายภาพบำบัด PT · กิจกรรมบำบัด OT) ทีละครั้งแบบการ์ด (อ่านง่ายทั้งคอมและมือถือ) · ใช้ร่วมกัน: โปรไฟล์ผู้รับบริการ · หน้าต่างประวัติ · KinApp
  *  หัวการ์ด = ครั้งที่ + วันเวลา + ผู้บันทึก · แถบสรุป = เวลาทำ ปวด การเคลื่อนไหว กิจกรรม · สัญญาณชีพ · บันทึกการตรวจรักษา · รูป · แก้ไขได้ภายใน 7 วัน
  */
-export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยังไม่มีบันทึกกายภาพ" }: { items: PhysioHistory[] | null; onEdit?: (h: PhysioHistory) => void; onCopy?: (h: PhysioHistory) => void; empty?: string }) {
+export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยังไม่มีบันทึกการฟื้นฟู" }: { items: PhysioHistory[] | null; onEdit?: (h: PhysioHistory) => void; onCopy?: (h: PhysioHistory) => void; empty?: string }) {
   const [zoom, setZoom] = useState<string | null>(null);
+  // เลือกดู: ทั้งหมด / กายภาพบำบัด / กิจกรรมบำบัด · บันทึกเก่าไม่มีป้าย = PT · ครั้งที่ยังนับรวมทั้งคอร์ส
+  const [only, setOnly] = useState<Disc | "">("");
   if (!items) return <p className="pk-empty">กำลังโหลด…</p>;
   if (!items.length) return <p className="pk-empty">{empty}</p>;
+  const dOf = (h: PhysioHistory): Disc => (h.disc === "OT" ? "OT" : "PT");
+  const n = { PT: items.filter((h) => dOf(h) === "PT").length, OT: items.filter((h) => dOf(h) === "OT").length };
+  const shown = only ? items.filter((h) => dOf(h) === only) : items;
   return (
     <>
-      <ol className="ps-list">{items.map((h) => {
+      <div className="segmented-tabs ps-seg" role="group" aria-label="เลือกดูบันทึกตามสาขาวิชา">
+        {([["", "ทั้งหมด", items.length], ["PT", DISC_TH.PT, n.PT], ["OT", DISC_TH.OT, n.OT]] as const).map(([k, t, c]) => (
+          <button key={k || "all"} type="button" aria-pressed={only === k} className={only === k ? "is-selected" : ""} onClick={() => setOnly(k)}>{t} <b>{c}</b></button>))}
+      </div>
+      {!shown.length && <p className="pk-empty">ยังไม่มีบันทึก{only ? DISC_TH[only] : ""}</p>}
+      <ol className="ps-list">{shown.map((h) => {
         const m = (h.title ?? "").match(/^(.*?)\s*ครั้งที่\s*(\d+)\/(\d+)\s*$/);
         const v = h.vitals ?? {};
         const pills = VITAL_PILLS.filter((x) => v[x.k] != null);
@@ -35,7 +46,7 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
           <li key={h.id} className="ps-card">
             <header className="ps-head">
               <span className="ps-no">{m ? <><small>ครั้งที่</small><b>{m[2]}</b><small>/{m[3]}</small></> : <b>•</b>}</span>
-              <div className="ps-title"><b>{m ? m[1] : h.title ?? "กายภาพ"}</b><span>{when && !h.at.startsWith(when) ? `ทำเมื่อ ${when} · บันทึก ${h.at}` : h.at}{h.author ? ` · ${h.author}` : ""}</span></div>
+              <div className="ps-title"><b>{m ? m[1] : h.title ?? "การฟื้นฟู"} <i className={`ps-disc is-${dOf(h).toLowerCase()}`} title={DISC_TH[dOf(h)]}>{dOf(h)}</i></b><span>{when && !h.at.startsWith(when) ? `ทำเมื่อ ${when} · บันทึก ${h.at}` : h.at}{h.author ? ` · ${h.author}` : ""}</span></div>
             </header>
 
             <div className="ps-tags">
@@ -64,7 +75,7 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
         );
       })}</ol>
       <Modal open={!!zoom} title="รูปภาพ" onClose={() => setZoom(null)} footer={<button className="btn-primary" onClick={() => setZoom(null)}>ปิด</button>}>
-        {zoom && <img src={zoom} alt="รูปกายภาพ" className="pk-zoom" />}
+        {zoom && <img src={zoom} alt="รูปบันทึกการฟื้นฟู" className="pk-zoom" />}
       </Modal>
     </>
   );

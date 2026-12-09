@@ -3,8 +3,10 @@ import { fromText } from "@/components/Toaster";
 import { useEffect, useState } from "react";
 import { Modal } from "../ui";
 import PhotoPicker from "../PhotoPicker";
+import PickList from "../PickList";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
+import { DISC_TH, discOf } from "@/lib/roles";
 import { stampPhoto } from "@/lib/roster";
 import { bmiOf, canEditRec, editLeft, EDIT_DAYS, MAX_PHOTOS, PhysioHistory, PhysioVisit, VITAL_FIELDS, Vitals, vitalsText, vitalWarnings } from "@/lib/physio";
 
@@ -15,7 +17,7 @@ export type RecordTarget = {
   last?: { cc?: string | null; dx?: string | null; pain?: string | null; mobility?: string | null };
   /** เช็คอินแล้ว (KinApp) = บังคับรูปงาน · ไม่มี = บันทึกจากระบบจัดการ ไม่มีส่วนรูป */
   visit?: PhysioVisit;
-  /** บันทึกแทนนักกายภาพคนนี้ */
+  /** บันทึกแทนนักบำบัดคนนี้ */
   forName?: string | null;
   /** แก้ไขบันทึกเดิม (ภายใน 7 วัน) · ไม่ตัดคอร์สเพิ่ม ไม่เปลี่ยนรูป */
   edit?: PhysioHistory;
@@ -69,9 +71,9 @@ export const stampFor = (u: string, title: string, resident: string, room: strin
   stampPhoto(u, [title, `${resident}${room ? ` · ห้อง ${room}` : ""}`, `${who} · ${nowTh()} น.`]);
 
 /**
- * ฟอร์มบันทึกกายภาพ (ตัดคอร์ส 1 ครั้ง · 8 ธ.ค. 2569): วันที่/เวลาที่ทำ · 1 สัญญาณชีพ BW Ht BMI BT PR RR O₂sat BP (เตือนค่าที่เป็นไปไม่ได้)
+ * ฟอร์มบันทึกการฟื้นฟู (ตัดคอร์ส 1 ครั้ง · 8 ธ.ค. 2569): วันที่/เวลาที่ทำ · 1 สัญญาณชีพ BW Ht BMI BT PR RR O₂sat BP (เตือนค่าที่เป็นไปไม่ได้)
  *  · 2 บันทึกการตรวจรักษา Subjective Objective Diagnosis Intervention Goal Plan · 3 รูปงาน (เฉพาะเมื่อเช็คอิน)
- *  เลิกใช้ส่วน "ผลการทำกายภาพ" (กิจกรรม การเคลื่อนไหว ความปวด ADL) · บันทึกเก่าที่มีค่าเหล่านี้ยังแสดงในประวัติ
+ *  เลิกใช้ส่วน "ผลการฟื้นฟู" (กิจกรรม การเคลื่อนไหว ความปวด ADL) · บันทึกเก่าที่มีค่าเหล่านี้ยังแสดงในประวัติ
  *  อาการสำคัญ/วินิจฉัยดึงจากครั้งก่อน · onSaved ได้ { used, total } จาก server
  *  คัดลอกจากบันทึกเดิม (26 พ.ย. 2569): เลือกวันที่ (ครั้งก่อน หรือวันไหนก็ได้ ทุกคอร์สของผู้รับบริการคนนี้) → เติมบันทึกการตรวจรักษา
  *   สัญญาณชีพ และรูป ไม่คัดลอก (วัดใหม่ทุกครั้ง)
@@ -116,7 +118,9 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   if (!target || !f) return null;
   const t = target, ed = t.edit, needPhoto = !!t.visit && !ed, left = ed ? editLeft(ed) : null;
   const set = (p: Partial<F>) => setF({ ...f, ...p });
-  const stamp = (u: string) => stampFor(u, "กายภาพ", t.residentName, t.room, user?.name ?? "");
+  // สาขาวิชาของบันทึก: แก้ไข = ตามบันทึกเดิม · ใหม่ = ตามตำแหน่งคนที่เข้าระบบ (นักกิจกรรมบำบัด = OT · คนอื่น = PT)
+  const disc = ed ? (ed.disc === "OT" ? "OT" : "PT") : discOf(user?.role);
+  const stamp = (u: string) => stampFor(u, DISC_TH[disc], t.residentName, t.room, user?.name ?? "");
   const vitals = (): Vitals => {
     const o: Vitals = {};
     for (const x of VITAL_FIELDS) { const n = Number(f.vit[x.k]); if (x.k !== "bmi" && f.vit[x.k]?.trim() && Number.isFinite(n) && n > 0) o[x.k] = n; }
@@ -143,7 +147,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
       const x = await r.json().catch(() => ({}));
       setBusy(false);
       if (!r.ok) return toast({ ...fromText(x.error || "แก้ไขไม่สำเร็จ"), type: "warn" });
-      toast(`แก้ไข${ed.title ?? "บันทึกกายภาพ"}แล้ว · เก็บประวัติการแก้ไขไว้`);
+      toast(`แก้ไข${ed.title ?? "บันทึกการฟื้นฟู"}แล้ว · เก็บประวัติการแก้ไขไว้`);
       return onSaved({ used: t.used, total: t.total });
     }
     const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
@@ -182,15 +186,15 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   };
   const step = (n: number, done: boolean) => <i className={done ? "is-done" : ""}>{done ? "✓" : n}</i>;
   return (
-    <Modal open title={`${ed ? "แก้ไขบันทึกกายภาพ" : "บันทึกกายภาพ"} · ${t.residentName || t.courseName}`} onClose={onClose}
+    <Modal open title={`${ed ? "แก้ไขบันทึกการฟื้นฟู" : "บันทึกการฟื้นฟู"} · ${t.residentName || t.courseName}`} onClose={onClose}
       footer={<>{miss.length > 0 && <span className="pk-miss">ยังขาด: {miss.join(" · ")}</span>}
         <button className="btn-soft" onClick={onClose}>ยกเลิก</button>
         <button className="btn-primary" disabled={busy || miss.length > 0 || (!!ed && !left?.open)} onClick={save}>{busy ? "กำลังบันทึก…" : ed ? "บันทึกการแก้ไข" : "บันทึก · ตัดคอร์ส 1 ครั้ง"}</button></>}>
       <div className="pk-form pk-rec">
         {ed ? <>
-          <p className="pk-who-line"><b>{ed.title ?? t.courseName}</b> · บันทึกเมื่อ {ed.at}{ed.author ? ` โดย ${ed.author}` : ""}</p>
+          <p className="pk-who-line"><b>{ed.title ?? t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`}>{DISC_TH[disc]}</i> · บันทึกเมื่อ {ed.at}{ed.author ? ` โดย ${ed.author}` : ""}</p>
           <p className="pk-editwarn is-box">{left?.open ? `แก้ไขได้อีก ${left.days} วัน (ถึง ${left.until}) · ` : ""}แก้ไขได้ภายใน {EDIT_DAYS} วันหลังบันทึกเท่านั้น · ทุกการแก้ไขเก็บค่าก่อน-หลังไว้ในบันทึกการใช้งาน · จำนวนครั้งและรูปไม่เปลี่ยน</p>
-        </> : <p className="pk-who-line"><b>{t.residentName || t.courseName}</b>{t.hn ? ` · ${t.hn}` : ""} · ครั้งที่ {t.used + 1}/{t.total}{t.visit ? ` · เช็คอิน ${t.visit.at} น.` : ""}{t.forName ? ` · บันทึกแทน ${t.forName}` : ""}</p>}
+        </> : <p className="pk-who-line"><b>{t.residentName || t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`} title="ขึ้นตามตำแหน่งของคนที่เข้าระบบ">{DISC_TH[disc]}</i>{t.hn ? ` · ${t.hn}` : ""} · ครั้งที่ {t.used + 1}/{t.total}{t.visit ? ` · เช็คอิน ${t.visit.at} น.` : ""}{t.forName ? ` · บันทึกแทน ${t.forName}` : ""}</p>}
         {t.copy && !ed && <p className="pk-copied"><b>คัดลอกจากบันทึก {t.copy.at.slice(0, 16)}{t.copy.author ? ` · ${t.copy.author}` : ""}</b> ยังไม่บันทึก · ตรวจแก้ให้ตรงกับวันนี้ แล้วกด บันทึก เอง · สัญญาณชีพวัดใหม่</p>}
 
         {/* วันเวลาที่ทำ = เวลาตอนกดบันทึก (ไม่มีช่องให้เลือก · 9 ธ.ค. 2569) · แก้ไขบันทึกเดิม = คงวันเวลาเดิม แก้ได้แค่นาทีที่ทำ */}
@@ -221,9 +225,8 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
             {/* คัดลอกจากปุ่มข้างนอกมาแล้ว = ไม่แสดงแถบนี้ (กันสับสน) */}
             {!ed && !t.copy && past.length > 0 && <div className="pk-copy">
               <span>คัดลอกจาก</span>
-              <select value={pick} onChange={(e) => setPick(e.target.value)} aria-label="เลือกวันที่บันทึกที่จะคัดลอก">
-                {past.map((h, i) => <option key={h.id} value={h.id}>{i === 0 ? "ครั้งก่อน · " : ""}{h.at.slice(0, 16)}{h.author ? ` · ${h.author}` : ""}</option>)}
-              </select>
+              <PickList className="pk-copy-pick" value={pick} onChange={setPick} aria-label="เลือกวันที่บันทึกที่จะคัดลอก" title="คัดลอกจากบันทึกครั้งไหน"
+                options={past.map((h, i) => ({ value: h.id, title: h.at.slice(0, 16), sub: h.author ?? undefined, badge: i === 0 ? "ครั้งก่อน" : undefined }))} />
               <button type="button" className="btn-soft" onClick={copyFrom}>คัดลอก</button>
               <small>เติมบันทึกการตรวจรักษา · สัญญาณชีพวัดใหม่</small>
             </div>}
@@ -244,7 +247,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
           ))}</div>}
           {f.photos.length < MAX_PHOTOS && <>
             {testMode && <button type="button" className="pk-test" onClick={async () => set({ photos: [...f.photos, await stamp(testPhoto(`รูปงาน ${f.photos.length + 1}`))] })}>เพิ่มรูปทดสอบ · บัญชีทดลองเท่านั้น</button>}
-            <PhotoPicker key={f.photos.length} value="" allowFile={false} label={f.photos.length ? "เพิ่มรูป" : "ถ่ายรูประหว่างทำกายภาพ"} hint="ระบบประทับชื่อและเวลาลงรูป"
+            <PhotoPicker key={f.photos.length} value="" allowFile={false} label={f.photos.length ? "เพิ่มรูป" : `ถ่ายรูประหว่างทำ${DISC_TH[disc]}`} hint="ระบบประทับชื่อและเวลาลงรูป"
               onChange={async (u) => { if (u) { const ph = await stamp(u); setF((x) => (x ? { ...x, photos: [...x.photos, ph].slice(0, MAX_PHOTOS) } : x)); } }} />
           </>}
         </section>}

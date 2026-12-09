@@ -200,7 +200,8 @@ export const physioCourses = () => priceList().filter((x) => x.cat === "PT").fla
 export type PhysioCourseOpt = ReturnType<typeof physioCourses>[number];
 /** ข้อความในรายการเลือกคอร์ส · ชื่อยาว ตัดวงเล็บคำอธิบายออก (เช่น PT-02) แต่เก็บรายละเอียดแพ็กเกจไว้ครบ · ยาวเกิน 90 ตัวค่อยย่อ */
 const shortCourse = (n: string) => { const t = n.length > 60 ? n.replace(/\s*\([^)]*\)/g, "").trim() : n; return t.length > 90 ? `${t.slice(0, 88).trim()}…` : t; };
-export const courseOptText = (p: PhysioCourseOpt) => `${p.code} · ${shortCourse(p.name)} · ${p.price.toLocaleString("en-US", { minimumFractionDigits: 2 })}${p.unit === "ครั้ง" ? "/ครั้ง" : ""}`;
+/** แถวในช่องเลือกคอร์ส (PickList): ชื่อคอร์ส · รหัส · ราคาชิดขวา */
+export const courseOpt = (p: PhysioCourseOpt) => ({ value: p.code, title: shortCourse(p.name), sub: p.code, badge: `${p.price.toLocaleString("en-US")}${p.unit === "ครั้ง" ? "/ครั้ง" : " บาท"}` });
 /** เลือกคอร์สแล้วเติม ชื่อ · จำนวนครั้ง · ราคา (รายครั้ง = ราคาต่อครั้ง × จำนวนครั้งที่กรอกไว้) */
 export const fillFromCourse = (p: PhysioCourseOpt, total: string) => {
   const n = p.n || (p.unit === "ครั้ง" ? Math.max(1, Math.floor(Number(total) || 1)) : Math.floor(Number(total) || 1));

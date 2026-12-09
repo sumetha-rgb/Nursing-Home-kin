@@ -1,0 +1,89 @@
+"use client";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import Icon from "./Icon";
+
+/** ตัวเลือก 1 แถว: title = ชื่อหลัก (ตัวหนา) · sub = รายละเอียดบรรทัดล่าง · badge = ป้ายขวา (เช่น เหลือ 14/15) · group = หัวกลุ่ม */
+export type PickOpt = { value: string; title: string; sub?: string; badge?: string; group?: string; tone?: "warn" | "muted"; disabled?: boolean };
+
+/**
+ * ช่องเลือกแบบรายการ (แทน <select> ที่ข้อความยาว · 9 ธ.ค. 2569)
+ *  เดิมมือถือแสดงตัวเลือกของ <select> เต็มจอ ข้อความยาวขึ้นหลายบรรทัด อ่านยาก
+ *  ตอนนี้: ปุ่มเหมือนช่องกรอก · กดแล้วมือถือขึ้นแผ่นจากล่าง (สูงไม่เกิน 72% ของจอ) คอมขึ้นกล่องใต้ปุ่ม
+ *  แต่ละแถว: ชื่อตัวหนา 1 บรรทัด · รายละเอียดตัวเล็กบรรทัดล่าง · ป้ายขวา · มีหัวกลุ่ม · มีช่องค้นหาเมื่อเกิน 7 ตัวเลือก
+ *  คีย์บอร์ด: ↑↓ เลื่อน · Enter เลือก · Esc ปิด
+ */
+export default function PickList({ value, onChange, options, placeholder = "— เลือก —", "aria-label": label, title, search, disabled, className = "", emptyText = "ไม่พบรายการ" }: {
+  value: string; onChange: (v: string) => void; options: PickOpt[]; placeholder?: string; "aria-label"?: string;
+  /** หัวแผ่นบนมือถือ (ไม่ใส่ = ใช้ aria-label) */ title?: string; search?: boolean; disabled?: boolean; className?: string; emptyText?: string;
+}) {
+  const btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), qRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [act, setAct] = useState(-1);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean; sheet: boolean }>({ left: 0, top: 0, width: 320, up: false, sheet: false });
+  const cur = options.find((o) => o.value === value);
+  const canSearch = search ?? options.length > 7;
+  const shown = useMemo(() => { const k = q.trim().toLowerCase(); return k ? options.filter((o) => `${o.title} ${o.sub ?? ""} ${o.badge ?? ""} ${o.group ?? ""}`.toLowerCase().includes(k)) : options; }, [options, q]);
+  const place = () => {
+    const r = btn.current?.getBoundingClientRect(); if (!r) return;
+    const sheet = window.innerWidth < 640, H = 380, width = Math.min(Math.max(r.width, 340), window.innerWidth - 16);
+    const up = window.innerHeight - r.bottom < H + 12 && r.top > window.innerHeight - r.bottom;
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: up ? r.top - 6 : r.bottom + 6, width, up, sheet });
+  };
+  const close = (focus = true) => { setOpen(false); setQ(""); if (focus) btn.current?.focus(); };
+  const pick = (o: PickOpt) => { if (o.disabled) return; onChange(o.value); close(); };
+  const toggle = () => { if (disabled) return; if (open) return close(); place(); setAct(Math.max(0, options.findIndex((o) => o.value === value))); setOpen(true); };
+  useEffect(() => {
+    if (!open) return;
+    // คอม: โฟกัสช่องค้นหาทันที · มือถือไม่โฟกัส (ไม่ให้แป้นพิมพ์เด้งบังรายการ)
+    if (canSearch && !pos.sheet) qRef.current?.focus(); else pop.current?.focus();
+    const out = (e: MouseEvent | TouchEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !btn.current?.contains(t)) close(false); };
+    const re = () => { if (window.innerWidth >= 640) place(); };
+    document.addEventListener("mousedown", out); document.addEventListener("touchstart", out);
+    window.addEventListener("resize", re); window.addEventListener("scroll", re, true);
+    return () => { document.removeEventListener("mousedown", out); document.removeEventListener("touchstart", out); window.removeEventListener("resize", re); window.removeEventListener("scroll", re, true); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+  useEffect(() => { pop.current?.querySelector(`[data-i="${act}"]`)?.scrollIntoView({ block: "nearest" }); }, [act]);
+  const key = (e: ReactKeyboardEvent) => {
+    if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const d = e.key === "ArrowDown" ? 1 : -1; let i = act; for (let n = 0; n < shown.length; n++) { i = (i + d + shown.length) % shown.length; if (!shown[i].disabled) break; } setAct(i); }
+    if (e.key === "Enter" && shown[act]) { e.preventDefault(); pick(shown[act]); }
+  };
+  let lastGroup: string | undefined;
+  const panel = open && typeof document !== "undefined" && createPortal(<>
+    {pos.sheet && <div className="pick-bg" aria-hidden onClick={() => close()} />}
+    <div ref={pop} tabIndex={-1} onKeyDown={key} className={`pick-pop ${pos.sheet ? "is-sheet" : pos.up ? "is-up" : ""}`}
+      style={pos.sheet ? undefined : { left: pos.left, top: pos.top, width: pos.width }}>
+      {pos.sheet && <div className="pick-head"><b>{title || label || "เลือก"}</b><button type="button" className="icon-button" aria-label="ปิด" onClick={() => close()}><Icon name="close" className="h-4 w-4" /></button></div>}
+      {canSearch && <div className="pick-q"><Icon name="search" className="h-4 w-4" /><input ref={qRef} value={q} placeholder="พิมพ์ค้นหา…" aria-label="ค้นหา" aria-controls={listId} onChange={(e) => { setQ(e.target.value); setAct(0); }} /></div>}
+      <ul id={listId} role="listbox" aria-label={label} className="pick-list">
+        {!shown.length && <li className="pick-empty">{emptyText}</li>}
+        {shown.map((o, i) => { const head = o.group && o.group !== lastGroup ? o.group : null; lastGroup = o.group; return (
+          <li key={o.value} role="presentation">
+            {head && <div className="pick-group">{head}</div>}
+            <button type="button" role="option" data-i={i} aria-selected={o.value === value} aria-disabled={o.disabled || undefined} disabled={o.disabled}
+              className={`pick-opt ${i === act ? "is-act" : ""} ${o.value === value ? "is-on" : ""} ${o.tone ? `is-${o.tone}` : ""}`} onMouseEnter={() => setAct(i)} onClick={() => pick(o)}>
+              <span className="pick-txt"><span className="pick-t">{o.title}</span>{o.sub && <span className="pick-s">{o.sub}</span>}</span>
+              {o.badge && <span className="pick-b">{o.badge}</span>}
+              {o.value === value && <Icon name="check" className="pick-ok h-4 w-4" />}
+            </button>
+          </li>); })}
+      </ul>
+    </div>
+  </>, document.body);
+  return (
+    <span className={`pick ${disabled ? "is-off" : ""} ${className}`}>
+      <button ref={btn} type="button" className="pick-btn" aria-haspopup="listbox" aria-expanded={open} aria-label={label} disabled={disabled} onClick={toggle}
+        onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); toggle(); } }}>
+        {cur ? <span className="pick-txt"><span className="pick-t">{cur.title}</span>{cur.sub && <span className="pick-s">{cur.sub}</span>}</span>
+          : <span className="pick-ph">{placeholder}</span>}
+        {cur?.badge && <span className="pick-b">{cur.badge}</span>}
+        <Icon name="chevron" className="h-4 w-4 shrink-0" />
+      </button>
+      {panel}
+    </span>
+  );
+}

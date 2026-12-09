@@ -9,6 +9,7 @@ import { MEALS } from "@/lib/pharmacy";
 import { refreshData } from "@/lib/store";
 import { useAutoRefresh } from "@/lib/autoRefresh";
 import { DataTable, Field, Modal, PageHeader, Section, Select, StatFilter, DateField } from "../ui";
+import PickList from "../PickList";
 import { SearchSelect } from "../SearchSelect";
 
 /**
@@ -131,9 +132,8 @@ export default function CentralStock() {
       <Modal open={!!adj} title={adj ? `ปรับ / ตรวจนับ · ${adj.drug.name}` : ""} onClose={() => setAdj(null)}
         footer={<><button className="btn-soft" onClick={() => setAdj(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={() => adj && run({ op: "adjust", lotId: adj.lot.id, qty: Number(adj.qty), reason: adj.reason, note: adj.note }, `ปรับสต็อกแล้ว · ${adj.drug.name} ล็อต ${adj.lot.lot || "-"} · ${fmt(adj.lot.qty)} → ${adj.qty} ${adj.drug.unit}`, () => setAdj(null))}>บันทึก</button></>}>
         {adj && <div className="form-grid">
-          <Field label="ล็อต" className="md:col-span-2"><select value={adj.lot.id} onChange={(e) => { const l = (data?.lots ?? []).find((x) => x.id === e.target.value)!; setAdj({ ...adj, lot: l, qty: String(l.qty) }); }}>
-            {(data?.lots ?? []).filter((l) => l.drug_id === adj.drug.id).map((l) => <option key={l.id} value={l.id}>ล็อต {l.lot || "-"} · หมดอายุ {thDate(l.expiry)} · คงเหลือ {fmt(l.qty)} {adj.drug.unit}</option>)}
-          </select></Field>
+          <Field label="ล็อต" className="md:col-span-2"><PickList aria-label="ล็อต" value={adj.lot.id} onChange={(v) => { const l = (data?.lots ?? []).find((x) => x.id === v); if (l) setAdj({ ...adj, lot: l, qty: String(l.qty) }); }}
+            options={(data?.lots ?? []).filter((l) => l.drug_id === adj.drug.id).map((l) => ({ value: l.id, title: `ล็อต ${l.lot || "-"}`, sub: `หมดอายุ ${thDate(l.expiry)}`, badge: `${fmt(l.qty)} ${adj.drug.unit}` }))} /></Field>
           <Field label={`คงเหลือจริงที่นับได้ (${adj.drug.unit})`}><input type="number" min={0} value={adj.qty} onChange={(e) => setAdj({ ...adj, qty: e.target.value })} /></Field>
           <Field label="เหตุผล"><select value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })}>{(data?.reasons ?? []).map((r) => <option key={r}>{r}</option>)}</select></Field>
           <Field label="หมายเหตุ" className="md:col-span-2"><input value={adj.note} onChange={(e) => setAdj({ ...adj, note: e.target.value })} placeholder="เช่น ขวดแตกระหว่างเคลื่อนย้าย" /></Field>

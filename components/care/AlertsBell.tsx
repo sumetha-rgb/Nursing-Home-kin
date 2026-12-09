@@ -8,16 +8,17 @@ import { useApp } from "@/lib/app";
 import { ackAlert, thWhen, useAlerts } from "@/lib/care";
 import ResidentProfile from "./ResidentProfile";
 import { useSession } from "@/lib/session";
+import { isTherapist } from "@/lib/roles";
 import { stockAlertText, useStockAlerts } from "@/lib/stockAlerts";
 
 /** กระดิ่งแจ้งเตือนสัญญาณชีพผิดปกติ: นับรายการที่ยังไม่มีคนรับทราบ กดเปิดรายการ รับทราบ หรือดูประวัติผู้รับบริการ */
-/** กระดิ่งแจ้งเตือน: นักกายภาพเห็นเฉพาะงานกายภาพของตัวเอง · ตำแหน่งอื่นเห็นสัญญาณชีพผิดปกติ (และคลังยากลางสำหรับผู้จัดการ) */
+/** กระดิ่งแจ้งเตือน: นักบำบัดเห็นเฉพาะงานกายภาพของตัวเอง · ตำแหน่งอื่นเห็นสัญญาณชีพผิดปกติ (และคลังยากลางสำหรับผู้จัดการ) */
 export default function AlertsBell({ compact = false }: { compact?: boolean }) {
   const { user } = useSession();
-  return user?.role === "Physio" ? <PhysioBell compact={compact} userId={user.id} /> : <CareBell compact={compact} />;
+  return isTherapist(user?.role) ? <PhysioBell compact={compact} userId={user.id} /> : <CareBell compact={compact} />;
 }
 
-/** กระดิ่งของนักกายภาพ: นัดวันนี้ที่ยังไม่บันทึก · เคสของฉันที่ใกล้หมดคอร์ส (เหลือ ≤ 2 ครั้ง) */
+/** กระดิ่งของนักบำบัด: นัดวันนี้ที่ยังไม่บันทึก · เคสของฉันที่ใกล้หมดคอร์ส (เหลือ ≤ 2 ครั้ง) */
 function PhysioBell({ compact, userId }: { compact: boolean; userId: string }) {
   const [open, setOpen] = useState(false);
   const [d, setD] = useState<PhysioBoard | null>(null);
@@ -44,7 +45,7 @@ function PhysioBell({ compact, userId }: { compact: boolean; userId: string }) {
         {!compact && <span>แจ้งเตือน</span>}
         {total > 0 && <b>{total}</b>}
       </button>
-      <Modal open={open} title="แจ้งเตือนกายภาพ" onClose={() => setOpen(false)} footer={<button className="btn-primary" onClick={() => setOpen(false)}>ปิด</button>}>
+      <Modal open={open} title="แจ้งเตือนทีมฟื้นฟู" onClose={() => setOpen(false)} footer={<button className="btn-primary" onClick={() => setOpen(false)}>ปิด</button>}>
         <h4 className="mb-2 font-semibold text-gold-900">นัดวันนี้ที่ยังไม่บันทึก ({pending.length})</h4>
         {pending.length === 0 ? <p className="mb-5 rounded-xl bg-emerald-50 px-4 py-4 text-center text-sm text-emerald-800">บันทึกครบทุกนัดวันนี้แล้ว</p> : (
           <ul className="mb-5 space-y-2">{pending.map((c) => (

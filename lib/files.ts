@@ -26,7 +26,7 @@ export async function saveFile(value: string | null | undefined, folder: string)
   return PREFIX + r.pathname;
 }
 
-/** รูปหลายรูปที่เก็บเป็น JSON array (เช่น รูปงานกายภาพ) */
+/** รูปหลายรูปที่เก็บเป็น JSON array (เช่น รูปงานการฟื้นฟู) */
 export async function saveFileList(json: string | null | undefined, folder: string): Promise<string | null> {
   if (!json || !blobOn()) return json ?? null;
   let list: unknown;

@@ -21,6 +21,7 @@ import { useSession } from "@/lib/session";
 import { can } from "@/lib/perms";
 import { findRoom, freeBed, groupByFloor, RoomInfo, roomInfos, roomKey, roomLabel, roomProblem, ROOM_STATUSES, staying, withRoom } from "@/lib/rooms";
 import { Modal, PageHeader, Section, Select, StatFilter, StatusBadge, Tabs } from "../ui";
+import PickList from "../PickList";
 import { SearchSelect } from "../SearchSelect";
 
 type Dlg = { mode: "add" | "edit"; i?: number; preset?: string[] } | null;
@@ -346,9 +347,8 @@ export function Rooms() {
             <SearchSelect value={who} ariaLabel="เลือกผู้รับบริการ" placeholder="พิมพ์ชื่อ หรือ ยังไม่มีห้อง"
               onChange={(v) => { setWho(v); const p = res.rows[Number(v)]; const ok = assign.room.beds.find((b) => b.label === assign.bed && (!b.who || b.who === p?.[0])); if (v && !ok) setAssign({ ...assign, bed: freeBed(assign.room, p?.[0]) }); }}
               items={candidates.map(({ r, i }) => { const room = r[2] && r[2].trim() !== "-" ? r[2] : ""; return { value: String(i), label: r[0], sub: [r[6] || "ยังไม่มี HN", r[3]].filter(Boolean).join(" · "), badge: room ? `ตอนนี้อยู่ห้อง ${room}${r[7] ? ` เตียง ${r[7]}` : ""}` : "ยังไม่มีห้อง", tone: room ? "room" as const : "warn" as const, keys: room ? "" : "ยังไม่มีห้อง" }; })} />
-            <select value={assign.bed} onChange={(e) => setAssign({ ...assign, bed: e.target.value })} aria-label="เลือกเตียง">
-              {bedChoices.map((b) => <option key={b.label} value={b.label}>เตียง {b.label}{b.who ? ` (เตียงของ ${b.who})` : " · ว่าง"}</option>)}
-            </select>
+            <PickList value={assign.bed} onChange={(v) => setAssign({ ...assign, bed: v })} aria-label="เลือกเตียง"
+              options={bedChoices.map((b) => ({ value: b.label, title: `เตียง ${b.label}`, sub: b.who ? `เตียงของ ${b.who}` : undefined, badge: b.who ? undefined : "ว่าง" }))} />
           </> : <p className="text-sm text-gold-500">ไม่มีผู้รับบริการในสาขานี้ที่เพิ่มเข้าห้องได้</p>}
         </div>}
       </Modal>

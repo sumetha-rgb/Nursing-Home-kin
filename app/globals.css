@@ -4310,10 +4310,14 @@ kbd { font-family:inherit; border:1px solid #EDE5D6; border-bottom-width:2px; bo
 @keyframes pf-up { from { transform:translateY(30px); opacity:.6; } to { transform:none; opacity:1; } }
 .pf-grab { display:block; width:38px; height:4px; margin:2px auto 8px; border-radius:2px; background:#DED3BF; }
 .pf-gh { margin:8px 2px 2px; font-size:11.5px; font-weight:700; color:#A58E65; }
-.pf-sheet-in button:not(.pf-close) { display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:8px 4px; border-bottom:1px solid #F1EADC; text-align:left; font-size:14px; color:#302B24; }
-.pf-sheet-in button svg { flex:none; color:#8B6E3E; }
-.pf-sheet-in button small { margin-left:auto; padding-left:8px; font-size:12px; color:#A58E65; text-align:right; }
-.pf-sheet-in button.is-on { font-weight:700; color:#8B6E3E; }
+/* แผ่น "ทั้งหมด": ช่อง 3 คอลัมน์ต่อหมวด · ไอคอน ชื่อ สถานะสั้น ตัวเลขค้าง (9 ธ.ค. 2569) */
+.pf-tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+.pf-tiles button { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; min-height:80px; padding:10px 4px 8px; border:1px solid #E6DCC8; border-radius:14px; background:#FFFDFA; text-align:center; font-size:12.5px; line-height:1.3; color:#302B24; }
+.pf-tiles button svg { flex:none; color:#8B6E3E; }
+.pf-tiles button small { font-size:10.5px; line-height:1.25; color:#A58E65; }
+.pf-tiles button.is-on { background:#8B6E3E; border-color:#8B6E3E; color:#fff; font-weight:700; }
+.pf-tiles button.is-on svg, .pf-tiles button.is-on small { color:#F3E7CF; }
+.pf-tiles .pf-n { top:6px; left:auto; right:8px; }
 .pf-close { display:block; width:100%; margin-top:10px; min-height:44px; border-radius:12px; background:#F4EBD7; font-weight:600; color:#4A4032; }
 @media (prefers-reduced-motion:reduce) { .pf-sheet-in { animation:none; } }
 
@@ -5039,7 +5043,8 @@ button.pv-who small { color:#8B6E3E; text-decoration:underline; text-underline-o
 .as2 select.as2-dur { width:auto; min-width:150px; }
 
 /* มอบหมายงาน: เลือกงานจาก dropdown ของหมวด */
-.as2 select.as2-pick { width:100%; font-size:15px; font-weight:600; border:1.5px solid #c9a96a; background:#fffdf8; min-height:46px; }
+.as2 .as2-pick .pick-btn { border:1.5px solid #c9a96a; min-height:46px; }
+.as2 .as2-pick .pick-ph { font-size:15px; font-weight:600; color:#6f5a36; }
 .as2-chosen { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0; padding:8px 12px; border-radius:12px; background:#f6efe2; font-size:13.5px; color:#4a3b25; }
 .as2-chosen b { color:#3d2f1c; }
 .as2-chosen small { color:#8a7350; }
@@ -5811,3 +5816,129 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 @media (min-width:901px) { .is-mini .ac-tree .side-install { justify-content:center; width:40px; padding:6px 0; } .is-mini .ac-tree .side-install span { display:none; } }
 @media (min-width:1024px) { .is-mini .desktop-sidebar .side-install { justify-content:center; padding:6px 0; } .is-mini .desktop-sidebar .side-install span { display:none; } }
 @media print { .side-install { display:none!important; } }
+
+/* ประวัติผู้รับบริการ หน้าคอม (9 ธ.ค. 2569): การ์ด 4 หมวด (วันนี้ · ประวัติและผลตรวจ · บันทึกการดูแล · การเงิน) + หัวข้อย่อยของหมวดที่เลือก */
+.pf-nav { display:block; }
+.pf-cats { display:grid; gap:10px; }
+.pf-cats button { position:relative; display:flex; align-items:center; gap:10px; padding:11px 14px; border:1px solid #DED3BF; border-radius:14px; background:#fff; text-align:left; color:#4A4032; transition:border-color .15s, background .15s; }
+.pf-cats button:hover { border-color:#CDB78B; }
+.pf-cats button svg { color:#A58E65; }
+.pf-cats button span { min-width:0; flex:1; }
+.pf-cats button b { display:block; font-size:15px; font-weight:600; color:#302B24; }
+.pf-cats button small { display:block; font-size:12px; color:#A58E65; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pf-cats button.is-on { border-color:#8B6E3E; background:#F6EFE1; box-shadow:inset 0 -3px 0 #8B6E3E; }
+.pf-cats button.is-on svg { color:#8B6E3E; }
+.pf-cats .pf-n { position:static; flex:none; min-width:20px; height:20px; line-height:20px; border-radius:10px; font-size:11.5px; text-align:center; }
+.pf-subs { display:flex; gap:2px; margin-top:10px; border-bottom:1px solid #EDE5D6; overflow-x:auto; scrollbar-width:none; }
+.pf-subs::-webkit-scrollbar { display:none; }
+.pf-subs button { position:relative; display:flex; align-items:center; gap:6px; padding:9px 13px; margin-bottom:-1px; border-bottom:3px solid transparent; font-size:14.5px; color:#786443; white-space:nowrap; }
+.pf-subs button svg { color:#A58E65; }
+.pf-subs button:hover { color:#302B24; }
+.pf-subs button.is-on { color:#302B24; font-weight:600; border-bottom-color:#8B6E3E; }
+.pf-subs button.is-on svg { color:#8B6E3E; }
+.pf-subs .pf-n { position:static; min-width:18px; height:18px; line-height:18px; font-size:10.5px; text-align:center; }
+
+/* ประวัติผู้รับบริการ มือถือ: ส่วนหัวกะทัดรัด (รูปเล็ก ชื่อ บรรทัดข้อมูล) · กดรูปเพื่อเปลี่ยนรูป */
+.pf-head-m { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:14px; background:#f8f2e6; border:1px solid #eadcc3; }
+.pf-head-m .avatar-edit { flex:1; min-width:0; gap:10px; }
+.pf-head-m .avatar-edit-a { min-width:0; }
+.pf-head-m .avatar-edit-a > button { display:none; }
+.pf-head-m .avatar-edit-cam { width:20px; height:20px; border-width:1.5px; }
+.pf-head-m .avatar-edit-cam svg { width:11px; height:11px; }
+.pf-head-m b { display:block; font-size:15.5px; font-weight:700; color:#302B24; line-height:1.35; }
+.pf-head-m small { display:block; font-size:12.5px; color:#786443; line-height:1.45; }
+.pf-head-m .pf-head-cd { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:52vw; }
+.pf-head-m > :last-child { align-self:flex-start; flex:none; }
+
+/* ทีมฟื้นฟู (9 ธ.ค. 2569): ป้าย PT = กายภาพบำบัด (น้ำเงิน) · OT = กิจกรรมบำบัด (ส้ม) · แถบคอร์สสองสี · ปุ่มเลือกดูบันทึก */
+.ps-disc { display:inline-block; margin-left:6px; padding:1px 7px; border-radius:6px; font-size:11px; font-style:normal; font-weight:700; letter-spacing:.02em; vertical-align:1px; }
+.ps-disc.is-pt, .pc-key.is-pt { color:#2F5D8A; background:#E3ECF5; }
+.ps-disc.is-ot, .pc-key.is-ot { color:#9A4B14; background:#FBE9DA; }
+.pc-key { display:inline-block; padding:0 6px; border-radius:5px; font-weight:600; }
+.pc-bar { display:flex; gap:2px; height:8px; margin-top:12px; overflow:hidden; border-radius:999px; background:#DED3BF; }
+.pc-bar i { display:block; height:100%; transition:width .45s cubic-bezier(.2,.8,.2,1); }
+.pc-bar i.is-pt { background:#2F5D8A; }
+.pc-bar i.is-ot { background:#C0661F; }
+.pc-bar i:first-child { border-radius:999px 0 0 999px; }
+.ps-seg { width:max-content; margin-bottom:10px; }
+.ps-seg button b { margin-left:4px; font-weight:600; color:#A58E65; }
+.ps-seg button.is-selected b { color:#4A4032; }
+.disc-pick { display:inline-flex; gap:2px; padding:3px; border-radius:10px; background:#EDE5D6; }
+.disc-pick button { min-height:30px; padding:3px 12px; border-radius:8px; font-size:13px; color:#786443; }
+.disc-pick button.is-selected { background:#fff; color:#302B24; font-weight:600; box-shadow:0 1px 2px #3b302014; }
+
+/* ช่องเลือกแบบรายการ PickList (แทน <select> ข้อความยาว · 9 ธ.ค. 2569) */
+.pick { position:relative; display:block; min-width:0; }
+.pick-btn { display:flex; align-items:center; gap:10px; width:100%; min-height:44px; padding:6px 12px 6px 14px; border:1px solid #E4D7BF; border-radius:12px; background:#fffdf8; color:#302b24; text-align:left; cursor:pointer; }
+.pick-btn:hover { border-color:#c9a96a; }
+.pick-btn:focus-visible { outline:2px solid #c9a96a; outline-offset:1px; }
+.pick-btn > svg { color:#a08453; margin-left:auto; }
+.pick.is-off .pick-btn { cursor:default; opacity:.6; }
+.pick-ph { font-size:14px; color:#a3916f; }
+.pick-txt { display:grid; min-width:0; flex:1; line-height:1.3; }
+.pick-t { font-size:14.5px; font-weight:600; color:#302b24; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pick-s { font-size:12px; color:#8c7a58; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pick-b { flex:none; padding:2px 8px; border-radius:999px; background:#f3ecdf; color:#6b5a3a; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.pick-pop { position:fixed; z-index:210; display:flex; flex-direction:column; max-height:380px; border-radius:14px; background:#fff; border:1px solid #e3d6bd; box-shadow:0 16px 40px rgba(40,25,5,.2); overflow:hidden; outline:none; }
+.pick-pop.is-up { transform:translateY(-100%); }
+.pick-pop.is-sheet { left:0; right:0; bottom:0; top:auto; max-height:72vh; border-radius:20px 20px 0 0; padding-bottom:env(safe-area-inset-bottom,0px); animation:pick-up .18s ease-out; }
+@keyframes pick-up { from { transform:translateY(24px); opacity:.4; } to { transform:none; opacity:1; } }
+.pick-bg { position:fixed; inset:0; z-index:209; background:#25211955; }
+.pick-head { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:12px 12px 8px 18px; border-bottom:1px solid #f0e8d9; }
+.pick-head b { font-size:15px; color:#302b24; }
+.pick-q { display:flex; align-items:center; gap:8px; margin:8px 10px 4px; padding:0 10px; border:1px solid #E4D7BF; border-radius:10px; background:#fffdf8; color:#a08453; }
+.pick-q input { border:0 !important; box-shadow:none !important; background:transparent !important; min-height:38px !important; padding:0 !important; font-size:14px; }
+.pick-list { overflow-y:auto; overscroll-behavior:contain; padding:4px 6px 8px; margin:0; list-style:none; }
+.pick-group { position:sticky; top:-4px; z-index:1; padding:8px 10px 4px; background:#fff; font-size:11.5px; font-weight:600; color:#a08453; letter-spacing:.02em; }
+.pick-opt { display:flex; align-items:center; gap:10px; width:100%; min-height:48px; padding:6px 10px; border-radius:10px; text-align:left; background:transparent; }
+.pick-opt.is-act { background:#f8f3ea; }
+.pick-opt.is-on { background:#f3ecdf; }
+.pick-opt.is-warn .pick-s { color:#b45309; }
+.pick-opt.is-muted .pick-t { font-weight:500; color:#6b5a3a; }
+.pick-opt:disabled { opacity:.45; cursor:default; }
+.pick-ok { flex:none; color:#8a6d3b; }
+.pick-empty { padding:18px 10px; text-align:center; font-size:13px; color:#a3916f; }
+.pick-opt .pick-t { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.pk-copy .pk-copy-pick { flex:1 1 0; min-width:170px; }
+.pk-copy .pk-copy-pick .pick-btn { min-height:38px; padding-top:3px; padding-bottom:3px; }
+.pv-case { flex:1 1 260px; min-width:220px; max-width:420px; }
+.as2-inline .as2-who-pick { min-width:230px; font-weight:400; }
+.pa-dowteam .pa-day-pick .pick-btn { min-height:36px; padding:3px 8px 3px 10px; }
+.pa-dowteam .pa-day-pick .pick-t { font-size:13px; }
+/* เลือกดู Progress note ตามคอร์ส (หน้าทีมฟื้นฟูของผู้รับบริการ) */
+.ps-course { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; }
+.ps-course > span { font-size:13px; color:#8A7350; }
+.ps-course .pick-btn { min-width:240px; max-width:100%; }
+@media (max-width:640px) { .ps-course .pick-btn { min-width:0; flex:1 1 100%; } }
+/* สรุปรายสัปดาห์จาก AI (components/care/WeekSummary) */
+.ws { display:flex; flex-direction:column; gap:14px; }
+.ws-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.ws-week { display:flex; align-items:center; gap:8px; }
+.ws-week > div { display:flex; flex-direction:column; min-width:170px; text-align:center; line-height:1.3; }
+.ws-week b { font-size:15px; color:#4A4032; }
+.ws-week small { font-size:12px; color:#A58E65; }
+.ws-note { border:1px solid #F3D9A4; background:#FFF8EA; color:#7A5A16; border-radius:12px; padding:10px 14px; font-size:14px; }
+.ws-doc { display:flex; flex-direction:column; gap:12px; transition:opacity .2s; }
+.ws-doc.is-busy { opacity:.5; }
+.ws-sec { border:1px solid #EADFC9; background:#fff; border-radius:14px; padding:14px 16px; }
+.ws-sec h4 { display:flex; align-items:center; gap:6px; font-size:14px; font-weight:600; color:#6B5A3E; margin-bottom:6px; }
+.ws-sec p { font-size:14.5px; line-height:1.65; color:#3F3628; }
+.ws-sec ul { margin-top:8px; padding-left:20px; list-style:disc; font-size:14px; line-height:1.6; color:#3F3628; }
+.ws-sec li + li { margin-top:3px; }
+.ws-sec.is-over { background:#FBF7EE; border-color:#E2D3B3; }
+.ws-sec.is-over p { font-size:15px; }
+.ws-sec.is-nurse { border-left:4px solid #C9A86A; }
+.ws-sec.is-rehab { border-left:4px solid #5B8DB8; }
+.ws-sec.is-watch { border-left:4px solid #D08A3A; background:#FFFBF3; }
+.ws-foot { font-size:12.5px; color:#8A7350; line-height:1.6; }
+.ws-warn { color:#9A5B12; }
+.ws-skel { display:flex; flex-direction:column; gap:10px; }
+.ws-skel i { display:block; height:74px; border-radius:14px; background:linear-gradient(90deg,#F4EEE2 25%,#FBF8F1 50%,#F4EEE2 75%); background-size:200% 100%; animation:ws-sh 1.4s linear infinite; }
+@keyframes ws-sh { to { background-position:-200% 0; } }
+@media (prefers-reduced-motion: reduce) { .ws-skel i { animation:none; } }
+/* คอม: แท็บย่อยขึ้นบรรทัดใหม่แทนเลื่อนข้าง (เดิมแท็บท้าย ๆ เช่น เวชภัณฑ์ สรุปรายสัปดาห์ ถูกซ่อนโดยไม่มีแถบเลื่อน) */
+@media (min-width:768px) { .pf-subs { flex-wrap:wrap; overflow-x:visible; row-gap:0; } }
+.ws-busy { display:flex; align-items:center; gap:8px; font-size:13.5px; color:#8A7350; }
+.ws-busy i { width:14px; height:14px; border-radius:50%; border:2px solid #E2D3B3; border-top-color:#8B6E3E; animation:ws-spin .8s linear infinite; }
+@keyframes ws-spin { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ws-busy i { animation:none; } }

@@ -7,7 +7,7 @@ import Login from "@/components/Login";
 import AppSwitcher from "@/components/AppSwitcher";
 import PasswordDialog from "@/components/PasswordDialog";
 import { useSession, SessionUser } from "@/lib/session";
-import { ROLE_INFO } from "@/lib/roles";
+import { isTherapist, ROLE_INFO } from "@/lib/roles";
 import { apptIso, upcomingAppts } from "@/lib/appointments";
 import CashierOnly from "@/components/CashierOnly";
 import { can, canNurseNote } from "@/lib/perms";
@@ -44,7 +44,7 @@ import { APPS, appsFor, rememberApp } from "@/lib/apps";
 
 /**
  * ส่วนที่เปิดเมื่อกดเท่านั้น: โหลดโค้ดตอนกดเปิดครั้งแรก (ไม่รวมในไฟล์ตอนเปิดแอป · มือถือเปิด KinApp เร็วขึ้น)
- *  หน้าประวัติ หน้าต่างมอบหมายงาน บันทึกสัญญาณชีพ รายงานเหตุการณ์ ลิงก์ครอบครัว วิดีโอสอน และหน้ากายภาพ (เฉพาะนักกายภาพ)
+ *  หน้าประวัติ หน้าต่างมอบหมายงาน บันทึกสัญญาณชีพ รายงานเหตุการณ์ ลิงก์ครอบครัว วิดีโอสอน และหน้ากายภาพ (เฉพาะนักบำบัด)
  */
 const ResidentProfile = dynamic(() => import("@/components/care/ResidentProfile"));
 const AssignDialog = dynamic(() => import("@/components/views/AssignDialog"));
@@ -73,7 +73,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "roster", label: "ตารางเวร", icon: "calendar" },
   { id: "perf", label: "ฉัน", icon: "me" },
 ];
-/** นักกายภาพ: กายภาพวันนี้ · ตารางสัปดาห์ · เคสของฉัน · งานอื่นที่ได้รับมอบหมาย · ฉัน */
+/** นักบำบัด: ทีมฟื้นฟูวันนี้ · ตารางสัปดาห์ · เคสของฉัน · งานอื่นที่ได้รับมอบหมาย · ฉัน */
 const PHYSIO_TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "ptoday", label: "วันนี้", icon: "pulse" },
   { id: "pweek", label: "ตาราง", icon: "calendar" },
@@ -139,12 +139,12 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
     : needInstall && !hidden.includes("kin-install-hide") ? "install"
     : hidden.includes("kin-push-hide") ? null
     : push.state === "off" ? "enable" : push.state === "denied" ? "denied" : null;
-  // นักกายภาพเปิดแอปมาเจอคิวกายภาพวันนี้ · ตำแหน่งอื่นเจองานวันนี้
-  const physio = user.role === "Physio";
+  // นักบำบัดเปิดแอปมาเจอคิวทีมฟื้นฟูวันนี้ · ตำแหน่งอื่นเจองานวันนี้
+  const physio = isTherapist(user.role);
   const tabs = physio ? PHYSIO_TABS : TABS;
   const [tab, setTab] = useState<Tab>(physio ? "ptoday" : "tasks");
   const [pkCount, setPkCount] = useState(0);
-  // พยาบาล: ใครทำกายภาพแล้ววันนี้ (ดูอย่างเดียว · บันทึกกายภาพได้เฉพาะนักกายภาพ)
+  // พยาบาล: ใครทำกายภาพแล้ววันนี้ (ดูอย่างเดียว · บันทึกการฟื้นฟูได้เฉพาะนักบำบัด)
   const [ptDone, setPtDone] = useState<Record<string, string>>({});
   useEffect(() => {
     if (physio || tab !== "residents") return;
@@ -216,8 +216,8 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   // งานส่วนกลาง: ทำแล้วถ่ายรูปส่ง (รอบละครั้ง ทุกวัน / ทุกสัปดาห์ / ทุกเดือน) · นับเป็นผลงานใน KPI
   type Fac = { id: string; name: string; category: string | null; schedule: string; instruction?: string | null; manual: boolean; assignee: string | null; done: boolean; late: boolean; last: { id: string; by: string; at: string; note: string | null } | null };
   const [fac, setFac] = useState<Fac[]>([]);
-  // นักกายภาพ: เห็นเฉพาะงานส่วนกลางที่ระบุชื่อตัวเอง (งานส่วนกลางทั่วไปเป็นของทีมดูแล)
-  const loadFac = () => { fetch("/api/care?op=facility&mine=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(user.role === "Physio" ? (d.items as Fac[]).filter((x) => x.assignee === user.name) : d.items)).catch(() => {}); };
+  // นักบำบัด: เห็นเฉพาะงานส่วนกลางที่ระบุชื่อตัวเอง (งานส่วนกลางทั่วไปเป็นของทีมดูแล)
+  const loadFac = () => { fetch("/api/care?op=facility&mine=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(isTherapist(user.role) ? (d.items as Fac[]).filter((x) => x.assignee === user.name) : d.items)).catch(() => {}); };
   useEffect(() => { loadFac(); const t = setInterval(() => { if (document.visibilityState === "visible") loadFac(); }, 60_000); return () => clearInterval(t); }, []);
   const [facPick, setFacPick] = useState<Fac | null>(null);
   const [facBusy, setFacBusy] = useState(false);
@@ -299,7 +299,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // นักกายภาพ: งานของฉัน = งานที่ระบุชื่อตัวเองเท่านั้น (ไม่รับงานกลางของเวร)
+  // นักบำบัด: งานของฉัน = งานที่ระบุชื่อตัวเองเท่านั้น (ไม่รับงานกลางของเวร)
   const isMine = (k: Task) => k.owner === user.name || (!physio && !k.owner && !!myShift && k.shift === `กะ${myShift}`);
   const [taskView, setTaskView] = useState<"mine" | "all">("mine");
   // ส่งงานได้: งานที่ระบุชื่อฉัน · งานกลางของเวรที่ฉันเข้า · หัวหน้าพยาบาล/ผู้ตรวจงาน ส่งงานกลางได้ทุกเวร
@@ -435,7 +435,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   useAutoRefresh(loadSignups, 60_000);
   useEffect(() => { const f = () => loadSignups(); window.addEventListener("focus", f); return () => window.removeEventListener("focus", f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { loadSignups(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // นักกายภาพ: ไม่เห็นงานของพยาบาล (ถึงรอบวัด · ยาค้าง · รอแรกรับ) · เห็นเฉพาะงานกายภาพและงานส่วนกลางที่มอบหมายให้
+  // นักบำบัด: ไม่เห็นงานของพยาบาล (ถึงรอบวัด · ยาค้าง · รอแรกรับ) · เห็นเฉพาะงานกายภาพและงานส่วนกลางที่มอบหมายให้
   const needBy: Record<string, ReturnType<typeof needOf>> = physio ? {} : Object.fromEntries(vdue.map((r) => [r.name, needOf(r)]).filter(([, n]) => (n as unknown[]).length));
   const dueCount = Object.keys(needBy).length, overCount = Object.values(needBy).filter((n) => n.some((x) => x.due.cls === "over")).length;
   const goDue = () => { setTab("residents"); setResTodo("due"); setResQ(""); window.scrollTo(0, 0); };
@@ -459,7 +459,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
     if (m) out.push(["warn", `ยามื้อ${nowMeal}ค้าง ${m}`]);
     if (intakeOf(name)) out.push(["info", "รอแรกรับ"]);
     if (!out.length) out.push(measured[name] ? ["ok", `วัดแล้ว ${measured[name]} น.`] : ["", "ยังไม่วัดวันนี้"]);
-    if (ptDone[name]) out.push(["ok", "กายภาพแล้ว"]);
+    if (ptDone[name]) out.push(["ok", "ทีมฟื้นฟูแล้ว"]);
     return out;
   };
   // ความคืบหน้าของเวร: งานของฉัน (ระบุชื่อฉัน หรืองานกลางของเวรที่ฉันเข้า) ที่ส่งแล้ว / ทั้งหมด
@@ -549,7 +549,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
 
             <CheckInCard user={user} compact />
 
-            {/* ปุ่มลัด: นักกายภาพใช้เฉพาะรายงานเหตุการณ์และผลงานพิเศษ */}
+            {/* ปุ่มลัด: นักบำบัดใช้เฉพาะรายงานเหตุการณ์และผลงานพิเศษ */}
             <div className={`kn-quick ${physio ? "is-two" : ""}`}>
               {!physio && <button type="button" onClick={goDue}><Icon name="pulse" />วัดสัญญาณชีพ</button>}
               {!physio && <button type="button" onClick={goMeds}><Icon name="pill" />ให้ยา</button>}
@@ -1059,7 +1059,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
                 : <button type="button" disabled={!id} onClick={go(() => { setProfTab("บันทึกผู้ช่วยพยาบาล"); setProfile(id!); })}><Icon name="book" /><span>บันทึกผู้ช่วยพยาบาล<small>สิ่งที่ทำและสังเกตเห็นในเวร</small></span></button>}
               <button type="button" disabled={!id} onClick={go(() => setFu({ id: id!, name, text: "", photo: "", busy: false }))}><Icon name="camera" /><span>ส่งข่าวญาติ<small>รูปและข้อความ</small></span></button>
               <button type="button" disabled={!id} onClick={go(() => setLinkFor(id!))}><Icon name="chat" /><span>ลิงก์ญาติ<small>ส่งทาง LINE</small></span></button>
-              <button type="button" disabled={!id} onClick={go(() => setProfile(id!))}><Icon name="doc" /><span>ประวัติทั้งหมด<small>แรกรับ แผล ยา กายภาพ</small></span></button>
+              <button type="button" disabled={!id} onClick={go(() => setProfile(id!))}><Icon name="doc" /><span>ประวัติทั้งหมด<small>แรกรับ แผล ยา ทีมฟื้นฟู</small></span></button>
               {canAssign && <button type="button" className="is-assign" onClick={go(() => setAssignFor({ name, room: resPick.room }))}><Icon name="plus" /><span>มอบหมายงาน<small>สั่งงานให้คนนี้</small></span></button>}
             </div>
             {(() => {

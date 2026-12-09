@@ -1028,7 +1028,7 @@ export function Contracts() {
   const [fromQuote, setFromQuote] = useState<QuoteHandoff | null>(null);
   useEffect(() => { const h = handoff.take(); if (h) { setFromQuote(h); setCreating(true); } }, []);
   const [dc, setDc] = useState<{ i: number; date: string; reason: string; done?: boolean } | null>(null);
-  // รายการที่ยังไม่ได้ออกใบแจ้งหนี้ (ยา เวชภัณฑ์ คอร์สกายภาพ กายภาพรายครั้ง) · เตือนก่อน D/C จะได้ไม่ลืมเก็บเงิน
+  // รายการที่ยังไม่ได้ออกใบแจ้งหนี้ (ยา เวชภัณฑ์ คอร์สทีมฟื้นฟู กายภาพรายครั้ง) · เตือนก่อน D/C จะได้ไม่ลืมเก็บเงิน
   type Unbilled = { meds: number; supplies: number; courses: number; sessions: number; sum: number };
   const [unbilled, setUnbilled] = useState<Unbilled | null>(null);
   const dcC = dc ? rows[dc.i] : null;
@@ -1432,7 +1432,7 @@ export function Contracts() {
           </div>
           {unbilledN > 0 && unbilled && <div role="alert" className="room-warn">
             <p>ยังมีรายการที่ยังไม่ได้ออกใบแจ้งหนี้ {unbilledN} รายการ{unbilled.sum > 0 ? ` · ประมาณ ${money(unbilled.sum)} บาท` : ""}</p>
-            <p className="mt-1 text-xs">{[unbilled.courses ? `คอร์สกายภาพ ${unbilled.courses}` : "", unbilled.meds ? `ยา ${unbilled.meds}` : "", unbilled.supplies ? `เวชภัณฑ์ ${unbilled.supplies}` : "", unbilled.sessions ? `กายภาพรายครั้ง ${unbilled.sessions} (ยังไม่มีราคา)` : ""].filter(Boolean).join(" · ")}</p>
+            <p className="mt-1 text-xs">{[unbilled.courses ? `คอร์สทีมฟื้นฟู ${unbilled.courses}` : "", unbilled.meds ? `ยา ${unbilled.meds}` : "", unbilled.supplies ? `เวชภัณฑ์ ${unbilled.supplies}` : "", unbilled.sessions ? `กายภาพรายครั้ง ${unbilled.sessions} (ยังไม่มีราคา)` : ""].filter(Boolean).join(" · ")}</p>
             <button type="button" className="btn-soft mt-2 !py-1.5" onClick={billDc}>ออกใบสรุปค่าใช้จ่ายก่อนกลับบ้าน</button>
           </div>}
           {dcMoney && (dcMoney.depositPaid > 0 || Number(String(dcRow[19] ?? "").replace(/,/g, "")) > 0) && <div className="rounded-xl border border-cream-300 bg-cream-50 px-4 py-3 text-sm text-gold-700">

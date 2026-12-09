@@ -63,7 +63,7 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
         WHERE work_date = ${TODAY} AND status = 'รอทำ' AND scheduled_time IS NOT NULL ${w("branch_name")}
           -- มีเวลาสิ้นสุด (ช่วงเวลาทำ เช่น 07:00–08:00) = เลยเวลาเมื่อเลยเวลาสิ้นสุด · ไม่มี = เวลาเริ่ม + 30 นาที
           AND work_date + coalesce(end_time, scheduled_time) + (CASE WHEN end_time IS NULL THEN interval '30 minutes' ELSE interval '0' END)
-              + (CASE WHEN shift = 'กะดึก' AND coalesce(end_time, scheduled_time) < (time '00:00' + make_interval(mins => ${SHIFT_DAY_MIN_SQL("branch_name")})) THEN interval '1 day' ELSE interval '0' END)
+              + (CASE WHEN shift = 'กะดึก' AND coalesce(end_time, scheduled_time) < (time '00:00' + make_interval(mins => ${SHIFT_DAY_MIN_SQL("daily_tasks.branch_name")})) THEN interval '1 day' ELSE interval '0' END)
             < (now() AT TIME ZONE 'Asia/Bangkok')
         ORDER BY scheduled_time LIMIT 100`), (v) => { out.late = v; });
   }
@@ -144,19 +144,19 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
         WHERE (SELECT count(DISTINCT shift) FROM staff_shifts s WHERE s.branch_name = b.name AND s.shift_date = d::date) < 2) x`), (v) => { out.rosterGap = v[0]; });
   }
   if (physio) {
-    // คอร์สกายภาพที่ยังเหลือครั้ง แต่ยังไม่มีนักกายภาพผู้รับผิดชอบ (ทำได้ทันทีหลังซื้อ ไม่ต้องรอใบแจ้งหนี้)
+    // คอร์สทีมฟื้นฟูที่ยังเหลือครั้ง แต่ยังไม่มีผู้รับผิดชอบ (ทีมฟื้นฟู) (ทำได้ทันทีหลังซื้อ ไม่ต้องรอใบแจ้งหนี้)
     job(() => q(`SELECT c.resident_name AS name FROM physio_courses c LEFT JOIN residents r ON r.id = c.resident_id
         WHERE c.used < c.total AND c.therapist_id IS NULL AND coalesce(r.status, '') NOT LIKE 'ย้ายออก%' ${w("c.branch_name")}
         ORDER BY c.created_at LIMIT 50`), (v) => { out.physioOpen = v; });
-    // เมื่อวานมีนัดตามแผน แต่ไม่มีบันทึกกายภาพของคอร์สนั้น (เกณฑ์เดียวกับหน้าติดตามการส่งงาน: นับตั้งแต่วันจ่ายเคส/แก้แผนล่าสุด · แก้แผนวันนี้ = ไม่นับ)
+    // เมื่อวานมีนัดตามแผน แต่ไม่มีบันทึกการฟื้นฟูของคอร์สนั้น (เกณฑ์เดียวกับหน้าติดตามการส่งงาน: นับตั้งแต่วันจ่ายเคส/แก้แผนล่าสุด · แก้แผนวันนี้ = ไม่นับ)
     job(() => q(`SELECT c.resident_name AS name, coalesce(c.plan_slots->'date'->((${TODAY} - 1)::text)->>'name', c.plan_slots->'dow'->(extract(dow FROM ${TODAY} - 1)::int::text)->>'name', c.therapist_name, '-') AS who FROM physio_courses c LEFT JOIN residents r ON r.id = c.resident_id
         WHERE c.therapist_id IS NOT NULL AND c.used < c.total AND coalesce(r.status, '') NOT LIKE 'ย้ายออก%' ${w("c.branch_name")}
           AND NOT coalesce(c.plan_slots->'skip' ? ((${TODAY} - 1)::text), false)
           AND CASE WHEN coalesce(cardinality(c.plan_dates), 0) > 0 THEN (${TODAY} - 1)::text = ANY(c.plan_dates) ELSE extract(dow FROM ${TODAY} - 1)::int = ANY(coalesce(c.plan_days, '{}')) END
           AND NOT EXISTS (SELECT 1 FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id AND (n.created_at AT TIME ZONE 'Asia/Bangkok')::date = ${TODAY} - 1)
-          AND (SELECT (max(a.at) AT TIME ZONE 'Asia/Bangkok')::date FROM audit_logs a WHERE a.area = 'physio' AND a.action = 'update' AND a.summary LIKE 'จ่ายเคสกายภาพ%' AND a.record_id = c.id) < ${TODAY}
+          AND (SELECT (max(a.at) AT TIME ZONE 'Asia/Bangkok')::date FROM audit_logs a WHERE a.area = 'physio' AND a.action = 'update' AND (a.summary LIKE 'จ่ายเคสกายภาพ%' OR a.summary LIKE 'จ่ายเคสทีมฟื้นฟู%') AND a.record_id = c.id) < ${TODAY}
         ORDER BY c.resident_name LIMIT 50`), (v) => { out.physioMissed = v; });
-    // นักกายภาพขอคนแทน (วันนี้เป็นต้นไป) ที่ยังไม่มีใครจัด
+    // นักบำบัดขอคนแทน (วันนี้เป็นต้นไป) ที่ยังไม่มีใครจัด
     job(() => q(`SELECT c.resident_name AS name, r.key AS date, r.value->'by'->>'name' AS who, r.value->>'reason' AS reason
         FROM physio_courses c CROSS JOIN LATERAL jsonb_each(coalesce(c.plan_slots->'req', '{}'::jsonb)) r
         WHERE c.used < c.total AND r.key >= ${TODAY}::text ${w("c.branch_name")} ORDER BY r.key LIMIT 50`), (v) => { out.physioReq = v; });

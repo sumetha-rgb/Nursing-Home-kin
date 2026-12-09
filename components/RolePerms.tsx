@@ -16,12 +16,12 @@ import { Section } from "./ui";
 type Level = "branch" | "all" | "code";
 type RoleState = { perms: Perm[]; level: Level; by: string | null; at: string | null; n: number; own: number; fallback: Perm[] };
 type Data = { roles: Record<Role, RoleState>; branch: string; editable: Role[]; scope: string };
-const COLS: Role[] = ["Branch Admin", "Head Nurse", "Nurse", "Nurse Aide", "Physio", "Cashier", "Finance", "Global Admin"];
+const COLS: Role[] = ["Branch Admin", "Head Nurse", "Nurse", "Nurse Aide", "Physio", "OT", "Cashier", "Finance", "Global Admin"];
 const SUB_IDS = new Set(Object.values(PERM_SUB).flat());
 const PARENT = Object.fromEntries(Object.entries(PERM_SUB).flatMap(([p, subs]) => (subs ?? []).map((s) => [s, p]))) as Record<Perm, Perm>;
 const LABELS = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label]))) as Record<Perm, string>;
 const HINTS = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.hint ?? ""]))) as Record<Perm, string>;
-/** แอปขึ้นก่อน (พยาบาล ผู้ช่วย นักกายภาพใช้แอปเป็นหลัก) แล้วเมนู แล้วสิทธิ์การทำงาน */
+/** แอปขึ้นก่อน (พยาบาล ผู้ช่วย นักบำบัดใช้แอปเป็นหลัก) แล้วเมนู แล้วสิทธิ์การทำงาน */
 const GROUPS = [...PERM_GROUPS.slice(-1), ...PERM_GROUPS.slice(0, -1)];
 const MENU_IDS = PERM_GROUPS.slice(0, 5).flatMap((g) => g.items.map((i) => i.id));
 const ACT_IDS = PERM_GROUPS[5]?.items.map((i) => i.id) ?? [];

@@ -11,7 +11,7 @@ export const NAV:NavItem[]=[
 {kind:"view",id:"rooms",label:"ห้องพักและเตียง",icon:"bed",group:0},
 {kind:"view",id:"tasks",label:"มอบหมายและตรวจงาน",icon:"check",group:0},
 {kind:"view",id:"roster",label:"ตารางเวร",icon:"clock",group:0},
-{kind:"view",id:"physio",label:"ตารางกายภาพ",icon:"pulse",group:0},
+{kind:"view",id:"physio",label:"ตารางทีมฟื้นฟู",icon:"pulse",group:0},
 {kind:"view",id:"appointments",label:"ตารางนัดหมาย",icon:"calendar",group:0},
 {kind:"view",id:"health_logs",label:"บันทึกสุขภาพ",icon:"heart",group:0},
 {kind:"view",id:"feedbacks",label:"เสียงจากครอบครัว",icon:"chat",group:0},

@@ -3,26 +3,28 @@
 /** aide = บันทึกผู้ช่วยพยาบาล (โน้ตรายเวร แบบเดียวกับ Nurse Note · title = เวร) */
 export const NOTE_KINDS = ["nurse", "problem", "insulin", "physio", "referral", "aide"] as const;
 export type NoteKind = (typeof NOTE_KINDS)[number];
-export const NOTE_LABEL: Record<NoteKind, string> = { nurse: "Nurse Note", problem: "Problem list", insulin: "ฉีดอินซูลิน", physio: "กายภาพ", referral: "ใบส่งต่อ", aide: "บันทึกผู้ช่วยพยาบาล" };
+export const NOTE_LABEL: Record<NoteKind, string> = { nurse: "Nurse Note", problem: "Problem list", insulin: "ฉีดอินซูลิน", physio: "ทีมฟื้นฟู", referral: "ใบส่งต่อ", aide: "บันทึกผู้ช่วยพยาบาล" };
 
 export type Note = { id: string; kind: NoteKind; title: string | null; body: string | null; data: Record<string, unknown>; status: string | null; author: string | null; at: string;
   /** ตำแหน่งของผู้บันทึก (staff_users.access_level) */
   author_role?: string | null };
 export type Course = { id: string; name: string; total: number; used: number; price: number; status: string; created_by: string | null; invoice_id: string | null; at: string;
-  /** นักกายภาพผู้รับผิดชอบและแผนรายสัปดาห์ (จ่ายเคสที่เมนูตารางกายภาพ) */
+  /** ผู้รับผิดชอบ (ทีมฟื้นฟู)และแผนรายสัปดาห์ (จ่ายเคสที่เมนูตารางทีมฟื้นฟู) */
   therapist_id?: string | null; therapist_name?: string | null; plan_days?: number[] | null; plan_time?: string | null; plan_minutes?: number | null; plan_dates?: string[] | null; paid?: boolean;
-  /** นักกายภาพหลายคน (lib/physio PlanSlots) */
-  plan_slots?: import("@/lib/physio").PlanSlots | null };
+  /** นักบำบัดหลายคน (lib/physio PlanSlots) */
+  plan_slots?: import("@/lib/physio").PlanSlots | null;
+  /** ตำแหน่งของคนในทีมเคส (รหัส → Physio / OT / …) ใช้ติดป้าย PT/OT */
+  team_roles?: Record<string, string> | null };
 export type SupplyIssue = { id: string; item_name: string; unit: string; qty: number; price: number; issued_by: string | null; invoice_id: string | null; at: string };
 export type SupplyItem = { id: string; branch_name: string; name: string; unit: string; price: number; stock: number };
 export type Clinic = { admission: { data: Record<string, string>; assessed_by: string | null; at: string } | null; notes: Note[]; courses: Course[]; supplies: SupplyIssue[];
-  /** เช็คอิน/รูปงานของบันทึกกายภาพ (ผูกด้วย note_id) */
+  /** เช็คอิน/รูปงานของบันทึกการฟื้นฟู (ผูกด้วย note_id) */
   visits?: { id: string; note_id: string; checkin: string | null; done: string | null; minutes: number | null; work_n: number }[];
   /** แพ้ยา / แพ้อาหารที่กรอกตอนเปิดสัญญา (ใช้เติมแบบประเมินแรกรับ) */
   contractAllergy?: { drug_allergy: string | null; food_allergy: string | null; regular_meds?: string | null } | null;
   /** โรคประจำตัวในทะเบียน (ใช้หารอบการวัดที่แนะนำในแบบประเมินแรกรับ) */
   chronic?: string | null;
-  /** ฝ่ายขาย/แคชเชียร์: บันทึกกายภาพไม่มีเนื้อหาการรักษาและรูป (api/clinic physioMeta) */
+  /** ฝ่ายขาย/แคชเชียร์: บันทึกการฟื้นฟูไม่มีเนื้อหาการรักษาและรูป (api/clinic physioMeta) */
   meta?: boolean };
 
 /**
@@ -30,7 +32,16 @@ export type Clinic = { admission: { data: Record<string, string>; assessed_by: s
  *  options = เลือก 1 ข้อ · multi = ติ๊กได้หลายข้อ (เก็บ "A, B") · unit = หน่วยท้ายช่อง · small = ช่องสั้น (สัญญาณชีพ) · calc = คำนวณให้ (BMI)
  *  gcs = ตาราง Glasgow Coma Scale (เก็บ gcs_e / gcs_v / gcs_m)
  */
-export type AdmField = { key: string; label: string; options?: string[]; area?: boolean; placeholder?: string; multi?: string[]; unit?: string; small?: boolean; calc?: boolean; gcs?: boolean };
+export type AdmField = { key: string; label: string; options?: string[]; area?: boolean; placeholder?: string; multi?: string[]; unit?: string; small?: boolean; calc?: boolean; gcs?: boolean; showIf?: [key: string, has: string] };
+/** แสดงช่องนี้ไหม: showIf = แสดงเมื่อช่อง key (ติ๊กหลายข้อ) มีข้อ has · เช่น โรคประจำตัวอื่น ๆ แสดงเมื่อติ๊ก "อื่น ๆ" */
+export const admShown = (f: AdmField, d: Record<string, string>) => !f.showIf || (d[f.showIf[0]] ?? "").split(", ").includes(f.showIf[1]);
+export const CHRONIC_OTHER = "อื่น ๆ";
+/** คำอธิบายภาษาไทยใต้ตัวย่อในช่องติ๊ก (โรคประจำตัว · สภาพทั่วไป) */
+export const MULTI_TH: Record<string, string> = {
+  HT: "ความดันโลหิตสูง", DM: "เบาหวาน", DLP: "ไขมันในเลือดสูง", CA: "มะเร็ง", Stroke: "หลอดเลือดสมอง", Migraine: "ไมเกรน", CHD: "หัวใจขาดเลือด",
+  "Chest Pain": "เจ็บหน้าอก", Asthma: "หอบหืด", "Viral Hepatitis": "ไวรัสตับอักเสบ", Gout: "เกาต์", TB: "วัณโรค", Convulsion: "ชัก", Rheumatoid: "รูมาตอยด์",
+  "Renal Failure": "ไตวาย", NG: "สายให้อาหารทางจมูก", Oxygen: "ให้ออกซิเจน", "On Foley cath": "สายสวนปัสสาวะ", "อื่น ๆ": "ระบุเอง",
+};
 /** Glasgow Coma Scale: [คะแนน, คำอธิบาย] ตามแบบฟอร์มกระดาษ */
 export const GCS: { key: "gcs_e" | "gcs_v" | "gcs_m"; label: string; short: string; items: [number, string][] }[] = [
   { key: "gcs_e", label: "Eye Opening (4)", short: "E", items: [[4, "ลืมตาได้เอง"], [3, "ลืมตาเมื่อเรียก"], [2, "ลืมตาเมื่อรู้สึกปวด"], [1, "ไม่ลืมตาเลย"]] },
@@ -49,7 +60,7 @@ export function bmiText(bw?: string, ht?: string) {
   const w = Number(bw), h = Number(ht) / 100;
   return w > 0 && h > 0.5 ? (w / (h * h)).toFixed(1) : "";
 }
-export const CHRONIC_LIST = ["ไม่มี", "HT", "DM", "DLP", "CA", "Stroke", "Migraine", "CHD", "Chest Pain", "Asthma", "Viral Hepatitis", "Gout", "TB", "Convulsion", "Rheumatoid", "Renal Failure"];
+export const CHRONIC_LIST = ["ไม่มี", "HT", "DM", "DLP", "CA", "Stroke", "Migraine", "CHD", "Chest Pain", "Asthma", "Viral Hepatitis", "Gout", "TB", "Convulsion", "Rheumatoid", "Renal Failure", "อื่น ๆ"];
 /**
  * แบบประวัติและประเมินแรกรับ (9 ธ.ค. 2569): เรียงตามแบบฟอร์มกระดาษข้อ 3–7 · ช่องเดิมทุกช่องยังอยู่ (key เดิม ข้อมูลเก่าแสดงต่อ)
  *  เลิกถาม ADL (Barthel) · Braden · ระดับความปวด (ค่าเดิมยังอยู่ในข้อมูล · Braden < 13 ยังนับในตารางพลิกตัว)
@@ -69,12 +80,11 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
     { key: "general_status", label: "สภาพทั่วไป", multi: ["NG", "T-tube", "Oxygen", "On Foley cath"] },
     { key: "devices", label: "อุปกรณ์ทางการแพทย์อื่น ๆ", placeholder: "เช่น Tracheostomy, PEG" },
     { key: "hospital", label: "โรงพยาบาลที่รักษาประจำ / แพทย์เจ้าของไข้", placeholder: "เช่น รพ.ศิริราช · นพ.สมชาย" },
-    { key: "admit_from", label: "รับมาจาก", options: ["บ้าน", "โรงพยาบาล", "สถานดูแลอื่น"] },
     { key: "arrive_by", label: "ผู้รับบริการมาโดย", options: ["ญาตินำส่งเอง", "รถพยาบาลไปรับจาก", "มาเอง", "อื่น ๆ"] },
     { key: "arrive_note", label: "รายละเอียดการมา", placeholder: "เช่น รถ รพ.กรุงเทพคริสเตียนมาส่ง" },
     { key: "chief_complaint", label: "อาการสำคัญ / ความต้องการสำคัญ", area: true, placeholder: "เช่น ฟื้นฟูร่างกายหลัง Stroke" },
     { key: "chronic_list", label: "โรคประจำตัว", multi: CHRONIC_LIST },
-    { key: "chronic_other", label: "โรคประจำตัวอื่น ๆ", area: true, placeholder: "เช่น Hypothyroid, Neurogenic bladder, OSA on BiPAP ตอนนอน" },
+    { key: "chronic_other", label: "โรคประจำตัวอื่น ๆ", showIf: ["chronic_list", "อื่น ๆ"], area: true, placeholder: "เช่น Hypothyroid, Neurogenic bladder, OSA on BiPAP ตอนนอน" },
     { key: "allergy_drug", label: "ประวัติการแพ้ยา", placeholder: "ปฏิเสธ หรือระบุชื่อยาและอาการ" },
     { key: "allergy_food", label: "ประวัติการแพ้อาหาร", placeholder: "ปฏิเสธ หรือระบุ" },
     { key: "present_illness", label: "ประวัติการเจ็บป่วยปัจจุบัน", area: true },
@@ -125,17 +135,51 @@ export function admValue(f: AdmField, d: Record<string, string | undefined>) {
   return v && f.unit ? `${v} ${f.unit}` : v;
 }
 /**
- * ผลตรวจรายบุคคล (หน้าแยกในกลุ่มข้อมูลทั่วไป · 9 ธ.ค. 2569): แต่ละครั้ง = วันที่ หัวข้อ รูป (ไม่เกิน 6 รูป) บันทึก · TMSE มีคะแนน 0–30
- *  บันทึก: พยาบาล (สิทธิ์เขียนบันทึกพยาบาล) และนักกายภาพ · ลบได้: ผู้บันทึก / ผู้จัดการสาขา
+ * ผลตรวจรายบุคคล (หน้าแยกในกลุ่มข้อมูลทั่วไป · 9 ธ.ค. 2569): แต่ละครั้ง = วันที่ หัวข้อ รูป (ไม่เกิน 6 รูป) บันทึก · TMSE ติ๊กรายข้อตามแบบประเมิน รวม 0–30
+ *  บันทึก: พยาบาล (สิทธิ์เขียนบันทึกพยาบาล) และนักบำบัด · ลบได้: ผู้บันทึก / ผู้จัดการสาขา
  */
 export type RecordKind = "tmse" | "lab" | "xray";
 export const RECORDS: Record<RecordKind, { tab: string; title: string; titleLabel: string; titlePh: string; hint: string; score?: { max: number; cut: number; low: string } }> = {
   tmse: { tab: "ความจำ (TMSE)", title: "การรับรู้และความจำ (TMSE)", titleLabel: "หัวข้อ", titlePh: "เช่น ประเมินแรกรับ · ประเมินซ้ำ 3 เดือน",
-    hint: "Thai Mental State Examination 30 คะแนน · ถ่ายรูปแบบประเมินแนบไว้", score: { max: 30, cut: 23, low: "23 คะแนนลงไป = สงสัยภาวะสมองเสื่อม ควรปรึกษาแพทย์" } },
+    hint: "Thai Mental State Examination 30 คะแนน · ติ๊กตามแบบประเมิน ระบบรวมคะแนนให้", score: { max: 30, cut: 23, low: "23 คะแนนลงไป = สงสัยภาวะสมองเสื่อม ควรปรึกษาแพทย์" } },
   lab: { tab: "ผลแลป", title: "ผลแลป", titleLabel: "รายการตรวจ", titlePh: "เช่น CBC, BUN/Cr, Electrolyte, HbA1c", hint: "ถ่ายรูปใบผลแลปแนบ · บันทึกค่าที่ผิดปกติ" },
   xray: { tab: "X-ray", title: "X-ray", titleLabel: "ตำแหน่ง / ชนิด", titlePh: "เช่น Chest PA, Lt. hip", hint: "ถ่ายรูปฟิล์มหรือผลอ่าน · บันทึกผลอ่านของแพทย์" },
 };
 export const RECORD_KINDS = Object.keys(RECORDS) as RecordKind[];
+/**
+ * แบบประเมิน TMSE (Thai Mental State Examination · กลุ่มฟื้นฟูสมรรถภาพสมอง 2536) 6 ด้าน รวม 30 คะแนน · ข้อละ 1 คะแนน
+ *  ติ๊กข้อที่ตอบถูก/ทำได้ → รวมคะแนนอัตโนมัติ · 23 ลงไป = สงสัยภาวะสมองเสื่อม
+ *  ไม่มีคอลัมน์เก็บรายข้อ: เก็บคะแนนรวมใน score และสรุปรายด้าน + ข้อที่ทำไม่ได้ไว้ต้นบันทึก (tmseSummary)
+ */
+export const TMSE: { th: string; en: string; how: string; items: { q: string; s: string }[] }[] = [
+  { th: "การรับรู้สถานที่และเวลา", en: "Orientation", how: "ถามทีละข้อ ตอบถูกได้ข้อละ 1 คะแนน", items: [
+    { q: "วันนี้วันอะไร (จันทร์ – อาทิตย์)", s: "วัน" }, { q: "วันนี้วันที่เท่าไร", s: "วันที่" }, { q: "เดือนนี้เดือนอะไร", s: "เดือน" },
+    { q: "ขณะนี้เป็นช่วงไหนของวัน (เช้า กลางวัน บ่าย เย็น กลางคืน)", s: "ช่วงเวลา" }, { q: "ที่นี่ที่ไหน", s: "สถานที่" }, { q: "คนในภาพนี้มีอาชีพอะไร", s: "อาชีพในภาพ" } ] },
+  { th: "การจดจำ", en: "Registration", how: "บอกชื่อของ 3 อย่าง ให้พูดตามทันที (บอกว่าจะถามซ้ำภายหลัง)", items: [
+    { q: "ต้นไม้", s: "จำ: ต้นไม้" }, { q: "รถยนต์", s: "จำ: รถยนต์" }, { q: "มือ", s: "จำ: มือ" } ] },
+  { th: "ความตั้งใจ", en: "Attention", how: "ให้บอกวันในสัปดาห์ย้อนหลัง เริ่มจากวันเสาร์ ถูกได้วันละ 1 คะแนน", items: [
+    { q: "วันเสาร์", s: "ย้อน: เสาร์" }, { q: "วันศุกร์", s: "ย้อน: ศุกร์" }, { q: "วันพฤหัสบดี", s: "ย้อน: พฤหัสบดี" }, { q: "วันพุธ", s: "ย้อน: พุธ" }, { q: "วันอังคาร", s: "ย้อน: อังคาร" } ] },
+  { th: "การคำนวณ", en: "Calculation", how: "100 ลบ 7 ไปเรื่อย ๆ 3 ครั้ง ถูกครั้งละ 1 คะแนน", items: [
+    { q: "93", s: "ลบ 7 ครั้งที่ 1" }, { q: "86", s: "ลบ 7 ครั้งที่ 2" }, { q: "79", s: "ลบ 7 ครั้งที่ 3" } ] },
+  { th: "ภาษา", en: "Language", how: "ข้อละ 1 คะแนน", items: [
+    { q: "ชี้ที่นาฬิกาข้อมือ ถามว่าสิ่งนี้เรียกว่าอะไร", s: "เรียกชื่อนาฬิกา" }, { q: "ชี้ที่เสื้อ ถามว่าสิ่งนี้เรียกว่าอะไร", s: "เรียกชื่อเสื้อ" },
+    { q: "พูดตาม \"ยายพาหลานไปซื้อขนมที่ตลาด\"", s: "พูดตาม" },
+    { q: "ทำตามคำสั่ง: หยิบกระดาษด้วยมือขวา", s: "คำสั่ง: หยิบด้วยมือขวา" }, { q: "ทำตามคำสั่ง: พับครึ่ง", s: "คำสั่ง: พับครึ่ง" }, { q: "ทำตามคำสั่ง: ส่งกระดาษให้ผู้ตรวจ", s: "คำสั่ง: ส่งให้ผู้ตรวจ" },
+    { q: "อ่านข้อความแล้วทำตาม \"หลับตา\"", s: "อ่านแล้วหลับตา" }, { q: "วาดภาพให้เหมือนภาพตัวอย่าง", s: "วาดภาพ" },
+    { q: "กล้วยกับส้มเหมือนกันอย่างไร (เป็นผลไม้)", s: "กล้วย–ส้ม" }, { q: "แมวกับสุนัขเหมือนกันอย่างไร (เป็นสัตว์)", s: "แมว–สุนัข" } ] },
+  { th: "การระลึก", en: "Recall", how: "ถามชื่อของ 3 อย่างที่ให้จำไว้ ตอบถูกข้อละ 1 คะแนน", items: [
+    { q: "ต้นไม้", s: "ระลึก: ต้นไม้" }, { q: "รถยนต์", s: "ระลึก: รถยนต์" }, { q: "มือ", s: "ระลึก: มือ" } ] },
+];
+/** รหัสข้อ "หมวด.ข้อ" เช่น "0.3" */
+export const TMSE_IDS = TMSE.flatMap((g, i) => g.items.map((_, k) => `${i}.${k}`));
+/** สรุปผล TMSE ไว้ต้นบันทึก: คะแนนรายด้าน + ข้อที่ทำไม่ได้ */
+export function tmseSummary(ok: string[]) {
+  const has = new Set(ok);
+  const per = TMSE.map((g, i) => `${g.th} ${g.items.filter((_, k) => has.has(`${i}.${k}`)).length}/${g.items.length}`).join(" · ");
+  const miss = TMSE.flatMap((g, i) => g.items.filter((_, k) => !has.has(`${i}.${k}`)).map((x) => x.s));
+  return `TMSE ${has.size}/30 · ${per}${miss.length ? `
+ข้อที่ทำไม่ได้: ${miss.join(", ")}` : ""}`;
+}
 export type ResidentRecord = { id: string; kind: RecordKind; date: string | null; title: string | null; score: number | null; note: string | null; author: string | null; at: string; n: number; mine?: boolean };
 
 export const ADMISSION_FIELDS = ADMISSION.flatMap((s) => s.fields);

@@ -1,13 +1,13 @@
 "use client";
 import { courseHandoff } from "@/lib/handoff";
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Icon from "../Icon";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
 import { can, canNurseNote } from "@/lib/perms";
 import { ROLE_INFO, Role } from "@/lib/roles";
 import { money } from "@/lib/billing";
-import { ADMISSION, admValue, AdmField, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, SupplyItem } from "@/lib/clinic";
+import { ADMISSION, admShown, admValue, AdmField, CHRONIC_OTHER, MULTI_TH, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, SupplyItem } from "@/lib/clinic";
 import { DataTable, Field, Modal } from "../ui";
 import { SearchSelect } from "../SearchSelect";
 import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
@@ -15,14 +15,15 @@ import PhysioAssign from "./PhysioAssign";
 import PhysioRecordModal, { RecordTarget } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
 import PhysioCloseCourse, { CloseTarget } from "./PhysioCloseCourse";
-import { courseOptText, fillFromCourse, physioCourses } from "@/lib/priceList";
+import { courseOpt, fillFromCourse, physioCourses } from "@/lib/priceList";
+import PickList from "../PickList";
 import { usePriceList } from "@/lib/usePrices";
 import { closedInfo, PhysioBoard, PhysioCase, PhysioHistory, schedText, teamText } from "@/lib/physio";
 import { fetchVitalDue, notifyIntake, notifyVitalDue, PresetKey, saveVitalPlan, suggestPlan, VITAL_ITEMS, VITAL_PRESETS, VitalKey, VitalPlan } from "@/lib/vitalPlan";
 
 /**
  * งานพยาบาลและกายภาพรายบุคคล (แท็บในหน้าประวัติผู้รับบริการ · ใช้ได้ทั้งระบบจัดการและ KinApp)
- *  admission = ประวัติและประเมินแรกรับ · nursing = Nurse Note / Problem list / ฉีดอินซูลิน · aide = บันทึกผู้ช่วยพยาบาล · physio = คอร์สกายภาพ · supplies = เวชภัณฑ์
+ *  admission = ประวัติและประเมินแรกรับ · nursing = Nurse Note / Problem list / ฉีดอินซูลิน · aide = บันทึกผู้ช่วยพยาบาล · physio = คอร์สทีมฟื้นฟู · supplies = เวชภัณฑ์
  */
 export type ClinicalTab = "admission" | "nursing" | "aide" | "physio" | "supplies";
 const SHIFTS = ["เวรเช้า", "เวรดึก"];
@@ -71,21 +72,27 @@ function AdmInput({ f, d, set }: { f: AdmField; d: Record<string, string>; set: 
   if (f.gcs) return (
     <div className="md:col-span-2 space-y-3">
       <p className="text-sm font-medium text-gold-800">{f.label}</p>
+      {/* ช่องติ๊กคะแนน: แต่ละหมวดติ๊กได้ 1 ข้อ (ติ๊กข้อใหม่ = เปลี่ยน · ติ๊กซ้ำ = เอาออก) · คะแนนที่เลือกขึ้นที่หัวกล่อง */}
       <div className="grid gap-3 md:grid-cols-3">{GCS.map((g) => (
-        <div key={g.key} className="rounded-xl border border-cream-300 bg-white p-3" role="radiogroup" aria-label={g.label}>
-          <p className="mb-1.5 text-sm font-semibold text-gold-900">{g.label}</p>
+        <div key={g.key} className={`rounded-xl border bg-white p-3 ${d[g.key] ? "border-gold-500" : "border-cream-300"}`} role="radiogroup" aria-label={g.label}>
+          <p className="mb-1.5 flex items-center justify-between text-sm font-semibold text-gold-900"><span>{g.label}</span>
+            <span className={`rounded-md px-2 py-0.5 tabular-nums ${d[g.key] ? "bg-gold-700 text-white" : "bg-cream-100 text-gold-400"}`}>{d[g.key] || "–"}</span></p>
           {g.items.map(([n, t]) => { const on = d[g.key] === String(n); return (
             <button key={n} type="button" role="radio" aria-checked={on} onClick={() => set({ [g.key]: on ? "" : String(n) })}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition ${on ? "bg-gold-700 font-medium text-white" : "text-gold-800 hover:bg-cream-100"}`}>
-              <span>{t}</span><b className="tabular-nums">{n}</b></button>); })}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition ${on ? "bg-cream-100 font-medium text-gold-900" : "text-gold-800 hover:bg-cream-50"}`}>
+              <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 text-[13px] leading-none ${on ? "border-gold-700 bg-gold-700 text-white" : "border-gold-300 bg-white"}`}>{on ? "✓" : ""}</span>
+              <span className="flex-1">{t}</span><b className="tabular-nums">{n}</b></button>); })}
         </div>))}</div>
       <p className="text-sm text-gold-700">คะแนนรวม: <b className="text-gold-900">{gcsText(d) || "ยังไม่ได้ประเมิน"}</b></p>
     </div>);
   if (f.multi) { const on = v ? v.split(", ") : []; return (
     <Field label={f.label} className="md:col-span-2">
-      <div className="flex flex-wrap gap-1.5">{f.multi.map((o) => { const x = on.includes(o); return (
-        <button key={o} type="button" aria-pressed={x} onClick={() => set({ [f.key]: (x ? on.filter((y) => y !== o) : o === "ไม่มี" ? [o] : [...on.filter((y) => y !== "ไม่มี"), o]).filter((y) => f.multi!.includes(y)).sort((a, b) => f.multi!.indexOf(a) - f.multi!.indexOf(b)).join(", ") })}
-          className={`rounded-full border px-3 py-1.5 text-sm transition ${x ? "border-gold-700 bg-gold-700 font-medium text-white" : "border-cream-300 bg-white text-gold-700 hover:border-gold-300"}`}>{x ? "✓ " : ""}{o}</button>); })}</div>
+      {/* ช่องติ๊กเรียงเป็นตาราง (มือถือ 2 คอลัมน์ · คอม 4) ความกว้างเท่ากัน · ตัวย่อมีคำไทยกำกับ · "ไม่มี" ติ๊กแล้วล้างข้ออื่น */}
+      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4">{f.multi.map((o) => { const x = on.includes(o); return (
+        <button key={o} type="button" role="checkbox" aria-checked={x} onClick={() => set({ [f.key]: (x ? on.filter((y) => y !== o) : o === "ไม่มี" ? [o] : [...on.filter((y) => y !== "ไม่มี"), o]).filter((y) => f.multi!.includes(y)).sort((a, b) => f.multi!.indexOf(a) - f.multi!.indexOf(b)).join(", ") })}
+          className={`flex min-h-[46px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition ${x ? "border-gold-700 bg-cream-100" : "border-cream-300 bg-white hover:border-gold-300"}`}>
+          <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 text-[13px] leading-none ${x ? "border-gold-700 bg-gold-700 text-white" : "border-gold-300 bg-white"}`}>{x ? "✓" : ""}</span>
+          <span className="min-w-0 leading-tight"><span className={`block text-sm ${x ? "font-semibold text-gold-900" : "text-gold-800"}`}>{o}</span>{MULTI_TH[o] && <span className="block text-[11.5px] text-gold-500">{MULTI_TH[o]}</span>}</span></button>); })}</div>
     </Field>); }
   if (f.calc) return <Field label={f.label}><input value={bmiText(d.vs_bw, d.vs_ht)} readOnly placeholder="คำนวณจากน้ำหนักและส่วนสูง" className="bg-cream-50" /></Field>;
   return (
@@ -116,8 +123,11 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
   const extra = [c.chronic, ca?.regular_meds].filter((x) => ok(x)).join(" ");
   const open = () => {
     // โรคประจำตัวในทะเบียน (ยังไม่เคยกรอกในแบบประเมิน) → เติมช่องโรคประจำตัวอื่น ๆ ให้ก่อน
-    const chronic: Record<string, string> = !data.chronic_list && !data.chronic_other && ok(c.chronic) ? { chronic_other: c.chronic! } : {};
-    setEdit({ ...ADM_DEFAULTS, ...fromContract, ...chronic, ...data }); setPicked({}); setVp(null);
+    const chronic: Record<string, string> = !data.chronic_list && !data.chronic_other && ok(c.chronic) ? { chronic_list: CHRONIC_OTHER, chronic_other: c.chronic! } : {};
+    const d0: Record<string, string> = { ...ADM_DEFAULTS, ...fromContract, ...chronic, ...data };
+    // แบบเก่ามีโรคประจำตัวอื่น ๆ แต่ยังไม่ได้ติ๊ก "อื่น ๆ" → ติ๊กให้ ช่องกรอกจะได้แสดง
+    if ((d0.chronic_other ?? "").trim() && !(d0.chronic_list ?? "").split(", ").includes(CHRONIC_OTHER)) d0.chronic_list = [...(d0.chronic_list ? d0.chronic_list.split(", ").filter((x) => x !== "ไม่มี") : []), CHRONIC_OTHER].join(", ");
+    setEdit(d0); setPicked({}); setVp(null);
     fetchVitalDue({ id }).then((d) => { const r = d.items[0]; setVp(r ? { can: d.canEdit, custom: !!r.custom, by: r.by ?? null, plan: r.plan } : null); }).catch(() => setVp(null));
   };
   useEffect(() => { if (autoEdit) { open(); onAutoDone?.(); } }, [autoEdit]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -127,7 +137,7 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
     if (!edit || saving) return;
     setSaving(true);
     try {
-      await clinic({ op: "admission", residentId: id, data: { ...edit, vs_bmi: bmiText(edit.vs_bw, edit.vs_ht) } });
+      await clinic({ op: "admission", residentId: id, data: { ...edit, vs_bmi: bmiText(edit.vs_bw, edit.vs_ht), ...Object.fromEntries(ADMISSION.flatMap((s) => s.fields).filter((f) => !admShown(f, edit)).map((f) => [f.key, ""])) } });
       let plan = "";
       if (vp?.can) {
         const next = Object.fromEntries(VITAL_ITEMS.map(({ k }) => [k, planOfK(k)])) as VitalPlan;
@@ -181,7 +191,7 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
           {s.title === "หมายเหตุ" && planBox}
           <fieldset className="space-y-3">
             <legend className="mb-2 text-sm font-semibold text-gold-800">{s.title}</legend>
-            <div className={s.fields.every((f) => f.small) ? "grid grid-cols-2 gap-3 md:grid-cols-4" : "form-grid"}>{s.fields.map((f) => <AdmInput key={f.key} f={f} d={edit} set={(p) => setEdit({ ...edit, ...p })} />)}</div>
+            <div className={s.fields.every((f) => f.small) ? "grid grid-cols-2 gap-3 md:grid-cols-4" : "form-grid"}>{s.fields.filter((f) => admShown(f, edit)).map((f) => <AdmInput key={f.key} f={f} d={edit} set={(p) => setEdit({ ...edit, ...p })} />)}</div>
           </fieldset>
         </Fragment>))}</div>}
       </Modal>
@@ -282,7 +292,7 @@ function Nursing({ id, c, reload, onAide, needIntake, onIntake }: P & { onAide?:
   );
 }
 
-/* ---------- คอร์สกายภาพ ---------- */
+/* ---------- ทีมฟื้นฟู (กายภาพบำบัด PT + กิจกรรมบำบัด OT · คอร์สเดียวใช้ร่วมกัน) ---------- */
 function Physio({ id, c, reload, name }: P & { name: string }) {
   const { toast } = useApp();
   const { user } = useSession();
@@ -302,13 +312,13 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
     toast(`ซื้อคอร์สแล้ว · ${buy.name} ${buy.total} ครั้ง${buy.free ? " · ฟรี ใช้ได้ทันที" : " · ออกใบแจ้งหนี้ภายหลังได้ที่เมนูใบแจ้งหนี้และใบเสร็จ"}`);
   };
   const inConsole = typeof window !== "undefined" && !window.location.pathname.startsWith("/staff");
-  // บันทึกกายภาพได้เฉพาะสิทธิ์ "บันทึกกายภาพ" (นักกายภาพ) · จ่ายเคสได้เฉพาะสิทธิ์ "จ่ายเคสกายภาพ"
+  // บันทึกการฟื้นฟูได้เฉพาะสิทธิ์ "บันทึกการฟื้นฟู" (นักบำบัด) · จ่ายเคสได้เฉพาะสิทธิ์ "จ่ายเคสทีมฟื้นฟู"
   const canRecord = can(user, "physio.record"), canAssign = can(user, "physio.assign");
   const [board, setBoard] = useState<PhysioBoard | null>(null);
   const [assign, setAssign] = useState<PhysioCase | null>(null);
   const openAssign = async (courseId: string) => {
     const b: PhysioBoard | null = board ?? await fetch("/api/clinic?op=physio_board", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    if (!b) return toast("โหลดรายชื่อนักกายภาพไม่สำเร็จ");
+    if (!b) return toast("โหลดรายชื่อทีมฟื้นฟูไม่สำเร็จ");
     setBoard(b);
     const x = b.cases.find((k) => k.id === courseId);
     x ? setAssign(x) : toast("คอร์สนี้ใช้ครบแล้วหรือยังไม่พร้อมจ่ายเคส");
@@ -320,7 +330,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   const boss = user?.role === "Branch Admin" || user?.role === "Global Admin" || user?.role === "Cashier";
   const { confirm } = useApp();
   /** ใช้คอร์สได้: คอร์สฟรี หรือออกใบแจ้งหนี้แล้ว */
-  /** สถานะเงินของคอร์ส (บันทึกกายภาพได้ทันทีหลังซื้อ ไม่ต้องรอใบแจ้งหนี้) */
+  /** สถานะเงินของคอร์ส (บันทึกการฟื้นฟูได้ทันทีหลังซื้อ ไม่ต้องรอใบแจ้งหนี้) */
   const payText = (k: { price: number; invoice_id: string | null; paid?: boolean }) => (!k.price ? "" : !k.invoice_id ? "แคชเชียร์ยังไม่ได้ออกใบแจ้งหนี้" : k.paid ? "ชำระแล้ว" : "ออกใบแจ้งหนี้แล้ว · รอชำระ");
   /** ฟอร์มบันทึกเดียวกับ KinApp (สัญญาณชีพ · บันทึกการตรวจรักษา · ผลการทำ) · บันทึกจากระบบจัดการไม่บังคับรูป */
   const [recT, setRecT] = useState<RecordTarget | null>(null);
@@ -329,7 +339,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
     const n = c.notes.find((x) => x.id === h.id);
     const left = (k: { used: number; total: number }) => k.total - k.used > 0;
     const k = c.courses.find((x) => x.id === n?.data.course_id && left(x)) ?? c.courses.find((x) => left(x));
-    if (!k) return toast("ไม่มีคอร์สกายภาพที่ยังเหลือครั้ง · ซื้อคอร์สก่อนจึงบันทึกครั้งใหม่ได้");
+    if (!k) return toast("ไม่มีคอร์สทีมฟื้นฟูที่ยังเหลือครั้ง · ซื้อคอร์สก่อนจึงบันทึกครั้งใหม่ได้");
     setRecT({ courseId: k.id, courseName: k.name, used: k.used, total: k.total, residentName: name, copy: h });
   };
   const openRec = (k: { id: string; name: string; used: number; total: number }) => {
@@ -340,6 +350,14 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   /** ปิดคอร์สที่ใช้ไปแล้วแต่ไม่ทำต่อ (ผู้จัดการสาขา/ผู้บริหาร) */
   const [closeT, setCloseT] = useState<CloseTarget | null>(null);
   const sessions = c.notes.filter((n) => n.kind === "physio");
+  /** ดูบันทึกเฉพาะคอร์ส ("" = ทุกคอร์ส) · ชื่อคอร์สซ้ำกันได้ (ซื้อคอร์สเดิมอีกรอบ) จึงบอกวันที่ซื้อกำกับ */
+  const [courseF, setCourseF] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const nOf = (courseId: string) => sessions.filter((n) => n.data.course_id === courseId).length;
+  const noCourseN = sessions.filter((n) => !n.data.course_id || !c.courses.some((k) => k.id === n.data.course_id)).length;
+  const courseName = (k: { name: string; status?: string | null }) => (k.status === "ปิดคอร์ส" ? closedInfo(k.name)?.base ?? k.name : k.name);
+  const shownSessions = !courseF ? sessions : courseF === "-" ? sessions.filter((n) => !n.data.course_id || !c.courses.some((k) => k.id === n.data.course_id)) : sessions.filter((n) => n.data.course_id === courseF);
+  const viewCourse = (courseId: string) => { setCourseF(courseId); requestAnimationFrame(() => listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })); };
   /** บันทึก (clinical_notes) + การเช็คอิน → รูปแบบเดียวกับประวัติ (การ์ด) · แก้ได้ถึง = เวลาบันทึก + 7 วัน */
   const toHist = (n: (typeof sessions)[number]): PhysioHistory => {
     const v = c.visits?.find((x) => x.note_id === n.id), d = n.data, s2 = (x: unknown) => (typeof x === "string" && x ? x : null);
@@ -348,7 +366,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
     return { id: n.id, title: n.title, body: n.body, author: n.author, at: n.at, pain: s2(d.pain), mobility: s2(d.mobility), plan: s2(d.plan),
       activities: Array.isArray(d.activities) ? (d.activities as string[]) : null, visit_id: v?.id ?? null, checkin: v?.checkin ?? null, done: v?.done ?? null,
       minutes: typeof d.minutes_fixed === "number" ? d.minutes_fixed : v?.minutes ?? (typeof d.minutes === "number" ? d.minutes : null), work_n: v?.work_n ?? null,
-      vitals: (d.vitals as PhysioHistory["vitals"]) ?? null, cc: s2(d.cc), pe: s2(d.pe), dx: s2(d.dx), ix: s2(d.ix), goal: s2(d.goal), when: s2(d.when), edited: s2(d.edited_at), edited_by: s2(d.edited_by), edit_until: until };
+      disc: d.disc === "OT" ? "OT" : "PT", vitals: (d.vitals as PhysioHistory["vitals"]) ?? null, cc: s2(d.cc), pe: s2(d.pe), dx: s2(d.dx), ix: s2(d.ix), goal: s2(d.goal), when: s2(d.when), edited: s2(d.edited_at), edited_by: s2(d.edited_by), edit_until: until };
   };
   // ทำกายภาพโดยยังไม่มีคอร์ส (หลังซื้อคอร์สล่าสุด) · เตือนให้แจ้งญาติเปิดคอร์ส
   const key = (at: string) => at.replace(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}).*$/, "$3$2$1$4$5"); // "DD/MM/YYYY HH:MM" → เรียงตามเวลาได้
@@ -356,6 +374,8 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   const free = sessions.filter((n) => n.data.nocourse && key(n.at) >= lastBuy).length;
   const active = c.courses.some((k) => k.total - k.used > 0);
   const waiting = c.courses.some((k) => k.total - k.used > 0 && k.price > 0 && !k.invoice_id);
+  /** ครั้งที่ใช้ของคอร์สแยก PT/OT (บันทึกเก่าไม่มีป้าย = PT) */
+  const discN = (courseId: string) => { const xs = sessions.filter((n) => n.data.course_id === courseId); const ot = xs.filter((n) => n.data.disc === "OT").length; return { pt: xs.length - ot, ot }; };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -364,29 +384,32 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
           {canSell && <button className="btn-primary !py-2" onClick={() => setBuy({ name: "กายภาพบำบัด (ครั้งละ 60 นาที)", total: "10", price: "", free: false, why: "" })}><Icon name="plus" className="h-4 w-4" /> ซื้อคอร์ส</button>}
         </div>
       </div>
-      {free > 0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">ทำกายภาพไปแล้ว {free} ครั้งโดยยังไม่มีคอร์ส · แจ้งญาติเปิดคอร์ส · แคชเชียร์กำหนดราคาครั้งที่ทำไปแล้วตอนออกใบแจ้งหนี้</p>}
-      {!active && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{waiting ? "คอร์สกายภาพยังไม่ได้ออกใบแจ้งหนี้ · แจ้งแคชเชียร์ออกใบที่เมนูใบแจ้งหนี้และใบเสร็จก่อนจึงจะบันทึกกายภาพได้" : <>{c.courses.length ? "คอร์สกายภาพใช้ครบแล้ว" : "ยังไม่มีคอร์สกายภาพ"} · ต้องซื้อคอร์สก่อนจึงจะบันทึกการทำกายภาพได้{canSell ? " · กดปุ่ม ซื้อคอร์ส ด้านบน" : " · แจ้งผู้จัดการสาขาหรือฝ่ายขายให้เปิดคอร์สให้ก่อน"}</>}</p>}
+      {free > 0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">ทีมฟื้นฟูทำไปแล้ว {free} ครั้งโดยยังไม่มีคอร์ส · แจ้งญาติเปิดคอร์ส · แคชเชียร์กำหนดราคาครั้งที่ทำไปแล้วตอนออกใบแจ้งหนี้</p>}
+      {!active && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{waiting ? "คอร์สทีมฟื้นฟูยังไม่ได้ออกใบแจ้งหนี้ · แจ้งแคชเชียร์ออกใบที่เมนูใบแจ้งหนี้และใบเสร็จก่อนจึงจะบันทึกการฟื้นฟูได้" : <>{c.courses.length ? "คอร์สทีมฟื้นฟูใช้ครบแล้ว" : "ยังไม่มีคอร์สทีมฟื้นฟู"} · ต้องซื้อคอร์สก่อนจึงจะบันทึกการฟื้นฟูได้{canSell ? " · กดปุ่ม ซื้อคอร์ส ด้านบน" : " · แจ้งผู้จัดการสาขาหรือฝ่ายขายให้เปิดคอร์สให้ก่อน"}</>}</p>}
       <div className="grid gap-3 md:grid-cols-2">{c.courses.map((k) => {
         const cl = k.status === "ปิดคอร์ส" ? closedInfo(k.name) : null;
-        const left = k.total - k.used, pct = Math.round((k.used / (cl ? cl.total : k.total || 1)) * 100);
+        const left = k.total - k.used, all = cl ? cl.total : k.total || 1, dn = discN(k.id);
+        // แถบสองสี: PT + OT ตามบันทึกจริง · ครั้งที่ใช้ที่ไม่มีบันทึกในหน้านี้ (เกิน 300 รายการ) นับเป็น PT
+        const ptPct = Math.round(((k.used - Math.min(dn.ot, k.used)) / all) * 100), otPct = Math.round((Math.min(dn.ot, k.used) / all) * 100);
         return (
           <section key={k.id} className="profile-box">
             <div className="flex items-start justify-between gap-3"><h4 className="!mb-0">{cl ? cl.base : k.name}</h4><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${k.status === "ปิดคอร์ส" ? "bg-red-50 text-red-800" : left <= 0 ? "bg-cream-200 text-gold-600" : left <= 2 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{k.status === "ปิดคอร์ส" ? "ปิดคอร์สแล้ว" : left <= 0 ? "ครบแล้ว" : `เหลือ ${left} ครั้ง`}</span></div>
             <p className="mt-1 text-xs text-gold-500">ซื้อเมื่อ {k.at} · โดย {k.created_by ?? "-"}{k.price ? ` · ${money(k.price)} บาท · ${payText(k)}` : ""}</p>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-cream-300"><div className="h-full rounded-full bg-gold-600" style={{ width: `${pct}%` }} /></div>
-            <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{cl ? cl.total : k.total} ครั้ง{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
+            <div className="pc-bar" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง · กายภาพบำบัด ${k.used - Math.min(dn.ot, k.used)} · กิจกรรมบำบัด ${Math.min(dn.ot, k.used)}`}><i className="is-pt" style={{ width: `${ptPct}%` }} /><i className="is-ot" style={{ width: `${otPct}%` }} /></div>
+            <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{all} ครั้ง{k.used > 0 ? <> · <span className="pc-key is-pt">PT {k.used - Math.min(dn.ot, k.used)}</span> <span className="pc-key is-ot">OT {Math.min(dn.ot, k.used)}</span></> : null}{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
             {cl && <div className="pc-closed">
               <p><b>ปิดคอร์สแล้ว</b>{cl.by ? <> · โดย <b>{cl.by}</b></> : null}</p>
               {cl.when && <p>{cl.when}</p>}
               <p>เหตุผล: {cl.why}</p>
             </div>}
             {left > 0 && <div className="pa-own">
-              <span>{k.therapist_name ? <><b>{teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates })}</b> · {schedText({ plan_days: k.plan_days ?? null, plan_dates: k.plan_dates })} {k.plan_time}{k.plan_minutes ? ` (${k.plan_minutes} นาที)` : ""}</> : <em>ยังไม่มีนักกายภาพผู้รับผิดชอบ</em>}</span>
+              <span>{k.therapist_name ? <><b>{teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }, k.team_roles)}</b> · {schedText({ plan_days: k.plan_days ?? null, plan_dates: k.plan_dates })} {k.plan_time}{k.plan_minutes ? ` (${k.plan_minutes} นาที)` : ""}</> : <em>ยังไม่มีผู้รับผิดชอบ (ทีมฟื้นฟู)</em>}</span>
               {canAssign && <button type="button" className="row-action" onClick={() => openAssign(k.id)}>{k.therapist_name ? "เปลี่ยน" : "จ่ายเคส"}</button>}
             </div>}
+            {nOf(k.id) > 0 && <button type="button" className="row-action mt-2 inline-flex items-center gap-1" onClick={() => viewCourse(k.id)}><Icon name="doc" className="h-3.5 w-3.5" /> ดูบันทึกของคอร์สนี้ ({nOf(k.id)} ครั้ง)</button>}
             {left > 0 && k.price > 0 && <p className={`pk-pay mt-2 is-${!k.invoice_id ? "none" : k.paid ? "paid" : "open"}`}>{k.paid ? "✓ " : ""}{payText(k)}</p>}
-            {left > 0 && (canRecord ? <button className="btn-soft mt-3 w-full !py-2" onClick={() => openRec(k)}>บันทึกการทำกายภาพ (ใช้ 1 ครั้ง)</button>
-                : <p className="mt-3 rounded-lg bg-cream-50 px-3 py-2 text-xs text-gold-600">บันทึกกายภาพได้เฉพาะนักกายภาพ{k.therapist_name ? ` (${k.therapist_name})` : ""}</p>)}
+            {left > 0 && (canRecord ? <button className="btn-soft mt-3 w-full !py-2" onClick={() => openRec(k)}>บันทึกการฟื้นฟู (ใช้ 1 ครั้ง)</button>
+                : <p className="mt-3 rounded-lg bg-cream-50 px-3 py-2 text-xs text-gold-600">บันทึกได้เฉพาะทีมฟื้นฟู (นักกายภาพบำบัด · นักกิจกรรมบำบัด){k.therapist_name ? ` · ผู้รับผิดชอบ ${k.therapist_name}` : ""}</p>)}
             {canSell && k.used > 0 && left > 0 && <button type="button" className="row-action danger mt-2" onClick={() => setCloseT({ id: k.id, name: k.name, used: k.used, total: k.total, resident: name, billed: !!k.invoice_id,
               team: k.therapist_name ? teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }) : undefined })}>ปิดคอร์ส (ไม่ทำต่อ)</button>}
             {canSell && k.used === 0 && !k.invoice_id && <button className="row-action danger mt-2" onClick={() => confirm({ title: "ยกเลิกคอร์ส", danger: true, okLabel: "ยกเลิกคอร์ส", message: `ยกเลิกคอร์ส ${k.name} ${k.total} ครั้ง (ซื้อเมื่อ ${k.at}) ใช่หรือไม่ · ใช้กับคอร์สที่กดซ้ำหรือบันทึกผิด`, onOk: () => run(toast, { op: "course_cancel", courseId: k.id }, `ยกเลิกคอร์สแล้ว · ${k.name}`, reload) })}>ยกเลิกคอร์ส</button>}
@@ -395,29 +418,38 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
           </section>
         );
       })}</div>
-      <div><h4 className="profile-sub">{c.meta ? "วันที่ทำกายภาพ" : "ประเมินและ Progress note"}</h4>
-        {c.meta && <p className="mb-2 text-xs text-gold-500">แสดงครั้งที่ วันเวลา และนักกายภาพ · เนื้อหาการรักษาดูได้เฉพาะทีมดูแลและนักกายภาพ</p>}
-        <PhysioSessions items={sessions.map(toHist)} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={c.meta ? undefined : (h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
+      <div ref={listRef} className="scroll-mt-4"><h4 className="profile-sub">{c.meta ? "วันที่ทำ (ทีมฟื้นฟู)" : "ประเมินและ Progress note"}</h4>
+        {(c.courses.length > 1 || (c.courses.length > 0 && noCourseN > 0)) && sessions.length > 0 && <div className="ps-course">
+          <span>คอร์ส</span>
+          <PickList value={courseF} onChange={setCourseF} aria-label="เลือกดูบันทึกตามคอร์ส" title="เลือกคอร์ส" options={[
+            { value: "", title: "ทุกคอร์ส", badge: String(sessions.length) },
+            ...c.courses.map((k) => ({ value: k.id, title: courseName(k), sub: `ซื้อเมื่อ ${k.at.slice(0, 10)} · ใช้ไป ${k.used}/${k.status === "ปิดคอร์ส" ? closedInfo(k.name)?.total ?? k.total : k.total} ครั้ง${k.status === "ปิดคอร์ส" ? " · ปิดคอร์สแล้ว" : k.total - k.used <= 0 ? " · ครบแล้ว" : ""}`, badge: String(nOf(k.id)), tone: nOf(k.id) ? undefined : ("muted" as const) })),
+            ...(noCourseN ? [{ value: "-", title: "ทำโดยไม่มีคอร์ส", badge: String(noCourseN), tone: "warn" as const }] : []),
+          ]} />
+          {courseF && <button type="button" className="row-action" onClick={() => setCourseF("")}>ดูทุกคอร์ส</button>}
+        </div>}
+        {c.meta && <p className="mb-2 text-xs text-gold-500">แสดงครั้งที่ วันเวลา และผู้ทำ · เนื้อหาการรักษาดูได้เฉพาะทีมดูแลและทีมฟื้นฟู</p>}
+        <PhysioSessions key={courseF || "all"} items={shownSessions.map(toHist)} empty={courseF ? "คอร์สนี้ยังไม่มีบันทึก" : undefined} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={c.meta ? undefined : (h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
           setRecT({ courseId: k?.id ?? "", courseName: k?.name ?? h.title ?? "", used: k?.used ?? 0, total: k?.total ?? 0, residentName: name, edit: h }); }} /></div>
       <PhysioAssign c={assign} cases={board?.cases ?? []} therapists={board?.therapists ?? []} blocks={board?.blocks} hours={board?.hours} today={board?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10)}
         doneToday={!!assign && !!board?.today.some((t) => t.course_id === assign.id)} onClose={() => setAssign(null)} onSaved={() => { setBoard(null); reload(); }} />
 
-      <Modal open={!!buy} title="ซื้อคอร์สกายภาพ" onClose={() => setBuy(null)}
+      <Modal open={!!buy} title="ซื้อคอร์สทีมฟื้นฟู" onClose={() => setBuy(null)}
         footer={<><button className="btn-soft" onClick={() => setBuy(null)}>ยกเลิก</button>
           {buy && !buy.free && inConsole ? <>
             <button className="btn-soft" onClick={() => buyCourse(false)}>บันทึกคอร์สอย่างเดียว</button>
             <button className="btn-primary" onClick={() => buyCourse(true)}>บันทึกคอร์สและออกใบแจ้งหนี้</button>
           </> : <button className="btn-primary" onClick={() => buyCourse(false)}>บันทึกคอร์ส</button>}</>}>
         {buy && <div className="form-grid">
-          {ptCourses.length > 0 && <Field label="เลือกคอร์สจากใบราคา" className="md:col-span-2"><select value={buy.code ?? ""} onChange={(e) => {
-            const p = ptCourses.find((x) => x.code === e.target.value);
+          {ptCourses.length > 0 && <Field label="เลือกคอร์สจากใบราคา" className="md:col-span-2"><PickList value={buy.code ?? ""} aria-label="เลือกคอร์สจากใบราคา" onChange={(v) => {
+            const p = ptCourses.find((x) => x.code === v);
             setBuy(p ? { ...buy, code: p.code, ...fillFromCourse(p, buy.total) } : { ...buy, code: "" });
-          }}><option value="">คอร์สอื่น (พิมพ์ชื่อและราคาเอง)</option>{ptCourses.map((p) => <option key={p.code} value={p.code}>{courseOptText(p)}</option>)}</select>
+          }} options={[{ value: "", title: "คอร์สอื่น", sub: "พิมพ์ชื่อและราคาเอง", tone: "muted" }, ...ptCourses.map(courseOpt)]} />
             <p className="field-hint">เลือกแล้วระบบเติมชื่อ จำนวนครั้ง และราคาให้ · แก้ได้ถ้าตกลงราคาพิเศษ · ไม่มีในใบราคา เลือก "คอร์สอื่น" แล้วพิมพ์เองด้านล่าง</p></Field>}
           <Field label={buy.code ? "ชื่อคอร์ส (เติมจากใบราคา · แก้ได้)" : "ชื่อคอร์ส · พิมพ์เอง"} className="md:col-span-2"><input value={buy.name} onChange={(e) => setBuy({ ...buy, name: e.target.value })} /></Field>
           <Field label="จำนวนครั้ง"><input type="number" min={1} value={buy.total} onChange={(e) => setBuy({ ...buy, total: e.target.value })} /></Field>
           <Field label="ราคาคอร์ส (บาท)" required={!buy.free}><input type="number" min={0} value={buy.free ? "" : buy.price} disabled={buy.free} onChange={(e) => setBuy({ ...buy, price: e.target.value })} placeholder="เช่น 8000" />
-            <p className="field-hint">บันทึกแล้วนักกายภาพเริ่มทำได้เลย · ถ้าจะเก็บเงินตอนนี้ กด &quot;บันทึกคอร์สและออกใบแจ้งหนี้&quot;</p></Field>
+            <p className="field-hint">บันทึกแล้วทีมฟื้นฟูเริ่มทำได้เลย · ถ้าจะเก็บเงินตอนนี้ กด &quot;บันทึกคอร์สและออกใบแจ้งหนี้&quot;</p></Field>
           {boss && <label className="md:col-span-2 flex items-center gap-2 text-sm text-gold-700"><input type="checkbox" className="!h-4 !w-4 !min-h-0" checked={buy.free} onChange={(e) => setBuy({ ...buy, free: e.target.checked })} /> ให้คอร์สนี้ฟรี (ระบุเหตุผล)</label>}
           {buy.free && <Field label="เหตุผลที่ให้ฟรี" required className="md:col-span-2"><input value={buy.why} onChange={(e) => setBuy({ ...buy, why: e.target.value })} placeholder="เช่น โปรโมชันเปิดสาขา, ทดลองครั้งแรก" /></Field>}
         </div>}

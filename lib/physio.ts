@@ -1,8 +1,10 @@
 /**
- * งานกายภาพ: จ่ายเคส (คอร์ส → นักกายภาพ + วัน/เวลา) คิววันนี้ และตารางสัปดาห์
- *  ใช้ร่วมกันทั้งหน้า "ตารางกายภาพ" (ระบบจัดการ) KinApp ของนักกายภาพ และ /api/clinic
+ * งานกายภาพ: จ่ายเคส (คอร์ส → นักบำบัด + วัน/เวลา) คิววันนี้ และตารางสัปดาห์
+ *  ใช้ร่วมกันทั้งหน้า "ตารางทีมฟื้นฟู" (ระบบจัดการ) KinApp ของนักบำบัด และ /api/clinic
  */
-export type PhysioNote = { at: string; author: string | null; title: string | null; body: string | null; pain: string | null; plan: string | null; mobility: string | null; cc?: string | null; dx?: string | null };
+import type { Disc } from "./roles";
+export type { Disc };
+export type PhysioNote = { at: string; author: string | null; title: string | null; body: string | null; pain: string | null; plan: string | null; mobility: string | null; cc?: string | null; dx?: string | null; disc?: Disc | null };
 /** คอร์สที่ยังใช้ได้ (ยังเหลือครั้ง) พร้อมผู้รับผิดชอบและแผนรายสัปดาห์ */
 export type PhysioCase = {
   id: string; resident_id: string; resident_name: string; branch_name: string; hn?: string | null; room: string | null; bed: string | null;
@@ -12,7 +14,7 @@ export type PhysioCase = {
   therapist_id: string | null; therapist_name: string | null; plan_days: number[] | null; plan_time: string | null; plan_minutes: number | null;
   /** นัดแบบเลือกวันเอง (YYYY-MM-DD) · มีค่า = ใช้แทน plan_days */
   plan_dates?: string[] | null;
-  /** นักกายภาพหลายคน: คนทำตามวันในสัปดาห์ (dow) และคนทำแทนเฉพาะวัน (date) · ไม่มี = ผู้รับผิดชอบหลักทำทุกนัด */
+  /** นักบำบัดหลายคน: คนทำตามวันในสัปดาห์ (dow) และคนทำแทนเฉพาะวัน (date) · ไม่มี = ผู้รับผิดชอบหลักทำทุกนัด */
   plan_slots?: PlanSlots | null;
   /** บันทึกล่าสุด 3 ครั้ง (ใหม่ก่อน) */
   recent: PhysioNote[];
@@ -35,7 +37,7 @@ export function courseMinutes(c: { price_code?: string | null; name?: string | n
     if (n === 2) return 60;
     if (n >= 11 && n <= 19) return 25;
     if (n >= 21 && n <= 29) return 60;
-    // อ้อมกอด (รายการเฉพาะสาขา): PT-30 กายภาพบำบัดโดยนักกายภาพ = เหมือน PT-02 · PT-31 กายภาพพื้นฐาน = เหมือน PT-01
+    // อ้อมกอด (รายการเฉพาะสาขา): PT-30 กายภาพบำบัดโดยนักบำบัด = เหมือน PT-02 · PT-31 กายภาพพื้นฐาน = เหมือน PT-01
     if (n === 30) return 60;
     if (n === 31) return 30;
   }
@@ -46,7 +48,7 @@ export function courseMinutes(c: { price_code?: string | null; name?: string | n
 export type Slot = { id: string; name: string };
 /** dow: "0"–"6" (0 = อาทิตย์) → คนทำทุกวันนั้น · date: YYYY-MM-DD → คนทำแทนเฉพาะวันนั้น */
 export type PlanSlots = { dow?: Record<string, Slot>; date?: Record<string, Slot>; /** วันที่ยกเลิกนัด (แผนทุกสัปดาห์ · ข้ามเฉพาะวันนั้น) */ skip?: string[];
-  /** นักกายภาพขอคนแทน (วันที่ → ผู้ขอ เหตุผล เวลาไทย) · ล้างเมื่อจัดคนแทน/ยกเลิกนัดวันนั้น */
+  /** นักบำบัดขอคนแทน (วันที่ → ผู้ขอ เหตุผล เวลาไทย) · ล้างเมื่อจัดคนแทน/ยกเลิกนัดวันนั้น */
   req?: Record<string, { by: Slot; reason: string; at: string }>;
   /** นัดเพิ่มเฉพาะวัน (แผนทุกสัปดาห์ · ย้ายนัด/เพิ่มนัดจากปฏิทิน) · เลือกวันเองใช้ plan_dates แทน */
   add?: string[];
@@ -73,40 +75,46 @@ export function teamOf(c: SlotCase): Slot[] {
   const all = [...(c.therapist_id ? [{ id: c.therapist_id, name: c.therapist_name ?? "-" }] : []), ...(c.plan_slots?.team ?? []), ...Object.values(c.plan_slots?.dow ?? {}), ...Object.values(c.plan_slots?.date ?? {})];
   return all.filter((x, k) => all.findIndex((y) => y.id === x.id) === k);
 }
-/** นักกายภาพคนนี้อยู่ในทีมของคอร์สไหม */
+/** นักบำบัดคนนี้อยู่ในทีมของคอร์สไหม */
 export const inCase = (c: SlotCase, tid: string) => teamOf(c).some((t) => t.id === tid);
 /** ทีมเป็นข้อความ เช่น "ก. (หลัก) · ข. ศ." */
-export function teamText(c: SlotCase & { plan_days: number[] | null; plan_dates?: string[] | null }) {
+/** ป้ายสาขาวิชาของคนในทีมฟื้นฟู จากตำแหน่ง (Physio = PT · OT = OT · คนอื่นที่ติ๊กสิทธิ์บันทึก = ไม่มีป้าย) */
+export const discTag = (role?: string | null) => (role === "OT" ? "OT" : role === "Physio" ? "PT" : "");
+/** ชื่อพร้อมป้ายสาขาวิชา สำหรับตัวเลือกแบบข้อความ (option) เช่น "สมชาย · OT" */
+export const nameTag = (t: { name: string; role?: string | null }) => (discTag(t.role) ? `${t.name} · ${discTag(t.role)}` : t.name);
+/** roles = รหัส → ตำแหน่ง (team_roles ของคอร์ส / therapists ของตาราง) · มี = ต่อท้ายชื่อด้วย (PT)/(OT) */
+export function teamText(c: SlotCase & { plan_days: number[] | null; plan_dates?: string[] | null }, roles?: Record<string, string> | null) {
+  const tag = (id: string | null | undefined) => { const t = roles && id ? discTag(roles[id]) : ""; return t ? ` (${t})` : ""; };
   const dow = c.plan_slots?.dow ?? {};
   // ทีม = หลัก + คนประจำวัน + ทีมประจำเคส (ไม่นับคนทำแทนรายวัน) · คนที่ไม่มีวันประจำแสดงแค่ชื่อ
   const others = teamOf({ ...c, plan_slots: { dow, team: c.plan_slots?.team } }).filter((t) => t.id !== c.therapist_id);
-  if (!others.length) return c.therapist_name ?? "";
-  return [c.therapist_name ?? "-", ...others.map((t) => `${t.name} ${WEEK.filter((x) => dow[String(x)]?.id === t.id).map((x) => DAY_TH[x]).join(" ")}`.trim())].join(" · ");
+  if (!others.length) return c.therapist_name ? c.therapist_name + tag(c.therapist_id) : "";
+  return [(c.therapist_name ?? "-") + tag(c.therapist_id), ...others.map((t) => `${t.name} ${WEEK.filter((x) => dow[String(x)]?.id === t.id).map((x) => DAY_TH[x]).join(" ")}`.trim() + tag(t.id))].join(" · ");
 }
 /** cases_all = เคสที่ยังเหลือครั้งทุกสาขา (ภาระงานรวม) */
 export type Therapist = { id: string; name: string; branch: string; role: string; cases_all?: number };
-/** บันทึกกายภาพของวันนี้ (ทำแล้ว) */
-export type PhysioDone = { course_id: string | null; resident_name: string; author: string | null; at: string; pain: string | null };
+/** บันทึกการฟื้นฟูของวันนี้ (ทำแล้ว) */
+export type PhysioDone = { course_id: string | null; resident_name: string; author: string | null; at: string; pain: string | null; disc?: Disc | null };
 /** เช็คอินวันนี้ที่ยังไม่ได้บันทึก (กำลังทำ) · iso = เวลาเช็คอิน UTC */
 export type PhysioVisit = { id: string; course_id: string; therapist_id: string | null; therapist_name: string | null; at: string; iso: string };
 /** บันทึกของฉันย้อนหลัง 90 วัน (ปฏิทิน KinApp) */
 export type PhysioLog = { course_id: string | null; date: string; at: string; title: string | null; resident_name: string };
-/** บันทึกกายภาพ 42 วันล่าสุด (ติดตามการส่งงาน) */
-export type PhysioRecord = { id: string; course_id: string | null; resident_name: string; author: string | null; date: string; at: string; title: string | null; by_id?: string | null };
-/** นักกายภาพที่ทำบันทึกนั้นจริง (รหัสจากเช็คอิน · ไม่มี = เทียบชื่อผู้บันทึก) · ไม่ผูกกับผู้รับผิดชอบเคสปัจจุบัน */
+/** บันทึกการฟื้นฟู 42 วันล่าสุด (ติดตามการส่งงาน) */
+export type PhysioRecord = { id: string; course_id: string | null; resident_name: string; author: string | null; date: string; at: string; title: string | null; by_id?: string | null; disc?: Disc | null };
+/** นักบำบัดที่ทำบันทึกนั้นจริง (รหัสจากเช็คอิน · ไม่มี = เทียบชื่อผู้บันทึก) · ไม่ผูกกับผู้รับผิดชอบเคสปัจจุบัน */
 export const recBy = (d: Pick<PhysioBoard, "therapists">, r: Pick<PhysioRecord, "by_id" | "author">) => r.by_id ?? d.therapists.find((t) => t.name === r.author)?.id ?? null;
-/** นักกายภาพไม่ว่าง (ลา ป่วย ประชุม) · s/e = นาทีของวัน · ว่าง = ทั้งวัน */
+/** นักบำบัดไม่ว่าง (ลา ป่วย ประชุม) · s/e = นาทีของวัน · ว่าง = ทั้งวัน */
 export type PhysioBlock = { id: string; therapist_id: string; therapist_name: string | null; date: string; s: number | null; e: number | null; reason: string | null; by?: string | null };
-/** ช่วงไม่ว่างของนักกายภาพที่ทับเวลา a–e (นาที) ของวันนั้น · ทั้งวัน = ทับเสมอ */
+/** ช่วงไม่ว่างของนักบำบัดที่ทับเวลา a–e (นาที) ของวันนั้น · ทั้งวัน = ทับเสมอ */
 export const blockHit = (blocks: PhysioBlock[] | undefined, tid: string, date: string, a?: number, e?: number) =>
   (blocks ?? []).filter((b) => b.therapist_id === tid && b.date === date && (b.s == null || b.e == null || a == null || e == null || (b.s < e && a < b.e)));
 /** ข้อความช่วงไม่ว่าง เช่น "ลา · ทั้งวัน" "ประชุม · 13:00–15:00" */
 export const blockText = (b: PhysioBlock) => `${b.reason || "ไม่ว่าง"} · ${b.s == null || b.e == null ? "ทั้งวัน" : `${String(Math.floor(b.s / 60)).padStart(2, "0")}:${String(b.s % 60).padStart(2, "0")}–${String(Math.floor(b.e / 60)).padStart(2, "0")}:${String(b.e % 60).padStart(2, "0")}`}`;
-/** เวลางานนักกายภาพ (นาทีของวัน) · days = วันที่เข้างาน (0 = อา. … 6 = ส.) · ไม่มี = ทุกวัน */
+/** เวลางานนักบำบัด (นาทีของวัน) · days = วันที่เข้างาน (0 = อา. … 6 = ส.) · ไม่มี = ทุกวัน */
 export type PhysioHours = { therapist_id: string; s: number; e: number; days: number[] | null };
 /** เวลางานเริ่มต้น (ยังไม่ได้ตั้ง) */
 export const DEFAULT_HOURS = { s: 8 * 60, e: 19 * 60 };
-/** เวลางานของนักกายภาพวันนั้น · null = ไม่เข้างานวันนั้น */
+/** เวลางานของนักบำบัดวันนั้น · null = ไม่เข้างานวันนั้น */
 export const hoursOn = (hours: PhysioHours[] | undefined, tid: string, date: string) => {
   const h = hours?.find((x) => x.therapist_id === tid);
   if (!h) return DEFAULT_HOURS;
@@ -120,12 +128,12 @@ export type PhysioBoard = { hours?: PhysioHours[]; blocks?: PhysioBlock[]; cases
   assigned?: { course_id: string; date: string }[];
   date: string };
 
-/** สถานะนัดกายภาพ (ติดตามการส่งงาน) */
+/** สถานะนัดทีมฟื้นฟู (ติดตามการส่งงาน) */
 export type TrackStatus = "done" | "missed" | "noRecord" | "live" | "todo" | "planned";
 export const TRACK_TEXT: Record<TrackStatus, string> = { done: "ทำแล้ว", missed: "ไม่ได้ทำ", noRecord: "เช็คอินแล้ว ไม่บันทึก", live: "กำลังทำ (เช็คอินแล้ว)", todo: "รอทำวันนี้", planned: "นัดไว้" };
 export type TrackRow = { date: string; time: string; resident: string; therapist: string; therapistId: string | null; status: TrackStatus; at?: string; author?: string; caseId: string | null;
   /** นัดนี้มีคนทำแทน (เฉพาะวัน) */ cover?: boolean;
-  /** นักกายภาพขอคนแทนนัดนี้ (เหตุผล) */ req?: string };
+  /** นักบำบัดขอคนแทนนัดนี้ (เหตุผล) */ req?: string };
 /**
  * นัดทุกนัดในช่วง from–to พร้อมสถานะ · วันที่ผ่านมา: ตามแผนตั้งแต่วันจ่ายเคส (เทียบบันทึกจริง) · วันนี้/ข้างหน้า: ตามแผนจนครบคอร์ส
  *  บันทึกทุกครั้งนับเป็น "ทำแล้ว" (รวมที่ไม่ตรงวันนัด) · ประวัติทุกบันทึกจึงอยู่ในรายการนี้
@@ -163,7 +171,7 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 }
-/** ประวัติการทำกายภาพ 1 ครั้ง (op=physio_history) */
+/** ประวัติการฟื้นฟู 1 ครั้ง (op=physio_history) */
 export type PhysioHistory = { id: string; title: string | null; body: string | null; author: string | null; at: string; pain: string | null; mobility: string | null; plan: string | null;
   /** ADL (Barthel 0–20) ไม่บังคับกรอก */
   adl?: string | null;
@@ -174,6 +182,8 @@ export type PhysioHistory = { id: string; title: string | null; body: string | n
   edit_until?: string | null;
   /** บันทึกการตรวจรักษา (8 ธ.ค. 2569): cc = Subjective · pe = Objective · dx = Diagnosis · ix = Intervention · goal = Goal · plan = Plan */
   vitals: Vitals | null; cc: string | null; pe: string | null; dx: string | null; ix?: string | null; goal?: string | null;
+  /** สาขาวิชา: PT = กายภาพบำบัด · OT = กิจกรรมบำบัด (บันทึกเก่า = PT) */
+  disc?: Disc | null;
   /** วันเวลาที่ทำ ตามที่กรอกในฟอร์ม (YYYY-MM-DD HH:MM) · ไม่มี = ใช้เวลาบันทึก (at) */
   when?: string | null };
 /** รูปเช็คอิน / รูปงาน (i = ลำดับรูปงาน 0–9) */
@@ -213,7 +223,7 @@ export const DAY_FULL = ["อาทิตย์", "จันทร์", "อั�
 export const WEEK = [1, 2, 3, 4, 5, 6, 0];
 export const daysText = (d: number[] | null | undefined) => (d?.length ? WEEK.filter((x) => d.includes(x)).map((x) => DAY_TH[x]).join(" ") : "");
 /**
- * สถานะเงินของคอร์ส (บันทึกกายภาพได้ทุกสถานะ · แสดงให้รู้เท่านั้น)
+ * สถานะเงินของคอร์ส (บันทึกการฟื้นฟูได้ทุกสถานะ · แสดงให้รู้เท่านั้น)
  *  free = คอร์สฟรี · none = แคชเชียร์ยังไม่ได้ออกใบแจ้งหนี้ · open = ออกใบแล้ว รอชำระ · paid = ชำระแล้ว
  */
 export type PayState = "free" | "none" | "open" | "paid";
@@ -243,7 +253,7 @@ function sharesDay(a: Sched, b: Sched) {
 }
 /** ข้อความแผนนัด เช่น "จ. พ. ศ." หรือ "เลือกวันเอง 6 วัน" */
 export const schedText = (c: { plan_days: number[] | null; plan_dates?: string[] | null }) => (c.plan_dates?.length ? `เลือกวันเอง ${c.plan_dates.length} วัน` : daysText(c.plan_days));
-/** เคสของนักกายภาพคนเดียวกันที่เวลาทับกัน (วันเดียวกัน ช่วงเวลาซ้อน) */
+/** เคสของนักบำบัดคนเดียวกันที่เวลาทับกัน (วันเดียวกัน ช่วงเวลาซ้อน) */
 export function clashes(cases: PhysioCase[], therapistId: string, sched: Sched, time: string, minutes: number, self?: string) {
   if (!therapistId || !time) return [];
   const a = mins(time), b = a + minutes;
@@ -257,7 +267,7 @@ function perWeek(c: { plan_days: number[] | null; plan_dates?: string[] | null }
   return Math.min(7, s.length / Math.max(1, Math.ceil(span / 7)));
 }
 /**
- * ส่วนของแผนที่นักกายภาพคนนี้ทำ (หาเวลาชน / ภาระงาน) · null = ไม่มีนัดของคนนี้
+ * ส่วนของแผนที่นักบำบัดคนนี้ทำ (หาเวลาชน / ภาระงาน) · null = ไม่มีนัดของคนนี้
  *  เลือกวันเอง = เฉพาะวันที่ที่คนนี้ทำ · ทุกสัปดาห์ = เฉพาะวันในสัปดาห์ที่คนนี้ทำ (คนทำแทนรายวันดูที่หน้าต่างนัดนั้น)
  */
 export function schedFor(c: SlotCase & { plan_days: number[] | null; plan_dates?: string[] | null }, tid: string): Sched | null {
@@ -266,7 +276,7 @@ export function schedFor(c: SlotCase & { plan_days: number[] | null; plan_dates?
   const add = (c.plan_slots?.add ?? []).filter((d) => whoOn(c, d)?.id === tid);
   return days.length || add.length ? { days, add, skip: c.plan_slots?.skip } : null;
 }
-/** ภาระงานต่อสัปดาห์ของนักกายภาพ: จำนวนเคส (ที่อยู่ในทีม) และชั่วโมง (เฉพาะนัดของคนนี้) */
+/** ภาระงานต่อสัปดาห์ของนักบำบัด: จำนวนเคส (ที่อยู่ในทีม) และชั่วโมง (เฉพาะนัดของคนนี้) */
 export function loadOf(cases: PhysioCase[], therapistId: string) {
   const mine = cases.filter((c) => inCase(c, therapistId));
   const minutes = mine.reduce((n, c) => { const s = schedFor(c, therapistId); return n + (s ? perWeek({ plan_days: s.days ?? null, plan_dates: s.dates }) * (c.plan_minutes || 60) : 0); }, 0);
@@ -317,7 +327,7 @@ export const addMonth = (ym: string, n: number) => new Date(Date.UTC(Number(ym.s
 /** เวลาที่ให้กดเลือก (ชั่วโมงทำงานปกติ) */
 export const TIME_SLOTS = ["08:00", "09:00", "10:00", "11:00", "13:00", "14:00", "15:00", "16:00"];
 
-/** แก้ไขบันทึกกายภาพได้ภายใน 7 วันหลังบันทึก (ผู้บันทึก หรือผู้จัดการสาขา) · เหลือกี่วัน / ถึงวันไหน */
+/** แก้ไขบันทึกการฟื้นฟูได้ภายใน 7 วันหลังบันทึก (ผู้บันทึก หรือผู้จัดการสาขา) · เหลือกี่วัน / ถึงวันไหน */
 export const EDIT_DAYS = 7;
 export function editLeft(h: { edit_until?: string | null }) {
   if (!h.edit_until) return null;

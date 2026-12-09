@@ -1,5 +1,5 @@
 /** ระดับสิทธิ์และบัญชีทดลอง ใช้ได้ทั้งฝั่งหน้าเว็บและ server · สิทธิ์รายเมนู/รายการทำงานดู lib/perms */
-export const ROLES = ["Nurse", "Nurse Aide", "Physio", "Cashier", "Head Nurse", "Finance", "Branch Admin", "Global Admin"] as const;
+export const ROLES = ["Nurse", "Nurse Aide", "Physio", "OT", "Cashier", "Head Nurse", "Finance", "Branch Admin", "Global Admin"] as const;
 export type Role = (typeof ROLES)[number];
 
 /** branchCheck: ผลตรวจสาขาของบัญชีกับหน้า "ข้อมูลสาขา" ตอนเข้าสู่ระบบ (Global Admin = all) */
@@ -11,7 +11,8 @@ export type SessionUser = { id: string; name: string; email: string; role: Role;
 export const ROLE_INFO: Record<Role, { th: string; sees: string; app: string }> = {
   Nurse: { th: "พยาบาล", sees: "KinApp และห้องยาเท่านั้น เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   "Nurse Aide": { th: "ผู้ช่วยพยาบาล", sees: "KinApp และห้องยาเหมือนพยาบาล · บันทึกพยาบาลดูได้อย่างเดียว เขียนบันทึกผู้ช่วยพยาบาล เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
-  Physio: { th: "นักกายภาพบำบัด", sees: "KinApp: คิวกายภาพวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกกายภาพ เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
+  Physio: { th: "นักกายภาพบำบัด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (PT) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
+  OT: { th: "นักกิจกรรมบำบัด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (OT) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   Cashier: { th: "แคชเชียร์", sees: "เปิดสัญญาใหม่ เลือกห้องให้ผู้รับบริการ ออกใบแจ้งหนี้/ใบเสร็จ และดูห้องว่างของสาขาตัวเอง", app: "/" },
   "Head Nurse": { th: "หัวหน้าพยาบาล", sees: "เมนูงานดูแล สร้างห้องและกำหนดจำนวนเตียง ย้ายห้อง ตรวจงาน และใช้ KinApp/แอปจัดยา เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/" },
   Finance: { th: "การเงิน / บัญชี", sees: "ดูและส่งออกข้อมูลการเงินทุกสาขา: ใบแจ้งหนี้ ใบเสร็จ การรับเงิน รายงานภาษีขาย ภาพรวมการเงิน และส่งออกข้อมูล · ดูอย่างเดียว แก้ไขหรือรับชำระไม่ได้", app: "/" },
@@ -32,6 +33,7 @@ export const DEMO_ACCOUNTS: { email: string; name: string; role: Role; branch: s
   { email: "aide@kin.test", name: "ผู้ช่วยพยาบาล (ทดลอง)", role: "Nurse Aide", branch: "สุขุมวิท 107" },
   { email: "physio@kin.test", name: "นักกายภาพ (ทดลอง)", role: "Physio", branch: "สุขุมวิท 107" },
   { email: "physio2@kin.test", name: "ปวีณา สุขเจริญ", role: "Physio", branch: "สุขุมวิท 107" },
+  { email: "ot@kin.test", name: "นักกิจกรรมบำบัด (ทดลอง)", role: "OT", branch: "สุขุมวิท 107" },
   { email: "omkod@kin.test", name: "ผู้จัดการสาขาอ้อมกอด (ทดลอง)", role: "Branch Admin", branch: "อ้อมกอด พระราม 3", label: "ผู้จัดการอ้อมกอด" },
 ];
 export const SHOW_DEMO = process.env.NEXT_PUBLIC_SHOW_DEMO_ACCOUNTS !== "false";
@@ -44,4 +46,11 @@ export const readOnlyRole = (r?: string | null) => r === "Finance";
 /** ผู้จัดการสาขาและผู้บริหาร (ใช้กับงานที่ยังผูกกับตำแหน่ง เช่น จัดการบัญชีในสาขา) */
 export const isAdmin = (r?: Role) => r === "Branch Admin" || r === "Global Admin";
 /** ระดับที่ผู้จัดการสาขาสร้าง/แก้บัญชีให้คนในสาขาได้ */
-export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "Cashier", "Head Nurse"];
+export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "OT", "Cashier", "Head Nurse"];
+
+/** ทีมฟื้นฟู = นักกายภาพบำบัด (PT) + นักกิจกรรมบำบัด (OT) · ใช้ KinApp หน้าเดียวกัน บันทึกและตัดคอร์สเหมือนกัน */
+export const isTherapist = (r?: string | null) => r === "Physio" || r === "OT";
+/** สาขาวิชาของบันทึกการฟื้นฟู: ตามตำแหน่งคนบันทึก (นักกิจกรรมบำบัด = OT · คนอื่น = PT) */
+export type Disc = "PT" | "OT";
+export const discOf = (r?: string | null): Disc => (r === "OT" ? "OT" : "PT");
+export const DISC_TH: Record<Disc, string> = { PT: "กายภาพบำบัด", OT: "กิจกรรมบำบัด" };

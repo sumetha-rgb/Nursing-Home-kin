@@ -16,7 +16,7 @@ export const OPT_WRITE: Record<OptGroup, Perm[]> = {
   tasks: ["master_tasks", "tasks"],
   physio: ["physio.assign"],
 };
-export const OPT_GROUP_TH: Record<OptGroup, string> = { contracts: "สัญญาบริการ", billing: "ใบแจ้งหนี้และใบเสร็จ", tasks: "งานดูแล", physio: "กายภาพ" };
+export const OPT_GROUP_TH: Record<OptGroup, string> = { contracts: "สัญญาบริการ", billing: "ใบแจ้งหนี้และใบเสร็จ", tasks: "งานดูแล", physio: "ทีมฟื้นฟู" };
 
 /** kind: text = ข้อความ · money = จำนวนเงิน · minutes = นาที · time = เวลา HH:MM */
 export type OptKind = "text" | "money" | "minutes" | "time";
@@ -32,8 +32,8 @@ export const OPTION_LISTS = {
   cn_reasons: { group: "billing", label: "เหตุผลออกใบลดหนี้", hint: "ตัวเลือกตอนออกใบลดหนี้ · มี อื่น ๆ (พิมพ์เอง) ต่อท้ายเสมอ", defaults: ["คิดค่าบริการเกิน", "กลับบ้านก่อนกำหนด คืนค่าบริการส่วนที่ไม่ได้อยู่", "ให้ส่วนลดเพิ่มภายหลัง", "คิดรายการซ้ำ"] },
   task_categories: { group: "tasks", label: "หมวดหมู่งาน", hint: "หมวดของงานส่วนกลางของสาขา", defaults: ["กิจวัตรประจำวัน (ADL)", "งานพยาบาล", "กายภาพบำบัด", "ส่งเสริมสุขภาพ", "กิจกรรมกลุ่ม", "งานทั่วไป", "งานอื่นๆ"] },
   review_notes: { group: "tasks", label: "ข้อความตอนตรวจงาน", hint: "ปุ่มข้อความสั้นตอนหัวหน้าตรวจงาน", defaults: ["ทำครบตามคำสั่ง", "ส่งตรงเวลา", "รูปหลักฐานชัดเจน", "รูปไม่ชัด ครั้งหน้าถ่ายใหม่", "ส่งช้ากว่ากำหนด", "บันทึกไม่ครบ"] },
-  physio_activities: { group: "physio", label: "กิจกรรมกายภาพ", hint: "ปุ่มเลือกกิจกรรมตอนบันทึกกายภาพ", defaults: ACTIVITIES },
-  physio_mobility: { group: "physio", label: "ระดับการเคลื่อนไหว", hint: "ปุ่มเลือกระดับการเคลื่อนไหวตอนบันทึกกายภาพ", defaults: MOBILITY },
+  physio_activities: { group: "physio", label: "กิจกรรมการฟื้นฟู", hint: "ปุ่มเลือกกิจกรรมตอนบันทึกการฟื้นฟู", defaults: ACTIVITIES },
+  physio_mobility: { group: "physio", label: "ระดับการเคลื่อนไหว", hint: "ปุ่มเลือกระดับการเคลื่อนไหวตอนบันทึกการฟื้นฟู", defaults: MOBILITY },
   physio_slots: { group: "physio", label: "ช่วงเวลานัด", hint: "ปุ่มเวลาตอนจ่ายเคส (เช่น 08:00) · เลือกเวลาอื่นเองได้เหมือนเดิม", defaults: TIME_SLOTS, kind: "time" },
   physio_minutes: { group: "physio", label: "ความยาวต่อครั้ง (นาที)", hint: "ปุ่มเลือกความยาวตอนจ่ายเคส", defaults: ["30", "60"], kind: "minutes" },
   physio_close_reasons: { group: "physio", label: "เหตุผลปิดคอร์ส", hint: "ปุ่มเหตุผลตอนปิดคอร์สก่อนครบ", defaults: ["ผู้รับบริการย้ายออก", "ญาติขอหยุดคอร์ส", "จบการรักษา อาการดีขึ้น", "เปลี่ยนเป็นคอร์สใหม่", "ส่งต่อโรงพยาบาล"] },

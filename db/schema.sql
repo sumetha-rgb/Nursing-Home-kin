@@ -1625,3 +1625,18 @@ CREATE TABLE IF NOT EXISTS resident_records (
 );
 CREATE INDEX IF NOT EXISTS resident_records_res ON resident_records (resident_id, kind, rec_date DESC);
 COMMENT ON TABLE resident_records IS 'ผลตรวจรายบุคคล: TMSE ผลแลป X-ray (รูปและบันทึก)';
+
+-- สรุปรายสัปดาห์จาก AI ต่อผู้รับบริการ (จันทร์–อาทิตย์ · 1 แถวต่อคนต่อสัปดาห์ · สร้างใหม่ทับของเดิม)
+--  summary = ผลแบบมีโครงสร้าง (ภาพรวม ด้านพยาบาล ด้านทีมฟื้นฟู สิ่งที่ต้องติดตาม) · sources = จำนวนบันทึกแต่ละชนิดที่ใช้สรุป
+CREATE TABLE IF NOT EXISTS resident_week_summaries (
+  resident_id   text NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+  week_start    date NOT NULL,
+  branch_name   text,
+  summary       jsonb NOT NULL,
+  sources       jsonb NOT NULL DEFAULT '{}'::jsonb,
+  model         text,
+  made_by       text,
+  made_at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (resident_id, week_start)
+);
+COMMENT ON TABLE resident_week_summaries IS 'สรุปรายสัปดาห์จาก AI (พยาบาล + ทีมฟื้นฟู) ต่อผู้รับบริการ';

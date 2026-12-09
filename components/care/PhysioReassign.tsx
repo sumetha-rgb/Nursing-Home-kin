@@ -2,11 +2,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../ui";
 import { useApp } from "@/lib/app";
-import { clashes, inCase, PhysioCase, schedFor, schedText, teamOf, Therapist } from "@/lib/physio";
+import PickList from "../PickList";
+import { nameTag, clashes, inCase, PhysioCase, schedFor, schedText, teamOf, Therapist } from "@/lib/physio";
 
 /**
- * ย้ายเคสทั้งหมดของนักกายภาพคนหนึ่งไปให้อีกคน (ลา ลาออก ย้ายสาขา) · วันและเวลานัดเดิมไม่เปลี่ยน
- *  เปิดจากปุ่ม "ย้ายเคส" บนหัวหน้าตารางกายภาพ (ไม่ใส่ปุ่มในแถวตาราง ทีมใหญ่ตารางจะรก)
+ * ย้ายเคสทั้งหมดของนักบำบัดคนหนึ่งไปให้อีกคน (ลา ลาออก ย้ายสาขา) · วันและเวลานัดเดิมไม่เปลี่ยน
+ *  เปิดจากปุ่ม "ย้ายเคส" บนหัวหน้าตารางทีมฟื้นฟู (ไม่ใส่ปุ่มในแถวตาราง ทีมใหญ่ตารางจะรก)
  *  1) เลือกคนที่จะย้ายออก (เฉพาะคนที่มีเคสในสาขาที่เลือก) 2) ดูเคสที่จะย้าย 3) เลือกคนรับ + ดูเวลาที่ชน · ผู้จัดการ = สาขาตัวเอง
  */
 export default function PhysioReassign({ open, cases, therapists, branch, onClose, onSaved }: {
@@ -43,34 +44,30 @@ export default function PhysioReassign({ open, cases, therapists, branch, onClos
     onSaved(); onClose();
   };
   return (
-    <Modal open={open} title="ย้ายเคสกายภาพ" onClose={onClose}
+    <Modal open={open} title="ย้ายเคสทีมฟื้นฟู" onClose={onClose}
       footer={<>
         <button type="button" className="btn-soft" onClick={onClose}>ยกเลิก</button>
         <button type="button" className="btn-primary" disabled={!from || !to || !mine.length || busy} onClick={save}>{busy ? "กำลังย้าย…" : mine.length ? `ย้าย ${mine.length} เคส` : "ย้ายเคส"}</button>
       </>}>
-      {!owners.length ? <p className="rounded-xl bg-cream-50 px-4 py-6 text-center text-sm text-gold-600">ยังไม่มีเคสที่จ่ายให้นักกายภาพ{branch ? `ในสาขา${branch}` : ""}</p> : <div className="space-y-3">
-        <p className="text-sm text-gold-700">ใช้ตอนนักกายภาพลา ลาออก หรือย้ายสาขา · วันและเวลานัดเดิมไม่เปลี่ยน · ทั้งสองคนได้แจ้งเตือนบนมือถือ</p>
+      {!owners.length ? <p className="rounded-xl bg-cream-50 px-4 py-6 text-center text-sm text-gold-600">ยังไม่มีเคสที่จ่ายให้นักบำบัด{branch ? `ในสาขา${branch}` : ""}</p> : <div className="space-y-3">
+        <p className="text-sm text-gold-700">ใช้ตอนนักบำบัดลา ลาออก หรือย้ายสาขา · วันและเวลานัดเดิมไม่เปลี่ยน · ทั้งสองคนได้แจ้งเตือนบนมือถือ</p>
         <ul className="pa-rule">
           <li><b>ย้าย</b> เฉพาะนัดที่ยังไม่ได้ทำ (ครั้งที่เหลือของคอร์ส) ไปให้คนใหม่</li>
           <li><b>ไม่ย้าย</b> ครั้งที่ทำไปแล้ว · ยังเป็นผลงานของคนเดิม ในตาราง ติดตามการส่งงาน และผลงานเดือนนี้</li>
           <li>ประวัติการบันทึกเดิมยังอยู่กับเคส · คนใหม่เปิดดูได้เพื่อทำต่อ</li>
         </ul>
         <section className="pa2-step"><h4><i>1</i>ย้ายเคสของ</h4>
-          <select aria-label="ย้ายเคสของ" value={from} onChange={(e) => { setFrom(e.target.value); setTo(""); }}>
-            <option value="">เลือกนักกายภาพที่จะย้ายเคสออก</option>
-            {owners.map((o) => <option key={o.id} value={o.id}>{o.name} · {o.n} เคส</option>)}
-          </select>
+          <PickList aria-label="ย้ายเคสของ" value={from} onChange={(v) => { setFrom(v); setTo(""); }} placeholder="เลือกนักบำบัดที่จะย้ายเคสออก"
+            options={owners.map((o) => ({ value: o.id, title: o.name, badge: `${o.n} เคส` }))} />
         </section>
         {from && <>
           <ul className="pa-reassign">{mine.map((c) => (
             <li key={c.id}><b>{c.resident_name}</b><span>{c.therapist_id === from ? `${schedText(c)} ${c.plan_time ?? ""} · ย้ายนัดที่เหลือของคนนี้${c.used ? ` · ทำแล้ว ${c.used} ครั้งไม่ย้าย` : ""}` : `อยู่ในทีม (บางวัน) · ย้ายเฉพาะวันของคนนี้`}</span></li>
           ))}</ul>
-          {!team.length && <p className="pk-vwarn">ยังไม่มีนักกายภาพคนอื่นในระบบ · สร้างบัญชีตำแหน่ง &quot;นักกายภาพบำบัด&quot; ที่เมนูทีมและสิทธิ์การใช้งานก่อน</p>}
+          {!team.length && <p className="pk-vwarn">ยังไม่มีนักบำบัดคนอื่นในระบบ · สร้างบัญชีตำแหน่ง &quot;นักกายภาพบำบัด&quot; ที่เมนูทีมและสิทธิ์การใช้งานก่อน</p>}
           <section className="pa2-step"><h4><i>2</i>ย้ายไปให้</h4>
-            <select aria-label="ย้ายไปให้" value={to} onChange={(e) => setTo(e.target.value)}>
-              <option value="">เลือกนักกายภาพที่จะรับเคส</option>
-              {team.map((t) => <option key={t.id} value={t.id}>{t.name}{t.branch && t.branch !== branch ? ` · ${t.branch}` : ""} · ตอนนี้ {t.cases_all ?? 0} เคส</option>)}
-            </select>
+            <PickList aria-label="ย้ายไปให้" value={to} onChange={setTo} placeholder="เลือกนักบำบัดที่จะรับเคส"
+              options={team.map((t) => ({ value: t.id, title: nameTag(t), sub: t.branch && t.branch !== branch ? `สาขา${t.branch.replace(/^สาขา/, "")}` : undefined, badge: `ตอนนี้ ${t.cases_all ?? 0} เคส` }))} />
           </section>
           {to && (clash.length
             ? <p className="pk-vwarn">เวลาชนกับเคสเดิมของคนรับ {clash.length} เคส ({clash.slice(0, 3).map((c) => c.resident_name).join(", ")}{clash.length > 3 ? " …" : ""}) · ย้ายแล้วกดเคสในตารางเพื่อเลื่อนเวลา</p>

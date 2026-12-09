@@ -13,7 +13,7 @@ type Course = { id: string; resident_name: string; branch_name: string; name: st
 const TABS = ["ยังเหลือ", "ใช้ครบแล้ว", "ทั้งหมด"];
 
 /**
- * คอร์สกายภาพในแดชบอร์ด: ขายไปกี่คอร์ส ใครซื้อ ใช้ไปกี่ครั้ง เหลือกี่ครั้ง
+ * คอร์สทีมฟื้นฟูในแดชบอร์ด: ขายไปกี่คอร์ส ใครซื้อ ใช้ไปกี่ครั้ง เหลือกี่ครั้ง
  *  branch ว่าง = ทุกสาขาที่บัญชีนี้เห็น (ผู้จัดการสาขาเห็นเฉพาะสาขาตัวเอง)
  */
 export default function CourseSummary({ branch, compact, onTiles }: { branch: string; compact?: boolean; onTiles?: (t: Tile[]) => void }) {
@@ -45,7 +45,7 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
         { label: "คงเหลือ", value: list.reduce((n, c) => n + left(c), 0), unit: "ครั้ง", icon: "history", note: `${list.filter((c) => left(c) > 0).length} คอร์สที่ยังใช้ไม่ครบ` },
         { label: "ใกล้หมด", value: list.filter((c) => left(c) > 0 && left(c) <= 2).length, unit: "คอร์ส", icon: "alert", note: "เหลือ 1–2 ครั้ง · แจ้งญาติเรื่องต่อคอร์ส" },
   ] : [
-        { label: "คอร์สกายภาพที่ขาย", value: list.length, unit: "คอร์ส", icon: "receipt", accent: true, note: `เดือนนี้ ${thisMonth.length} คอร์ส${fin ? ` · ${money(thisMonth.reduce((n, c) => n + c.price, 0))} บาท` : ""}` },
+        { label: "คอร์สทีมฟื้นฟูที่ขาย", value: list.length, unit: "คอร์ส", icon: "receipt", accent: true, note: `เดือนนี้ ${thisMonth.length} คอร์ส${fin ? ` · ${money(thisMonth.reduce((n, c) => n + c.price, 0))} บาท` : ""}` },
         { label: "ผู้ซื้อคอร์ส", value: buyers, unit: "คน", icon: "user", note: fin ? `ยอดขายรวม ${money(list.reduce((n, c) => n + c.price, 0))} บาท` : `ซื้อรวม ${list.length} คอร์ส` },
         { label: "ใช้ไปแล้ว", value: list.reduce((n, c) => n + c.used, 0), unit: "ครั้ง", icon: "check", note: `จาก ${list.reduce((n, c) => n + c.total, 0)} ครั้งที่ขาย` },
         { label: "คงเหลือ", value: list.reduce((n, c) => n + left(c), 0), unit: "ครั้ง", icon: "history", note: `${list.filter((c) => left(c) > 0).length} คอร์สที่ยังใช้ไม่ครบ` },
@@ -56,12 +56,12 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
   return (
     <div>
       <MetricGrid items={tiles} />
-      <Section title="คอร์สกายภาพ" sub="คอร์สที่ซื้อ ใช้ไป และคงเหลือ"
+      <Section title="คอร์สทีมฟื้นฟู" sub="คอร์สที่ซื้อ ใช้ไป และคงเหลือ"
         actions={<>
           <Tabs tabs={TABS} value={tab} onChange={setTab} />
-          <button className="btn-soft" onClick={() => downloadCsv(`คอร์สกายภาพ-${tab}`, cols, rows)}><CsvIcon /> ส่งออก CSV</button>
+          <button className="btn-soft" onClick={() => downloadCsv(`คอร์สทีมฟื้นฟู-${tab}`, cols, rows)}><CsvIcon /> ส่งออก CSV</button>
         </>}>
-        <DataTable columns={cols} rows={rows} badgeCols={fin ? [cols.length - 1] : []} empty={items ? (tab === "ยังเหลือ" ? "ไม่มีคอร์สที่ยังใช้ไม่ครบ" : "ยังไม่มีคอร์สกายภาพ") : "กำลังโหลด…"}
+        <DataTable columns={cols} rows={rows} badgeCols={fin ? [cols.length - 1] : []} empty={items ? (tab === "ยังเหลือ" ? "ไม่มีคอร์สที่ยังใช้ไม่ครบ" : "ยังไม่มีคอร์สทีมฟื้นฟู") : "กำลังโหลด…"}
           actions={[{ label: "ประวัติ / สรุปผล", hidden: (k) => !shown[k].used, onClick: (k) => setHist(shown[k]) }]} />
       </Section>
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.resident_name ?? ""} onClose={() => setHist(null)} />

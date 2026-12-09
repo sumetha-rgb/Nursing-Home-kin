@@ -18,5 +18,7 @@ export async function shiftCfgOf(branch: string | null | undefined): Promise<Shi
   return (await shiftCfgs()).get(branch) ?? DEFAULT_SHIFT;
 }
 /** นิพจน์ SQL: นาทีที่เริ่มกะเช้า / กะดึกของสาขาในคอลัมน์ col (ไม่ได้ตั้ง = 420 / 1140) */
+// col ต้องระบุชื่อตารางนำหน้าเสมอ (เช่น "s.branch_name") · ถ้าส่ง "branch_name" เฉย ๆ ในซับคิวรีจะกลายเป็น bs.branch_name = bs.branch_name
+//  ได้ทุกแถว → error "more than one row returned by a subquery" เมื่อตั้งเวลากะไว้มากกว่า 1 สาขา
 export const SHIFT_DAY_MIN_SQL = (col: string) => `coalesce((SELECT bs.day_min FROM branch_shifts bs WHERE bs.branch_name = ${col}), ${DEFAULT_SHIFT.d * 60})`;
 export const SHIFT_NIGHT_MIN_SQL = (col: string) => `coalesce((SELECT bs.night_min FROM branch_shifts bs WHERE bs.branch_name = ${col}), ${DEFAULT_SHIFT.n * 60})`;

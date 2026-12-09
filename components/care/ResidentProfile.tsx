@@ -15,6 +15,7 @@ import ResidentBilling from "./ResidentBilling";
 import { can, canNurseNote, seesCare } from "@/lib/perms";
 import { ADMISSION_FIELDS, RECORD_KINDS, RECORDS, type RecordKind } from "@/lib/clinic";
 import ResidentRecords from "./ResidentRecords";
+import WeekSummary from "./WeekSummary";
 import { fetchProfile, Profile, thDate, thWhen } from "@/lib/care";
 import { evaluateVitals, LEVEL_TH, levelOf, LIMITS, parseVitals, Vitals } from "@/lib/vitals";
 import { isNoAllergy } from "@/lib/medicalLists";
@@ -67,22 +68,29 @@ const limitLines = (k: keyof Vitals) => {
 
 /** หน้าผลตรวจรายบุคคล (ข้อมูลทั่วไป): ความจำ (TMSE) · ผลแลป · X-ray → ชนิดผลตรวจ */
 const RECORD_TAB: Record<string, RecordKind> = Object.fromEntries(RECORD_KINDS.map((k) => [RECORDS[k].tab, k]));
-const TABS = ["งานวันนี้", "ภาพรวม", "แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "กายภาพ", "เวชภัณฑ์", "งานดูแล", "นัดหมาย", "สมุดส่งเวร", ...Object.keys(RECORD_TAB), "ค่าใช้จ่าย"];
-/** แท็บแบ่ง 2 แถวตามกลุ่ม ไม่ต้องเลื่อนซ้ายขวา */
-const TAB_GROUPS = [
-  { label: "ข้อมูลทั่วไป", tabs: ["งานวันนี้", "ภาพรวม", "งานดูแล", "นัดหมาย", "สมุดส่งเวร", ...Object.keys(RECORD_TAB)] },
-  // แรกรับ/ประเมิน = งานของพยาบาล ต้องบันทึกก่อนเขียนบันทึกอื่น (รับเข้าใหม่) จึงอยู่หน้าสุดของกลุ่มการพยาบาล
-  { label: "การพยาบาลและดูแลรายวัน", tabs: ["แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "กายภาพ", "เวชภัณฑ์"] },  { label: "การเงิน", tabs: ["ค่าใช้จ่าย"], money: true },
+/** สรุปรายสัปดาห์จาก AI (พยาบาล + ทีมฟื้นฟู) */
+const WEEK_TAB = "สรุปรายสัปดาห์ (AI)";
+const TABS = ["งานวันนี้", "ภาพรวม", "แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "ทีมฟื้นฟู", "เวชภัณฑ์", "งานดูแล", "นัดหมาย", "สมุดส่งเวร", ...Object.keys(RECORD_TAB), WEEK_TAB, "ค่าใช้จ่าย"];
+/** หัวข้อแบ่ง 4 หมวดตามงาน (9 ธ.ค. 2569): หน้าคอม = การ์ดหมวดด้านบน + หัวข้อย่อยของหมวดที่เลือก · มือถือ = ช่องในแผ่น "ทั้งหมด" */
+type TabGroup = { label: string; icon: string; hint: string; tabs: string[]; money?: boolean };
+const TAB_GROUPS: TabGroup[] = [
+  { label: "วันนี้", icon: "check", hint: "งาน การส่งเวร นัดหมาย", tabs: ["งานวันนี้", "ภาพรวม", "สมุดส่งเวร", "นัดหมาย", "งานดูแล"] },
+  // แรกรับ/ประเมิน = งานของพยาบาล ต้องบันทึกก่อนเขียนบันทึกอื่น (รับเข้าใหม่) จึงอยู่หน้าสุดของหมวด
+  { label: "ประวัติและผลตรวจ", icon: "files", hint: "แรกรับ TMSE แลป X-ray", tabs: ["แรกรับ/ประเมิน", ...Object.keys(RECORD_TAB)] },
+  { label: "บันทึกการดูแล", icon: "doc", hint: "พยาบาล ยา สัญญาณชีพ สรุปรายสัปดาห์", tabs: ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "สัญญาณชีพ", "ยาและการให้ยา", "แผล", "ทีมฟื้นฟู", "เวชภัณฑ์", WEEK_TAB] },
+  { label: "การเงิน", icon: "receipt", hint: "ค่าใช้จ่ายและใบแจ้งหนี้", tabs: ["ค่าใช้จ่าย"], money: true },
 ];
 /** มือถือ: 5 หัวข้อหลักบนแถบ (งานวันนี้ขึ้นก่อน) [แท็บ, ชื่อสั้น, ไอคอน] · ที่เหลืออยู่ในแผ่น "อื่น ๆ" */
 const MOBILE_MAIN: [string, string, string][] = [["งานวันนี้", "งานวันนี้", "check"], ["ภาพรวม", "ภาพรวม", "heart"], ["สัญญาณชีพ", "สัญญาณชีพ", "pulse"], ["ยาและการให้ยา", "ยา", "pill"], ["บันทึกพยาบาล", "บันทึก", "doc"]];
 /** มือถือ: ปุ่ม "บันทึก" รวม 2 หน้า สลับด้วยปุ่มด้านบน · เปิดหน้าของตำแหน่งตัวเองก่อน (ผู้ช่วยพยาบาล = บันทึกผู้ช่วยพยาบาล) */
 const NOTE_TABS = ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล"];
-const TAB_ICON: Record<string, string> = { "งานวันนี้": "check", "แรกรับ/ประเมิน": "files", "งานดูแล": "check", "นัดหมาย": "calendar", "สมุดส่งเวร": "book", "บันทึกผู้ช่วยพยาบาล": "user", "แผล": "alert", "กายภาพ": "trophy", "เวชภัณฑ์": "tag", "ค่าใช้จ่าย": "receipt", [RECORDS.tmse.tab]: "chart", [RECORDS.lab.tab]: "files", [RECORDS.xray.tab]: "camera" };
-const CLINICAL: Record<string, ClinicalTab> = { "แรกรับ/ประเมิน": "admission", "บันทึกพยาบาล": "nursing", "บันทึกผู้ช่วยพยาบาล": "aide", "กายภาพ": "physio", "เวชภัณฑ์": "supplies" };
+const TAB_ICON: Record<string, string> = { "งานวันนี้": "check", "ภาพรวม": "heart", "สมุดส่งเวร": "book", "นัดหมาย": "calendar", "งานดูแล": "list", "แรกรับ/ประเมิน": "files",
+  [RECORDS.tmse.tab]: "brain", [RECORDS.lab.tab]: "flask", [RECORDS.xray.tab]: "xray", "บันทึกพยาบาล": "doc", "บันทึกผู้ช่วยพยาบาล": "user", "สัญญาณชีพ": "pulse", "ยาและการให้ยา": "pill",
+  "แผล": "bandage", "ทีมฟื้นฟู": "walk", "เวชภัณฑ์": "box", [WEEK_TAB]: "star", "ค่าใช้จ่าย": "receipt" };
+const CLINICAL: Record<string, ClinicalTab> = { "แรกรับ/ประเมิน": "admission", "บันทึกพยาบาล": "nursing", "บันทึกผู้ช่วยพยาบาล": "aide", "ทีมฟื้นฟู": "physio", "เวชภัณฑ์": "supplies" };
 
 /** ประวัติรายบุคคล: กดชื่อผู้รับบริการแล้วเห็นทุกอย่างในหน้าเดียว (พิมพ์เป็นเอกสารได้) */
-/** initialTab = เปิดที่แท็บนี้ (เช่น "กายภาพ" จากหน้าตารางกายภาพ) · startAdmission = เปิดแท็บแรกรับพร้อมฟอร์มบันทึกแรกรับ (ป้ายรอแรกรับ)
+/** initialTab = เปิดที่แท็บนี้ (เช่น "ทีมฟื้นฟู" จากหน้าตารางทีมฟื้นฟู) · startAdmission = เปิดแท็บแรกรับพร้อมฟอร์มบันทึกแรกรับ (ป้ายรอแรกรับ)
  *  taskAction = ปุ่มของงานวันนี้แต่ละงานในแท็บภาพรวม (KinApp ส่งมา เช่น "ส่งงาน") · ไม่ส่ง = แสดงสถานะอย่างเดียว */
 export default function ResidentProfile({ id, onClose, initialTab, startAdmission, taskAction }: { id: string | null; onClose: () => void; initialTab?: string; startAdmission?: boolean; taskAction?: (taskId: string) => { label: string; run: () => void } | null }) {
   const [p, setP] = useState<Profile | null>(null);
@@ -96,16 +104,16 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
   const { user } = useSession();
   // แท็บค่าใช้จ่าย: เฉพาะคนที่ดูใบแจ้งหนี้หรือสัญญาได้ (แคชเชียร์ ผู้จัดการ ผู้บริหาร)
   const canMoney = can(user, "billing") || can(user, "contracts");
-  // ฝ่ายขาย/แคชเชียร์ (ไม่มีสิทธิ์ข้อมูลการดูแล): ข้อมูลพื้นฐาน + แท็บกายภาพ (คอร์ส · ซื้อคอร์ส) + ค่าใช้จ่าย · server ไม่ส่งข้อมูลการดูแลให้อยู่แล้ว (8 ธ.ค. 2569)
+  // ฝ่ายขาย/แคชเชียร์ (ไม่มีสิทธิ์ข้อมูลการดูแล): ข้อมูลพื้นฐาน + แท็บทีมฟื้นฟู (คอร์ส · ซื้อคอร์ส) + ค่าใช้จ่าย · server ไม่ส่งข้อมูลการดูแลให้อยู่แล้ว (8 ธ.ค. 2569)
   const lite = !seesCare(user);
-  const groups = lite ? [{ label: "กายภาพบำบัด", tabs: ["กายภาพ"] }, ...TAB_GROUPS.filter((g) => "money" in g)] : TAB_GROUPS;
+  const groups = (lite ? [{ label: "ทีมฟื้นฟู", icon: "walk", hint: "คอร์สและบันทึกการฟื้นฟู", tabs: ["ทีมฟื้นฟู"] }, ...TAB_GROUPS.filter((g) => g.money)] : TAB_GROUPS).filter((g) => !g.money || canMoney);
   const branchInfo = useBranchInfo();
   const [doc, setDoc] = useState<null | "profile" | "referral">(null);
   const [packPic, setPackPic] = useState<{ id: string; title: string } | null>(null);
   const [ref, setRef] = useState({ to: "", reason: "", summary: "" });
   useEffect(() => {
     if (!id) return;
-    setP(null); setErr(""); setTab(lite ? (initialTab === "ค่าใช้จ่าย" ? initialTab : "กายภาพ") : startAdmission ? "แรกรับ/ประเมิน" : initialTab && TABS.includes(initialTab) ? initialTab : TABS[0]); setAutoAdm(!!startAdmission);
+    setP(null); setErr(""); setTab(lite ? (initialTab === "ค่าใช้จ่าย" ? initialTab : "ทีมฟื้นฟู") : startAdmission ? "แรกรับ/ประเมิน" : initialTab && TABS.includes(initialTab) ? initialTab : TABS[0]); setAutoAdm(!!startAdmission);
     fetchProfile(id).then(setP).catch((e) => setErr((e as Error).message));
   }, [id]);
 
@@ -184,13 +192,19 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
     const last = (kind: string) => c?.notes.find((n) => n.kind === kind)?.at;
     if (t === "แรกรับ/ประเมิน") return c?.admission ? `บันทึกแล้ว ${c.admission.at.slice(0, 10)}` : "ยังไม่ได้บันทึก";
     if (t === "บันทึกผู้ช่วยพยาบาล") return last("aide") ? `ล่าสุด ${last("aide")}` : "";
-    if (t === "กายภาพ") { const a = (c?.courses ?? []).filter((x) => x.status !== "ปิดคอร์ส" && x.used < x.total); return a.length ? `คอร์สเหลือ ${a.reduce((n, x) => n + (x.total - x.used), 0)} ครั้ง` : ""; }
+    if (t === "ทีมฟื้นฟู") { const a = (c?.courses ?? []).filter((x) => x.status !== "ปิดคอร์ส" && x.used < x.total); return a.length ? `คอร์สเหลือ ${a.reduce((n, x) => n + (x.total - x.used), 0)} ครั้ง` : ""; }
     if (t === "เวชภัณฑ์") return c?.supplies[0] ? `เบิกล่าสุด ${c.supplies[0].at}` : "";
     if (t === "งานดูแล") return todayTasks.length ? `วันนี้ค้าง ${todayTasks.filter((x) => x.status === "รอทำ").length} งาน` : "";
     if (t === "นัดหมาย") return nextAppt ? `นัด ${thDate(String(nextAppt.date), false)} ${String(nextAppt.time ?? "").slice(0, 5)}` : "";
     if (t === "สมุดส่งเวร") return hoN ? `${hoN} เรื่อง` : "";
     return "";
   };
+  /** ตัวเลขเรื่องค้างของหัวข้อ (สีแดง) · หมวด = ผลรวมของหัวข้อในหมวด */
+  const countOf = (t: string) => t === "สัญญาณชีพ" ? vdN : t === "ยาและการให้ยา" ? medLeft : t === "งานวันนี้" ? todayTasks.filter((x) => x.status === "รอทำ").length : t === "สมุดส่งเวร" ? hoN : 0;
+  const groupCount = (g: TabGroup) => g.tabs.reduce((n, t) => n + countOf(t), 0);
+  const curGroup = groups.find((g) => g.tabs.includes(tab)) ?? groups[0];
+  /** กดหมวด → หัวข้อแรกของหมวด (หมวดบันทึกการดูแล = หน้าบันทึกของตำแหน่งตัวเอง) */
+  const openGroup = (g: TabGroup) => setTab(g.tabs.includes(noteHome) ? noteHome : g.tabs[0]);
   // ข้อมูลสำคัญสำหรับการดูแลจากสัญญา · แพ้ยา/แพ้อาหาร ขึ้นแถบแดงทุกแท็บ
   const ci = p?.careInfo ?? null;
   const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s && s !== "-" ? s : ""; };
@@ -217,7 +231,16 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
       {!p && !err && <p className="py-10 text-center text-sm text-gold-500">กำลังโหลดประวัติ…</p>}
       {p && r && (
         <div className="space-y-5">
-          <div className="profile-head">
+          <div className="pf-head-m md:hidden">
+            <AvatarEdit kind="resident" id={id!} name={r.full_name} size={46} onDone={(m) => toast(m)} title={<span className="min-w-0">
+              <b>{r.full_name}</b>
+              <small>{[r.hn ? `HN ${r.hn}` : "", r.age ? `${r.age} ปี` : "", r.room ? `ห้อง ${r.room}` : ""].filter(Boolean).join(" · ") || "-"}</small>
+              {!lite && str(r.chronic_diseases) !== "-" && <small className="pf-head-cd">{str(r.chronic_diseases)}</small>}
+              {lite && p.contracts.length > 0 && <small>สัญญา {str(p.contracts[0].contract_no)} · {str(p.contracts[0].status)}</small>}
+            </span>} />
+            {r.status && <StatusBadge value={r.status} />}
+          </div>
+          <div className="profile-head max-md:!hidden">
             <AvatarEdit kind="resident" id={id!} name={r.full_name} size={72} onDone={(m) => toast(m)} title={<span className="min-w-0">
               <span className="block text-lg font-semibold text-gold-900">{r.full_name}</span>
               <span className="block text-sm text-gold-600">{r.hn ? `HN ${r.hn} · ` : ""}อายุ {r.age ?? "-"} ปี · ห้อง {r.room ?? "-"} · สาขา{r.branch_name ?? "-"}</span>
@@ -237,33 +260,37 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
                 <Icon name={ic} className="h-[19px] w-[19px]" />{short}{n > 0 && <i className="pf-n">{n}</i>}</button>;
             })}
             <button type="button" aria-haspopup="dialog" aria-expanded={sheet} className={onMain(tab) ? "" : "is-on"} onClick={() => setSheet(true)}>
-              <Icon name="menu" className="h-[19px] w-[19px]" />{onMain(tab) ? "อื่น ๆ" : tab.length > 8 ? `${tab.slice(0, 7)}…` : tab}{hoN > 0 && <i className="pf-dot" aria-label="มีเรื่องใหม่" />}</button>
+              <Icon name="grid" className="h-[19px] w-[19px]" />{onMain(tab) ? "ทั้งหมด" : tab.length > 10 ? `${tab.slice(0, 9)}…` : tab}{hoN > 0 && <i className="pf-n">{hoN}</i>}</button>
           </nav>}
           {sheet && <div className="pf-sheet md:hidden" role="dialog" aria-modal="true" aria-label="หัวข้ออื่น" onClick={(e) => { if (e.target === e.currentTarget) setSheet(false); }}>
             <div className="pf-sheet-in">
               <span className="pf-grab" aria-hidden />
-              {TAB_GROUPS.filter((g) => !("money" in g) || canMoney).map((g) => {
+              {groups.map((g) => {
                 const rest = g.tabs.filter((t) => !onMain(t));
-                return rest.length ? <div key={g.label}><p className="pf-gh">{g.label}</p>{rest.map((t) => (
+                return rest.length ? <div key={g.label}><p className="pf-gh">{g.label}</p><div className="pf-tiles">{rest.map((t) => (
                   <button key={t} type="button" className={tab === t ? "is-on" : ""} onClick={() => { setTab(t); setSheet(false); }}>
-                    <Icon name={TAB_ICON[t] ?? "doc"} className="h-[18px] w-[18px]" /><span>{t}</span>{t === "สมุดส่งเวร" && hoN > 0 && <i className="pf-dot" />}<small>{statusOf(t)}</small></button>))}</div> : null;
+                    <Icon name={TAB_ICON[t] ?? "doc"} className="h-[22px] w-[22px]" /><span>{t}</span>{statusOf(t) && <small>{statusOf(t)}</small>}{countOf(t) > 0 && <i className="pf-n">{countOf(t)}</i>}</button>))}</div></div> : null;
               })}
               <button type="button" className="pf-close" onClick={() => setSheet(false)}>ปิด</button>
             </div>
           </div>}
 
-          <div className={`print-hide space-y-2 rounded-2xl border border-cream-300 bg-cream-50 p-3 ${lite ? "" : "hidden md:block"}`} role="group" aria-label="เลือกหัวข้อ">
-            {groups.filter((g) => !("money" in g) || canMoney).map((g) => <div key={g.label} className="flex flex-col gap-1.5 sm:flex-row sm:items-center">
-              <span className="w-28 shrink-0 text-xs font-medium text-gold-500">{g.label}</span>
-              <div className="flex flex-wrap gap-1.5">{g.tabs.map((t) => <button type="button" key={t} aria-pressed={tab === t} onClick={() => setTab(t)}
-                className={`rounded-full px-3.5 py-1.5 text-sm transition ${tab === t ? "bg-gold-700 font-medium text-white shadow-sm" : "border border-cream-300 bg-white text-gold-700 hover:border-gold-300"}`}>{t}</button>)}</div>
-            </div>)}
-          </div>
+          <nav className={`pf-nav print-hide ${lite ? "" : "max-md:!hidden"}`} aria-label="เลือกหัวข้อ">
+            <div className="pf-cats" style={{ gridTemplateColumns: `repeat(${groups.length}, minmax(0, 1fr))` }}>{groups.map((g) => {
+              const n = groupCount(g);
+              return <button key={g.label} type="button" aria-pressed={g === curGroup} className={g === curGroup ? "is-on" : ""} onClick={() => openGroup(g)}>
+                <Icon name={g.icon} className="h-[22px] w-[22px] shrink-0" /><span><b>{g.label}</b><small>{g.hint}</small></span>{n > 0 && <i className="pf-n">{n}</i>}</button>;
+            })}</div>
+            {curGroup.tabs.length > 1 && <div className="pf-subs" role="tablist" aria-label={curGroup.label}>{curGroup.tabs.map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "is-on" : ""} onClick={() => setTab(t)} title={statusOf(t) || undefined}>
+                <Icon name={TAB_ICON[t] ?? "doc"} className="h-4 w-4" />{t}{countOf(t) > 0 && <i className="pf-n">{countOf(t)}</i>}</button>))}</div>}
+          </nav>
 
           {NOTE_TABS.includes(tab) && <div className="pf-notesw print-hide md:hidden" role="group" aria-label="เลือกบันทึก">{NOTE_TABS.map((t) => (
             <button key={t} type="button" aria-pressed={tab === t} className={tab === t ? "is-on" : ""} onClick={() => setTab(t)}>{t}</button>))}</div>}
           {tab === "แผล" && id && <WoundLog residentId={id} />}
           {RECORD_TAB[tab] && id && !lite && <ResidentRecords residentId={id} kind={RECORD_TAB[tab]} />}
+          {tab === WEEK_TAB && id && !lite && <WeekSummary residentId={id} />}
           {tab === "ค่าใช้จ่าย" && canMoney && <ResidentBilling name={r.full_name} hn={r.hn as string | null | undefined} />}
           {tab === "งานวันนี้" && (
             <div className="grid gap-4">

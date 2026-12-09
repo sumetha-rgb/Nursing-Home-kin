@@ -2,15 +2,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDays, addMonth, blockHit, blockText, dayLabel, DAY_TH, DEFAULT_HOURS, dowOf, hoursOn, leftOf, monthCells, monthLabel, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, timeOn, WEEK, whoOn } from "@/lib/physio";
 import { fetchMonth, Month } from "@/lib/roster";
+import PickList from "../PickList";
 
 /**
- * ตารางว่างนักกายภาพ (26 พ.ย. 2569) · ดูทีละสัปดาห์ (จ.–อา.) หรือทีละเดือน (เดือนนี้เริ่มจากวันนี้)
+ * ตารางว่างทีมฟื้นฟู (26 พ.ย. 2569) · ดูทีละสัปดาห์ (จ.–อา.) หรือทีละเดือน (เดือนนี้เริ่มจากวันนี้)
  *  สัปดาห์นี้: วันที่ผ่านไปแล้วเป็นช่องลาย กดไม่ได้
  *  (27 พ.ย. 2569) ปุ่มปฏิทินกลางแถบ: เลือกเดือน (ล่วงหน้าข้ามปีได้) → ดูทั้งเดือน · กดวันที่ในปฏิทินเล็ก → ดูสัปดาห์นั้น
- *  มุมมองเดือน = ปฏิทินจริง (จ.–อา.) แต่ละวันบอกนักกายภาพทุกคน: ว่างหมด / ว่างกี่ชั่วโมง / ลา / หยุด · กดชื่อ = วางนัดหรือตั้งลา · กดเลขวัน = ดูสัปดาห์นั้น
- *  ไม่เลือกเคส: แถว = นักกายภาพ · ช่อง = วัน → แถบเวลา 08:00–18:00 (ช่วงที่มีนัด) + จำนวนนัด + ชั่วโมงว่าง · กดช่อง = วางนัด (เลือกคนนั้นไว้แล้ว)
- *  เลือกเคส + เวลา: แต่ละวันแสดงเฉพาะนักกายภาพที่ว่างช่วงนั้น · กดชื่อ = วางนัดเคสนี้ให้คนนั้นทันที (หน้าต่างยืนยัน)
- *  วันหยุด: นักกายภาพที่มีเวรในตารางเวรเดือนนั้น วันที่ไม่มีเวร = หยุด · ไม่มีเวรเลยทั้งเดือน = ถือว่าทำทุกวัน
+ *  มุมมองเดือน = ปฏิทินจริง (จ.–อา.) แต่ละวันบอกนักบำบัดทุกคน: ว่างหมด / ว่างกี่ชั่วโมง / ลา / หยุด · กดชื่อ = วางนัดหรือตั้งลา · กดเลขวัน = ดูสัปดาห์นั้น
+ *  ไม่เลือกเคส: แถว = นักบำบัด · ช่อง = วัน → แถบเวลา 08:00–18:00 (ช่วงที่มีนัด) + จำนวนนัด + ชั่วโมงว่าง · กดช่อง = วางนัด (เลือกคนนั้นไว้แล้ว)
+ *  เลือกเคส + เวลา: แต่ละวันแสดงเฉพาะนักบำบัดที่ว่างช่วงนั้น · กดชื่อ = วางนัดเคสนี้ให้คนนั้นทันที (หน้าต่างยืนยัน)
+ *  วันหยุด: นักบำบัดที่มีเวรในตารางเวรเดือนนั้น วันที่ไม่มีเวร = หยุด · ไม่มีเวรเลยทั้งเดือน = ถือว่าทำทุกวัน
  *  ว่าง = ไม่มีนัดทับช่วงเวลา (ตามวันเวลาจริงของแต่ละนัด รวมนัดที่ย้าย/เพิ่ม) และไม่ได้ตั้งไม่ว่าง (ลา ป่วย ประชุม)
  *  กดช่อง = เมนู วางนัด / ตั้งไม่ว่าง · ชั่วโมงว่าง = เวลางานของคนนั้น (ค่าเริ่มต้น 08:00–19:00) ลบเวลาที่มีนัดและที่ตั้งไม่ว่าง
  *  เวลางานรายคน: ปุ่ม "ตั้งเวลางาน" ใต้ชื่อ (ช่องซ้าย) → ตั้งเวลาเข้า–ออก และวันที่เข้างาน · วันที่ไม่เข้างาน = "ไม่เข้างาน"
@@ -31,10 +32,10 @@ const durS = (m: number) => dur(m).replace("นาที", "น.");
 export default function PhysioAvail({ cases, therapists, today, branch, canAssign, blocks = [], hours = [], onBook, onBlock, onHours }: {
   cases: PhysioCase[]; therapists: { id: string; name: string }[]; today: string; branch?: string; canAssign: boolean;
   /** ช่วงไม่ว่างที่ตั้งไว้ (ลา ป่วย ประชุม) */ blocks?: PhysioBlock[];
-  /** วางนัด: วันที่ เวลา (เคส · นักกายภาพ ที่เลือกไว้) */ onBook: (date: string, time: string, cid?: string, tid?: string) => void;
-  /** ตั้งไม่ว่าง (นักกายภาพ · วันที่) */ onBlock?: (tid: string, tname: string, date: string) => void;
+  /** วางนัด: วันที่ เวลา (เคส · นักบำบัด ที่เลือกไว้) */ onBook: (date: string, time: string, cid?: string, tid?: string) => void;
+  /** ตั้งไม่ว่าง (นักบำบัด · วันที่) */ onBlock?: (tid: string, tname: string, date: string) => void;
   /** เวลางานรายคน */ hours?: PhysioHours[];
-  /** ตั้งเวลางาน (นักกายภาพ) */ onHours?: (tid: string, tname: string) => void;
+  /** ตั้งเวลางาน (นักบำบัด) */ onHours?: (tid: string, tname: string) => void;
 }) {
   /** เวลางานของคนนี้วันนั้น · null = ไม่เข้างาน */
   const hrs = (tid: string, date: string) => hoursOn(hours, tid, date);
@@ -67,7 +68,7 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
   const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
   const goWeek = (d: string) => { setView("week"); setStart(monOf(d) < monOf(today) ? monOf(today) : monOf(d)); setPick(false); };
   const goMonth = (m: string) => { setView("month"); setYm(m < thisYm ? thisYm : m); setPick(false); };
-  // ตารางเวรของเดือนที่อยู่ในช่วง (ใช้ดูวันหยุดของนักกายภาพ)
+  // ตารางเวรของเดือนที่อยู่ในช่วง (ใช้ดูวันหยุดของนักบำบัด)
   useEffect(() => {
     const yms = [...new Set(days.map((d) => d.slice(0, 7)))];
     Promise.all(yms.map((ym) => fetchMonth(ym, branch).catch(() => null))).then((l) => setRoster(l.filter(Boolean) as Month[]));
@@ -75,7 +76,7 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
   const c = cases.find((x) => x.id === cid) ?? null;
   useEffect(() => { if (c?.plan_time) setTime(c.plan_time); }, [cid]); // eslint-disable-line react-hooks/exhaustive-deps
   const minutes = c?.plan_minutes || 60;
-  /** นัดของนักกายภาพคนนี้วันนั้น [เริ่ม, จบ] (นาที) */
+  /** นัดของนักบำบัดคนนี้วันนั้น [เริ่ม, จบ] (นาที) */
   const booked = (tid: string, date: string, skip?: string) => cases.filter((k) => k.id !== skip && onDate(schedOf(k), date) && whoOn(k, date)?.id === tid)
     .map((k) => { const s = toMin(timeOn(k, date)); return { k: k as PhysioCase | null, s, e: s + (k.plan_minutes || 60), b: null as PhysioBlock | null }; }).filter((x) => !Number.isNaN(x.s))
     .concat(blockHit(blocks, tid, date).filter((b) => b.s != null && b.e != null).map((b) => ({ k: null, s: b.s!, e: b.e!, b }))).sort((a, b) => a.s - b.s);
@@ -108,7 +109,7 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
   const hasOwn = (date: string) => !!c && onDate(schedOf(c), date);
   const open = cases.filter((x) => leftOf(x) > 0).sort((a, b) => a.resident_name.localeCompare(b.resident_name, "th"));
   const label = view === "month" ? monthLabel(ym) : `${dayLabel(days[0])} – ${dayLabel(days[days.length - 1])}`;
-  /** สถานะของนักกายภาพวันนั้น (ใช้ในปฏิทินเดือน) */
+  /** สถานะของนักบำบัดวันนั้น (ใช้ในปฏิทินเดือน) */
   const stat = (tid: string, dt: string): { tone: string; text: string; blk?: boolean; title: string } => {
     if (off(tid, dt)) return { tone: "off", text: "หยุด", title: "หยุดตามตารางเวร" };
     const wh = hrs(tid, dt);
@@ -171,13 +172,14 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
           <button type="button" className="pv-arw" aria-label={view === "week" ? "สัปดาห์ถัดไป" : "เดือนถัดไป"} onClick={() => (view === "week" ? setStart(addDays(start, 7)) : shiftYm(1))}>›</button>
           <button type="button" className="pv-now" onClick={() => (view === "week" ? setStart(monOf(today)) : setYm(thisYm))}>{view === "week" ? "สัปดาห์นี้" : "เดือนนี้"}</button>
         </span>
-        <select value={cid} onChange={(e) => setCid(e.target.value)} aria-label="เลือกเคส"><option value="">เลือกเคส: ดูว่าใครว่าง</option>{open.map((x) => <option key={x.id} value={x.id}>{x.resident_name} · {x.name} · เหลือ {leftOf(x)}</option>)}</select>
+        <PickList className="pv-case" value={cid} onChange={setCid} aria-label="เลือกเคส" placeholder="เลือกเคส: ดูว่าใครว่าง"
+          options={open.map((x) => ({ value: x.id, title: x.resident_name, sub: x.name, badge: `เหลือ ${leftOf(x)}` }))} />
         {c && <select value={time} onChange={(e) => setTime(e.target.value)} aria-label="เวลาที่ต้องการ">{(TIMES.includes(time) ? TIMES : [...TIMES, time].sort()).map((t) => <option key={t} value={t}>{t}</option>)}</select>}
         {c && <button type="button" className="btn-soft" onClick={() => setCid("")}>ดูทั้งหมด</button>}
       </div>
-      <p className="pv-hint">{c ? `เคส ${c.resident_name} · ${time}–${hm(toMin(time) + minutes)} น. (${minutes} นาที) · แต่ละวันแสดงเฉพาะนักกายภาพที่ว่าง${canAssign ? " · กดชื่อเพื่อวางนัด" : ""}` : <span className="pv-legend"><span><i className="is-appt" />มีนัด</span><span><i className="is-blk" />ลา / ไม่ว่าง</span><span><i className="is-free" />ว่าง = ยังลงนัดได้อีกกี่ชั่วโมง</span>{canAssign && <em>{view === "month" ? "กดชื่อเพื่อลงนัดหรือตั้งลา · กดเลขวันที่เพื่อดูสัปดาห์นั้น" : "กดช่องเพื่อลงนัดหรือตั้งลา"}</em>}</span>}</p>
+      <p className="pv-hint">{c ? `เคส ${c.resident_name} · ${time}–${hm(toMin(time) + minutes)} น. (${minutes} นาที) · แต่ละวันแสดงเฉพาะนักบำบัดที่ว่าง${canAssign ? " · กดชื่อเพื่อวางนัด" : ""}` : <span className="pv-legend"><span><i className="is-appt" />มีนัด</span><span><i className="is-blk" />ลา / ไม่ว่าง</span><span><i className="is-free" />ว่าง = ยังลงนัดได้อีกกี่ชั่วโมง</span>{canAssign && <em>{view === "month" ? "กดชื่อเพื่อลงนัดหรือตั้งลา · กดเลขวันที่เพื่อดูสัปดาห์นั้น" : "กดช่องเพื่อลงนัดหรือตั้งลา"}</em>}</span>}</p>
 
-      {!therapists.length ? <p className="pv-empty">ยังไม่มีบัญชีนักกายภาพในสาขา</p> : view === "month" ? (
+      {!therapists.length ? <p className="pv-empty">ยังไม่มีบัญชีนักบำบัดในสาขา</p> : view === "month" ? (
         <div className="pv-wrap pv-monwrap"><div className="pv-mon">
           {WEEK.map((d) => <span key={d} className={`pv-mon-h ${d === 0 || d === 6 ? "is-we" : ""}`}>{DAY_TH[d]}</span>)}
           {monthCells(ym).map((dt, k) => dt === null ? <span key={k} className="pv-mon-pad" /> : (
@@ -221,7 +223,7 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
         </div></div>
       ) : (
         <div className="pv-wrap"><table className="pv-grid" style={{ minWidth: 900 }}>
-          <thead><tr><th scope="col">นักกายภาพ</th>{days.map((dt) => <th key={dt} scope="col" className={`${dt === today ? "is-today" : ""} ${dowOf(dt) === 0 || dowOf(dt) === 6 ? "is-we" : ""}`}><i>{DAY_TH[dowOf(dt)]}</i>{view === "week" ? dayLabel(dt).replace(/^\S+\s/, "") : Number(dt.slice(8, 10))}</th>)}</tr></thead>
+          <thead><tr><th scope="col">นักบำบัด</th>{days.map((dt) => <th key={dt} scope="col" className={`${dt === today ? "is-today" : ""} ${dowOf(dt) === 0 || dowOf(dt) === 6 ? "is-we" : ""}`}><i>{DAY_TH[dowOf(dt)]}</i>{view === "week" ? dayLabel(dt).replace(/^\S+\s/, "") : Number(dt.slice(8, 10))}</th>)}</tr></thead>
           <tbody>{therapists.map((t) => (
             <tr key={t.id}>
               <th scope="row"><div className="pv-who">

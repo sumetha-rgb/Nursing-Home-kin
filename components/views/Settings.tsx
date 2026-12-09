@@ -29,7 +29,7 @@ const SECTIONS: Sec[] = [
   opt("cn_reasons", "การเงิน"),
   ...(["relations", "health_rights", "booking_amounts", "dc_reasons", "allergy_drugs", "food_allergens", "common_meds"] as OptList[]).map((l) => opt(l, "สัญญาบริการ")),
   ...(["task_categories", "review_notes"] as OptList[]).map((l) => opt(l, "งานดูแล")),
-  ...(["physio_activities", "physio_mobility", "physio_slots", "physio_minutes", "physio_close_reasons"] as OptList[]).map((l) => opt(l, "กายภาพ")),
+  ...(["physio_activities", "physio_mobility", "physio_slots", "physio_minutes", "physio_close_reasons"] as OptList[]).map((l) => opt(l, "ทีมฟื้นฟู")),
 ];
 
 export function Settings() {

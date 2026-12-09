@@ -6,9 +6,9 @@ import { addDays, addMonth, DAY_TH, dowOf, monthCells, monthLabel, PhysioBoard, 
 /**
  * ปฏิทินกายภาพ (26 พ.ย. 2569) · แบบปฏิทินนัด: เดือน / สัปดาห์
  *  สัปดาห์ = ตารางเวลา (แถวชั่วโมง × คอลัมน์วัน) การ์ดนัดยาวตามนาทีของคอร์ส · เดือน = ช่องวัน แสดง 2 นัดแรก + "+N งานที่เหลือ" (กดไปดูสัปดาห์นั้น)
- *  การ์ด: เวลาเริ่ม–สิ้นสุด + นักกายภาพ / ผู้รับบริการ · สีตามสถานะ (ทำแล้ว เขียว · ไม่ได้ทำ แดง · ไม่บันทึก ส้ม · นัดไว้/รอทำ น้ำเงิน)
- *  ตัวกรอง: นักกายภาพ · ผู้รับบริการ · สถานะ · ล้างตัวกรอง · พิมพ์ · ‹ วันนี้ ›
- *  กดนัด = เปลี่ยนคนทำ ย้ายวัน/เวลา ยกเลิก หรือแก้แผน (ผู้จัดการสาขา แคชเชียร์ · สิทธิ์ จ่ายเคสกายภาพ)
+ *  การ์ด: เวลาเริ่ม–สิ้นสุด + นักบำบัด / ผู้รับบริการ · สีตามสถานะ (ทำแล้ว เขียว · ไม่ได้ทำ แดง · ไม่บันทึก ส้ม · นัดไว้/รอทำ น้ำเงิน)
+ *  ตัวกรอง: นักบำบัด · ผู้รับบริการ · สถานะ · ล้างตัวกรอง · พิมพ์ · ‹ วันนี้ ›
+ *  กดนัด = เปลี่ยนคนทำ ย้ายวัน/เวลา ยกเลิก หรือแก้แผน (ผู้จัดการสาขา แคชเชียร์ · สิทธิ์ จ่ายเคสทีมฟื้นฟู)
  *  กดช่องว่าง (วัน + เวลา) = วางนัดใหม่ · กดค้างที่นัดแล้วลาก = ย้ายนัด (เมาส์: กดแล้วลาก · มือถือ: กดค้างครู่หนึ่งแล้วลาก · ยืนยันก่อนบันทึก)
  *  ย้ายได้: นัดที่ยังไม่ทำ และนัดที่ไม่ได้ทำ (ย้ายไปวันนี้หรือข้างหน้าเป็นนัดชดเชย) · นัดที่บันทึกแล้วมีลายขีดขาว
  */
@@ -17,9 +17,10 @@ const toMin = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t ?? ""); ret
 const hm = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 const tone = (s: TrackStatus) => (s === "done" || s === "live" ? "ok" : s === "missed" ? "bad" : s === "noRecord" ? "warn" : "plan");
 
-export default function PhysioCalendar({ d, cases, therapists, today, canAssign, onOpen, onAdd, onMove }: {
+export default function PhysioCalendar({ d, cases, therapists, today, canAssign, onOpen, onAdd, onMove, onlyIds }: {
   d: PhysioBoard; cases: PhysioCase[];
-  /** นักกายภาพที่เลือกกรองได้ */ therapists: { id: string; name: string }[];
+  /** กรองทีมฟื้นฟูตามสาขาวิชา (PT/OT): แสดงเฉพาะนัดของคนเหล่านี้ · ไม่ส่ง = ทั้งทีม */ onlyIds?: Set<string> | null;
+  /** นักบำบัดที่เลือกกรองได้ */ therapists: { id: string; name: string }[];
   today: string; canAssign: boolean;
   /** กดนัด (ทำแล้ว = ดูบันทึก · ยังไม่ทำ = เปลี่ยนคน/เวลาเฉพาะวัน หรือแผนทั้งคอร์ส) */ onOpen: (x: TrackRow) => void;
   /** กดช่องว่าง = วางนัด (วันที่ เวลา) */ onAdd?: (date: string, time: string) => void;
@@ -47,7 +48,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   const all = useMemo(() => trackRows(d, from, to), [d, from, to]);
   const minutesOf = (x: TrackRow) => cases.find((c) => c.id === x.caseId)?.plan_minutes ?? 60;
   const resNames = useMemo(() => [...new Set(all.map((x) => x.resident))].sort((a, b) => a.localeCompare(b, "th")), [all]);
-  const list = all.filter((x) => (!who || x.therapistId === who) && (!res || x.resident === res) && (!st || x.status === st))
+  const list = all.filter((x) => (!onlyIds || (!!x.therapistId && onlyIds.has(x.therapistId))) && (!who || x.therapistId === who) && (!res || x.resident === res) && (!st || x.status === st))
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
   const onDay = (dt: string) => list.filter((x) => x.date === dt);
   const filtered = !!(who || res || st);
@@ -155,7 +156,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
           <button type="button" aria-pressed={mode === "week"} onClick={() => setMode("week")}>สัปดาห์</button>
           <button type="button" aria-pressed={mode === "month"} onClick={() => setMode("month")}>เดือน</button>
         </span>
-        <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="นักกายภาพ"><option value="">นักกายภาพทุกคน</option>{therapists.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+        <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="นักบำบัด"><option value="">นักบำบัดทุกคน</option>{therapists.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
         <select value={res} onChange={(e) => setRes(e.target.value)} aria-label="ผู้รับบริการ"><option value="">ผู้รับบริการทุกคน</option>{resNames.map((n) => <option key={n} value={n}>{n}</option>)}</select>
         <select value={st} onChange={(e) => setSt(e.target.value as TrackStatus | "")} aria-label="สถานะ"><option value="">ทุกสถานะ</option>{(Object.keys(TRACK_TEXT) as TrackStatus[]).map((k) => <option key={k} value={k}>{TRACK_TEXT[k]}</option>)}</select>
         <button type="button" className="btn-soft" disabled={!filtered} onClick={() => { setWho(""); setRes(""); setSt(""); }}>ล้างตัวกรอง</button>
@@ -172,7 +173,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
         const day = onDay(at);
         const ids = new Map<string, string>();
         for (const t of therapists) if (!who || t.id === who) ids.set(t.id, t.name);
-        for (const x of day) if (x.therapistId && !ids.has(x.therapistId)) ids.set(x.therapistId, x.therapist);
+        for (const x of day) if (x.therapistId && !ids.has(x.therapistId) && (!onlyIds || onlyIds.has(x.therapistId))) ids.set(x.therapistId, x.therapist);
         const cols: { id: string; name: string; rows: TrackRow[] }[] = [...ids.entries()].map(([id, name]) => ({ id, name, rows: day.filter((x) => x.therapistId === id) }))
           .filter((c) => c.rows.length || !day.length || !who || c.id === who)
           .sort((a, b) => b.rows.length - a.rows.length || a.name.localeCompare(b.name, "th"));
@@ -209,7 +210,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
         <div className="pc-wwrap">
           <div className="pc-week" style={{ gridTemplateColumns: `52px repeat(7, minmax(0, 1fr))` }}>
             <span className="pc-corner" />
-            {wk.map((dt) => <button key={dt} type="button" title="ดูตารางวันนี้แยกตามนักกายภาพ" onClick={() => { setAt(dt); setMode("day"); }} className={`pc-dh is-link ${dt === today ? "is-today" : ""}`}><i>{DAY_TH[dowOf(dt)]}</i><b>{Number(dt.slice(8, 10))}</b><small>{onDay(dt).length ? `${onDay(dt).length} นัด ›` : ""}</small></button>)}
+            {wk.map((dt) => <button key={dt} type="button" title="ดูตารางวันนี้แยกตามนักบำบัด" onClick={() => { setAt(dt); setMode("day"); }} className={`pc-dh is-link ${dt === today ? "is-today" : ""}`}><i>{DAY_TH[dowOf(dt)]}</i><b>{Number(dt.slice(8, 10))}</b><small>{onDay(dt).length ? `${onDay(dt).length} นัด ›` : ""}</small></button>)}
             <div className="pc-hours" style={{ height: hours.length * HOUR }}>{hours.map((h) => <span key={h} style={{ top: (h - h0) * HOUR }}>{String(h).padStart(2, "0")}:00</span>)}</div>
             {wk.map((dt) => {
               const day = onDay(dt);
@@ -230,9 +231,9 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
                       <Card x={g.items[0].x} />
                     </div>
                   ) : (
-                    /* นัดเวลาทับกัน: กล่องเดียวเต็มช่อง ไล่ตามเวลา · กดรายการ = เปิดนัด · กดหัว = ดูรายวัน (แยกคอลัมน์ตามนักกายภาพ) */
+                    /* นัดเวลาทับกัน: กล่องเดียวเต็มช่อง ไล่ตามเวลา · กดรายการ = เปิดนัด · กดหัว = ดูรายวัน (แยกคอลัมน์ตามนักบำบัด) */
                     <div key={`g${k}`} className="pc-slot pc-cluster" style={{ top: ((g.s - h0 * 60) / 60) * HOUR + 1, minHeight: Math.max(((g.e - g.s) / 60) * HOUR - 3, 30), left: 2, width: "calc(100% - 4px)" }}>
-                      <button type="button" className="pc-cl-h" onClick={(e) => { e.stopPropagation(); setAt(dt); setMode("day"); }} title="ดูตารางรายวัน แยกตามนักกายภาพ">{g.items.length} นัดซ้อนกัน<span>ดูรายวัน ›</span></button>
+                      <button type="button" className="pc-cl-h" onClick={(e) => { e.stopPropagation(); setAt(dt); setMode("day"); }} title="ดูตารางรายวัน แยกตามนักบำบัด">{g.items.length} นัดซ้อนกัน<span>ดูรายวัน ›</span></button>
                       {g.items.map(({ x, s: a, e: b }, j) => (
                         <button key={`${x.caseId}${j}`} type="button" className={`pc-cl-row is-${x.status === "todo" && x.date === today && b < nowMin ? "bad" : tone(x.status)}`} disabled={!canAssign && !["done", "noRecord"].includes(x.status)}
                           onClick={(e) => { e.stopPropagation(); if (skipClick.current) return; onOpen(x); }} onPointerDown={(e) => press(e, x)}
@@ -278,7 +279,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       <div className="pc-legend" aria-label="คำอธิบายสี">
         <span className="is-done">ทำแล้ว · บันทึกแล้ว (ลายขีด)</span><span className="is-bad">ไม่ได้ทำ / เลยเวลายังไม่บันทึก</span><span className="is-warn">เช็คอินไม่บันทึก</span><span className="is-plan">นัดไว้ / รอทำ</span>
         
-        <small>{canAssign ? "กดช่องว่างเพื่อวางนัด · กดค้างที่นัดแล้วลากเพื่อย้าย (มือถือ: กดค้างครู่หนึ่ง) · กดนัดเพื่อเปลี่ยนคนทำ ย้าย ยกเลิก หรือแก้แผน" : "กดนัดที่ทำแล้วเพื่อดูบันทึก"} · “แทน” = มีคนทำแทน · “ขอแทน” = นักกายภาพขอคนแทน</small>
+        <small>{canAssign ? "กดช่องว่างเพื่อวางนัด · กดค้างที่นัดแล้วลากเพื่อย้าย (มือถือ: กดค้างครู่หนึ่ง) · กดนัดเพื่อเปลี่ยนคนทำ ย้าย ยกเลิก หรือแก้แผน" : "กดนัดที่ทำแล้วเพื่อดูบันทึก"} · “แทน” = มีคนทำแทน · “ขอแทน” = นักบำบัดขอคนแทน</small>
       </div>
     </div>
   );

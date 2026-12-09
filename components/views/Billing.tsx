@@ -24,7 +24,8 @@ import { copyToClipboard, lineMessage } from "@/lib/lineMessage";
 import { exportInvoiceLines, exportPayments, usePaidDays } from "@/lib/billingExport";
 import { DataTable, Field, MenuButton, Modal, PageHeader, Section, StatFilter, StatusBadge, Tabs, DateField } from "../ui";
 import { ResidentPicker } from "../SearchSelect";
-import { courseOptText, fillFromCourse, physioCourses, roomPartByCode, rooms as priceRooms } from "@/lib/priceList";
+import { courseOpt, fillFromCourse, physioCourses, roomPartByCode, rooms as priceRooms } from "@/lib/priceList";
+import PickList from "../PickList";
 import { ServicePicker } from "../ServicePicker";
 import { refreshTaxInfo, saveTaxInfo } from "@/lib/taxInfo";
 import { freshInvoices, blankItem, LineDesc, num, val, overdueDays, kindShort, contractStartLines, isStartInvoice, hasMonthLine, contractBilledFor, contractInvoiceFor, contractStartIso, contractMonthTotal, contractStartNote, useBranchInfo } from "./billingShared";
@@ -623,11 +624,11 @@ export function Billing() {
         {course && <div className="space-y-4">
           <div className="form-grid">
             <Field label="ผู้รับบริการ" required className="md:col-span-2"><ResidentPicker value={course.who} names={people.map((r) => r[0])} onChange={(v) => setCourse({ ...course, who: v })} /></Field>
-            {ptCourses.length > 0 && <Field label="เลือกคอร์สจากใบราคา" className="md:col-span-2"><select value={course.code ?? ""} onChange={(e) => {
-              const p = ptCourses.find((x) => x.code === e.target.value);
+            {ptCourses.length > 0 && <Field label="เลือกคอร์สจากใบราคา" className="md:col-span-2"><PickList value={course.code ?? ""} aria-label="เลือกคอร์สจากใบราคา" onChange={(v) => {
+              const p = ptCourses.find((x) => x.code === v);
               if (!p) return setCourse({ ...course, code: "" });
               setCourse({ ...course, code: p.code, ...fillFromCourse(p, course.total) });
-            }}><option value="">คอร์สอื่น (พิมพ์ชื่อและราคาเอง)</option>{ptCourses.map((p) => <option key={p.code} value={p.code}>{courseOptText(p)}</option>)}</select>
+            }} options={[{ value: "", title: "คอร์สอื่น", sub: "พิมพ์ชื่อและราคาเอง", tone: "muted" }, ...ptCourses.map(courseOpt)]} />
               <p className="field-hint">เลือกแล้วระบบเติมชื่อ จำนวนครั้ง และราคาให้ · แก้ได้ถ้าตกลงราคาพิเศษ · ไม่มีในใบราคา เลือก "คอร์สอื่น" แล้วพิมพ์เองด้านล่าง</p></Field>}
             <Field label={course.code ? "ชื่อคอร์ส (เติมจากใบราคา · แก้ได้)" : "ชื่อคอร์ส · พิมพ์เอง"} required className="md:col-span-2"><input value={course.name} onChange={(e) => setCourse({ ...course, name: e.target.value })} /></Field>
             <Field label="จำนวนครั้ง" required><input type="number" min={1} max={500} value={course.total} onChange={(e) => setCourse({ ...course, total: e.target.value })} /></Field>

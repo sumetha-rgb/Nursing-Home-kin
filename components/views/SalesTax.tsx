@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import CsvIcon from "../CsvIcon";
 import { COMPANY, PageHeader } from "../ui";
+import PickList from "../PickList";
 import { PrintModal } from "../print/Docs";
 import { RangePicker, quickRanges, spanTh, todayBkk } from "../PeriodPicker";
 import { useBranchInfo } from "./billingShared";
@@ -173,12 +174,10 @@ export function SalesTax() {
             {([["vat", "เฉพาะใบที่มี VAT"], ["all", "ทั้งหมด"]] as const).map(([v, t]) => <button key={v} type="button" role="radio" aria-checked={mode === v} className={mode === v ? "is-on" : ""} onClick={() => setMode(v)}>{t}</button>)}
           </div></div>
         {cos.length > 1 && <label><span className="label">บริษัท / สถานประกอบการ</span>
-          <select value={cur?.key ?? ""} onChange={(e) => { setCo(e.target.value); setBr(""); }} aria-label="บริษัท">{cos.map((c) => <option key={c.key} value={c.key}>{c.legal} · {c.office}</option>)}</select></label>}
+          <PickList value={cur?.key ?? ""} onChange={(v) => { setCo(v); setBr(""); }} aria-label="บริษัท" options={cos.map((c) => ({ value: c.key, title: c.legal, sub: c.office }))} /></label>}
         {coBranches.length > 0 && <label><span className="label">สาขา</span>
-          <select value={brNow} onChange={(e) => setBr(e.target.value)} aria-label="สาขา">
-            <option value="">ทุกสาขาของบริษัท</option>
-            {coBranches.map((b) => <option key={b} value={b}>{b}{all.some((r) => r.branch === b && shows(r)) ? "" : " · ไม่มีใบในช่วงนี้"}</option>)}
-          </select></label>}
+          <PickList value={brNow} onChange={setBr} aria-label="สาขา"
+            options={[{ value: "", title: "ทุกสาขาของบริษัท" }, ...coBranches.map((b) => { const none = !all.some((r) => r.branch === b && shows(r)); return { value: b, title: b, sub: none ? "ไม่มีใบในช่วงนี้" : undefined, tone: none ? "muted" as const : undefined }; })]} /></label>}
       </div>
       {err && <p role="alert" className="form-error">{err}</p>}
       {cur && !cur.taxId && <p className="st-warn">ยังไม่ได้ตั้งเลขประจำตัวผู้เสียภาษีของ {cur.legal} · ตั้งได้ที่หน้าใบแจ้งหนี้และใบเสร็จ (ข้อมูลผู้เสียภาษีของสาขา)</p>}

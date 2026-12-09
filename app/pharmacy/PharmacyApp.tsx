@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import { DataTable, Field, Modal, PageHeader, PrintLetterhead, Section, Select, StatFilter, StatusBadge, Tabs, ThaiDateInput } from "@/components/ui";
+import PickList from "@/components/PickList";
 import { AppProvider, useApp } from "@/lib/app";
 import { downloadCsv, refreshData, useCrud, useRecords } from "@/lib/store";
 import { OfflineBar } from "@/components/Pwa";
@@ -871,10 +872,9 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
             <Chip on={f.src === "central"} onClick={() => setF({ ...f, src: "central", form: FORMS[0], unit: "เม็ด", dose: "1" })}>เบิกจากคลังกลางของศูนย์</Chip>
           </div></div>
           {f.src === "central" ? <div className="form-grid">
-            <Field label="ยาจากคลังกลาง" required className="md:col-span-2"><select value={f.sdrug} onChange={(e) => setF({ ...f, sdrug: e.target.value })} disabled={!f.who || !central}>
-              <option value="">{!f.who ? "-- เลือกผู้สูงอายุก่อน --" : central === null ? "กำลังโหลด…" : central.length ? "-- เลือกยา --" : "ยังไม่มียาในคลังกลาง"}</option>
-              {(central ?? []).map((x) => <option key={x.id} value={x.id} disabled={x.have <= 0}>{x.name} · คงเหลือ {x.have.toLocaleString("en-US")} {x.unit}{x.have <= 0 ? " (หมด)" : ""}</option>)}
-            </select></Field>
+            <Field label="ยาจากคลังกลาง" required className="md:col-span-2"><PickList aria-label="ยาจากคลังกลาง" value={f.sdrug} onChange={(v) => setF({ ...f, sdrug: v })} disabled={!f.who || !central?.length}
+              placeholder={!f.who ? "-- เลือกผู้สูงอายุก่อน --" : central === null ? "กำลังโหลด…" : central.length ? "-- เลือกยา --" : "ยังไม่มียาในคลังกลาง"}
+              options={(central ?? []).map((x) => ({ value: x.id, title: x.name, badge: x.have <= 0 ? "หมด" : `คงเหลือ ${x.have.toLocaleString("en-US")} ${x.unit}`, disabled: x.have <= 0 }))} /></Field>
             <Field label={`จำนวนที่เบิก${cd ? ` (${cd.unit})` : ""}`} required><input type="number" min="0" value={f.sqty} onChange={(e) => setF({ ...f, sqty: e.target.value })} placeholder="เช่น 30" /></Field>
             <p className="self-end pb-3 text-sm text-gold-700">{cd ? (cd.price !== null ? `ราคา ${cd.price.toLocaleString("en-US")} บาท/${cd.unit}${Number(f.sqty) > 0 ? ` = ${(cd.price * Number(f.sqty)).toLocaleString("en-US")} บาท` : ""}` : "ยานี้ยังไม่ได้ตั้งราคา (ไม่ขึ้นที่การเงิน)") : ""}</p>
             <p className="text-xs text-gold-600 md:col-span-2">ยาของศูนย์ ไม่ต้องถ่ายรูปฉลาก · กดบันทึกแล้วระบบหักคลังกลาง เพิ่มเข้าตะกร้า และขึ้นค่ายาที่การเงินในครั้งเดียว</p>

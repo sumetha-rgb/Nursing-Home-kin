@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Field, Modal, Section, ThaiDateInput, TimeInput } from "../ui";
+import PickList from "../PickList";
 import Icon from "../Icon";
 import PhotoPicker from "../PhotoPicker";
 import { useApp } from "@/lib/app";
@@ -44,8 +45,8 @@ export function IncidentReport({ open, residents, onClose, onDone, compact }: { 
     <Modal open={open} title="รายงานเหตุการณ์ไม่พึงประสงค์" onClose={onClose}
       footer={<><button className={compact ? "btn-soft w-full" : "btn-soft"} onClick={onClose}>ยกเลิก</button><button className={compact ? "btn-primary w-full" : "btn-primary"} disabled={busy} onClick={send}>{busy ? "กำลังส่ง…" : "ส่งรายงาน · แจ้งหัวหน้าพยาบาล"}</button></>}>
       <div className="space-y-4">
-        <Field label="ผู้รับบริการ" required><select value={f.who} onChange={(e) => setF({ ...f, who: e.target.value })}><option value="">-- เลือกผู้รับบริการ --</option>
-          {residents.map((r) => <option key={r.id} value={r.id}>{r.name}{r.room && r.room !== "-" ? ` · ห้อง ${r.room}` : ""}</option>)}</select></Field>
+        <Field label="ผู้รับบริการ" required><PickList aria-label="ผู้รับบริการ" value={f.who} onChange={(v) => setF({ ...f, who: v })} placeholder="-- เลือกผู้รับบริการ --"
+          options={residents.map((r) => ({ value: r.id, title: r.name, badge: r.room && r.room !== "-" ? `ห้อง ${r.room}` : undefined }))} /></Field>
         <Field label="ประเภท" required><Seg list={INCIDENT_KINDS} v={f.kind} set={(kind) => setF({ ...f, kind })} label="ประเภทเหตุการณ์" /></Field>
         <Field label="ความรุนแรง" required><Seg list={INCIDENT_LEVELS} v={f.level} set={(level) => setF({ ...f, level })} label="ความรุนแรง" /></Field>
         <Field label="วันและเวลาที่เกิด"><div className="th-dt"><ThaiDateInput label="วันที่เกิด" value={f.at.slice(0, 10)} max={nowLocal().slice(0, 10)} onChange={(d) => d && setF({ ...f, at: `${d}T${f.at.slice(11, 16) || "00:00"}` })} /><TimeInput value={f.at.slice(11, 16)} onChange={(t) => t && setF({ ...f, at: `${f.at.slice(0, 10)}T${t}` })} /></div></Field>

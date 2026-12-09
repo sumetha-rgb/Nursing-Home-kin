@@ -2,11 +2,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Field, Modal, DateField } from "../ui";
 import { useApp } from "@/lib/app";
-import { blockHit, blockText, dayLabel, hoursOn, leftOf, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, teamOf, Therapist, timeOn, whoOn } from "@/lib/physio";
+import PickList from "../PickList";
+import { discTag, blockHit, blockText, dayLabel, hoursOn, leftOf, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, teamOf, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 /**
- * วางนัด / ย้ายนัดกายภาพ (ปฏิทินกายภาพ · 26 พ.ย. 2569)
- *  เพิ่ม: กดช่องว่างวัน+เวลาในปฏิทิน → แตะนักกายภาพ (บอกว่าง/ไม่ว่างตอนนั้น) → เลือกผู้รับบริการ → นัดครั้งเดียว (POST slot_add)
+ * วางนัด / ย้ายนัดทีมฟื้นฟู (ปฏิทินกายภาพ · 26 พ.ย. 2569)
+ *  เพิ่ม: กดช่องว่างวัน+เวลาในปฏิทิน → แตะนักบำบัด (บอกว่าง/ไม่ว่างตอนนั้น) → เลือกผู้รับบริการ → นัดครั้งเดียว (POST slot_add)
  *  ย้าย: กดนัดแล้ว "ย้ายวัน / เวลา" หรือกดค้างลากนัดไปช่องใหม่ → เปลี่ยนวัน เวลา คนทำ เฉพาะนัดนั้น (POST slot_move)
  *  วันอื่นของคอร์สไม่เปลี่ยน · ติดตามการส่งงาน KinApp แจ้งเตือน และสถานะ ใช้วันเวลาใหม่
  */
@@ -37,14 +38,14 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
   if (!target) return null;
   const isMove = target.mode === "move";
   const minutes = c?.plan_minutes || 60;
-  /** นัดของนักกายภาพคนนี้ที่ทับช่วงเวลาที่เลือก (ตามวันเวลาจริงของแต่ละนัด รวมนัดที่ย้ายแล้ว) */
+  /** นัดของนักบำบัดคนนี้ที่ทับช่วงเวลาที่เลือก (ตามวันเวลาจริงของแต่ละนัด รวมนัดที่ย้ายแล้ว) */
   const busyOf = (id: string) => {
     const a = toMin(time); if (!date || Number.isNaN(a)) return [];
     return cases.filter((k) => k.id !== c?.id && onDate(schedOf(k), date) && whoOn(k, date)?.id === id).filter((k) => {
       const s = toMin(timeOn(k, date)); return !Number.isNaN(s) && s < a + minutes && a < s + (k.plan_minutes || 60);
     });
   };
-  // นักกายภาพ: ทีมของเคสก่อน · สาขาเดียวกัน · ที่ว่างก่อนไม่ว่าง
+  // นักบำบัด: ทีมของเคสก่อน · สาขาเดียวกัน · ที่ว่างก่อนไม่ว่าง
   const crew = c ? teamOf(c).map((t) => t.id) : [];
   const branch = c?.branch_name ?? therapists[0]?.branch;
   const a0 = toMin(time);
@@ -52,10 +53,10 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
   const outOf = (tid: string) => { if (!date) return ""; const h = hoursOn(hours, tid, date); if (!h) return "ไม่เข้างานวันนี้"; if (Number.isNaN(a0)) return ""; const f = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; return a0 < h.s || a0 + minutes > h.e ? `นอกเวลางาน (${f(h.s)}–${f(h.e)})` : ""; };
   const list = [...therapists].map((t) => ({ t, b: busyOf(t.id), o: outOf(t.id), k: date ? blockHit(blocks, t.id, date, Number.isNaN(a0) ? undefined : a0, Number.isNaN(a0) ? undefined : a0 + minutes) : [] }))
     .sort((x, y) => Number(!crew.includes(x.t.id)) - Number(!crew.includes(y.t.id)) || Number(x.t.branch !== branch) - Number(y.t.branch !== branch) || (x.b.length + x.k.length + Number(!!x.o)) - (y.b.length + y.k.length + Number(!!y.o)) || x.t.name.localeCompare(y.t.name, "th"));
-  // ผู้รับบริการ: เคสของนักกายภาพที่เลือกก่อน · ยังไม่มีผู้รับผิดชอบ · ที่เหลือ
+  // ผู้รับบริการ: เคสของนักบำบัดที่เลือกก่อน · ยังไม่มีผู้รับผิดชอบ · ที่เหลือ
   const open = cases.filter((x) => leftOf(x) > 0).map((x) => ({ x, mine: !!tid && teamOf(x).some((t) => t.id === tid), free: !x.therapist_id }))
     .sort((p, q) => Number(q.mine) - Number(p.mine) || Number(q.free) - Number(p.free) || p.x.resident_name.localeCompare(q.x.resident_name, "th"));
-  const problem = !date || date < today ? "เลือกวันนี้หรือวันข้างหน้า" : !time ? "เลือกเวลา" : !tid ? "แตะเลือกนักกายภาพ" : !c ? "เลือกผู้รับบริการ" : "";
+  const problem = !date || date < today ? "เลือกวันนี้หรือวันข้างหน้า" : !time ? "เลือกเวลา" : !tid ? "แตะเลือกนักบำบัด" : !c ? "เลือกผู้รับบริการ" : "";
   const same = isMove && date === target.from && time === timeOn(target.c, target.from) && tid === (whoOn(target.c, target.from)?.id ?? "");
   const save = async () => {
     if (problem || busy || !c) return;
@@ -64,7 +65,7 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
     const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     const d = r ? await r.json().catch(() => ({})) : {};
     setBusy(false);
-    // นักกายภาพไม่ว่าง (ลา · นอกเวลางาน · มีนัดอื่นทับ) = ลงไม่ได้ ไม่มีปุ่มลงทับ
+    // นักบำบัดไม่ว่าง (ลา · นอกเวลางาน · มีนัดอื่นทับ) = ลงไม่ได้ ไม่มีปุ่มลงทับ
     if (!r?.ok) return toast(d.error || "บันทึกไม่สำเร็จ");
     const who = therapists.find((t) => t.id === tid)?.name ?? "";
     toast(`${isMove ? "ย้ายนัด" : "วางนัด"} ${c.resident_name} ${dayLabel(date)} ${time} น. แล้ว · แจ้ง ${who} ใน KinApp`);
@@ -73,7 +74,7 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
   const timeOpts = TIMES.includes(time) || !time ? TIMES : [...TIMES, time].sort();
   const end = Number.isNaN(toMin(time)) ? "" : hm(toMin(time) + minutes);
   return (
-    <Modal open title={isMove ? `ย้ายนัด · ${target.c.resident_name}` : "วางนัดกายภาพ"} onClose={onClose}
+    <Modal open title={isMove ? `ย้ายนัด · ${target.c.resident_name}` : "วางนัดทีมฟื้นฟู"} onClose={onClose}
       footer={<>{problem && <span className="pb-miss">{problem}</span>}<button className="btn-soft" onClick={onClose}>ยกเลิก</button>
         <button className="btn-primary" disabled={!!problem || busy || same} onClick={() => save()}>{busy ? "กำลังบันทึก…" : isMove ? "ย้ายนัด" : "วางนัด"}</button></>}>
       <div className="pb-form">
@@ -83,26 +84,26 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
           <Field label={`เวลา${end ? ` · ถึง ${end} น.` : ""}`} required><select value={time} onChange={(e) => setTime(e.target.value)} aria-label="เวลานัด"><option value="">— เวลา —</option>{timeOpts.map((t) => <option key={t} value={t}>{t}</option>)}</select></Field>
         </div>
         <div className="pb-sec">
-          <p className="pb-h">นักกายภาพ <small>แตะเลือก · บอกว่าว่างไหมช่วง {time || "-"}{end ? `–${end}` : ""}</small></p>
-          <div className="pb-tiles" role="radiogroup" aria-label="นักกายภาพ">
+          <p className="pb-h">นักบำบัด <small>แตะเลือก · บอกว่าว่างไหมช่วง {time || "-"}{end ? `–${end}` : ""}</small></p>
+          <div className="pb-tiles" role="radiogroup" aria-label="นักบำบัด">
             {list.map(({ t, b, k: kb, o }) => (
               <button key={t.id} type="button" role="radio" aria-checked={tid === t.id} className={`pb-tile ${b.length || kb.length || o ? "is-busy" : "is-free"}`} onClick={() => setTid(t.id)}>
-                <b>{t.name}</b>
+                <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}</b>
                 <small>{o ? `ไม่ว่าง · ${o}` : kb.length ? `ไม่ว่าง · ${kb.map(blockText).join(", ")}` : b.length ? `ไม่ว่าง · ${b.map((k) => `${k.resident_name.replace(/^(คุณ|นาย|นางสาว|นาง)\s*/, "")} ${timeOn(k, date)}`).join(", ")}` : "ว่าง"}</small>
                 {crew.includes(t.id) && <em>ทีมของเคส</em>}{t.branch !== branch && <em>{t.branch}</em>}
               </button>
             ))}
-            {!list.length && <p className="pb-hint">ยังไม่มีบัญชีนักกายภาพ</p>}
+            {!list.length && <p className="pb-hint">ยังไม่มีบัญชีนักบำบัด</p>}
           </div>
         </div>
         {!isMove && <Field label="ผู้รับบริการ / คอร์ส" required>
-          <select value={cid} onChange={(e) => setCid(e.target.value)} aria-label="เลือกคอร์ส">
-            <option value="">— เลือก —</option>
-            {open.map(({ x, mine, free }) => <option key={x.id} value={x.id}>{mine ? "● " : ""}{x.resident_name} · {x.name} · เหลือ {leftOf(x)}/{x.total}{free ? " · ยังไม่มีผู้รับผิดชอบ" : ""}</option>)}
-          </select>
+          {/* ชื่อผู้รับบริการตัวหนา · ชื่อคอร์สบรรทัดล่าง · เหลือกี่ครั้งชิดขวา · จัดกลุ่ม เคสของนักบำบัดที่เลือก / ยังไม่มีผู้รับผิดชอบ / เคสอื่น */}
+          <PickList value={cid} onChange={setCid} aria-label="เลือกคอร์ส" title="เลือกผู้รับบริการ / คอร์ส"
+            options={open.map(({ x, mine, free }) => ({ value: x.id, title: x.resident_name, sub: x.name, badge: `เหลือ ${leftOf(x)}/${x.total}`,
+              group: mine ? "เคสของนักบำบัดที่เลือก" : free ? "ยังไม่มีผู้รับผิดชอบ" : "เคสอื่น" }))} />
         </Field>}
-        {!isMove && tid && <p className="pb-hint">● = เคสของนักกายภาพที่เลือก{c && !c.therapist_id ? " · คนที่เลือกจะเป็นผู้รับผิดชอบเคสนี้" : ""}</p>}
-        <p className="pb-hint">{isMove ? "ย้ายเฉพาะนัดนี้ · นัดวันอื่นของคอร์สเหมือนเดิม" : "นัดครั้งเดียว · นัดตามแผนเดิมของคอร์สเหมือนเดิม"} · ติดตามการส่งงานและ KinApp ใช้วันเวลาใหม่ · แจ้งนักกายภาพให้เอง</p>
+        {!isMove && tid && <p className="pb-hint">● = เคสของนักบำบัดที่เลือก{c && !c.therapist_id ? " · คนที่เลือกจะเป็นผู้รับผิดชอบเคสนี้" : ""}</p>}
+        <p className="pb-hint">{isMove ? "ย้ายเฉพาะนัดนี้ · นัดวันอื่นของคอร์สเหมือนเดิม" : "นัดครั้งเดียว · นัดตามแผนเดิมของคอร์สเหมือนเดิม"} · ติดตามการส่งงานและ KinApp ใช้วันเวลาใหม่ · แจ้งนักบำบัดให้เอง</p>
       </div>
     </Modal>
   );

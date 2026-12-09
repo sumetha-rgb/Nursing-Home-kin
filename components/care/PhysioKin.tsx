@@ -18,7 +18,7 @@ const short = (n: string) => n.replace(/^(คุณ|นาย|นางสาว
 const since = (iso: string) => Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
 
 /**
- * KinApp ของนักกายภาพ: วันนี้ (คิวตามเวลา) · ตารางสัปดาห์ · เคสของฉัน
+ * KinApp ของนักบำบัด: วันนี้ (คิวตามเวลา) · ตารางสัปดาห์ · เคสของฉัน
  *  ขั้นตอนแต่ละเคส: 1 เช็คอิน (ถ่ายรูปข้างเตียง · เวลาจาก server) → 2 บันทึกครั้งนี้ (รูปงานบังคับ · ตัดคอร์ส 1 ครั้ง) · ประวัติทุกครั้งดูย้อนหลังได้
  *  ข้อมูลจาก /api/clinic?op=physio_board (สาขาตัวเอง) · onCount = จำนวนเคสวันนี้ที่ยังไม่ได้บันทึก (ตัวเลขบนเมนูล่าง)
  */
@@ -82,7 +82,7 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
   };
   const cancelIn = (c: PhysioCase, v: PhysioVisit) => confirm({
     title: "ยกเลิกเช็คอิน", danger: true, okLabel: "ยกเลิกเช็คอิน",
-    message: `ยกเลิกเช็คอิน ${c.resident_name} เวลา ${v.at} น.? รูปเช็คอินจะถูกลบ และต้องเช็คอินใหม่ก่อนบันทึกกายภาพ`,
+    message: `ยกเลิกเช็คอิน ${c.resident_name} เวลา ${v.at} น.? รูปเช็คอินจะถูกลบ และต้องเช็คอินใหม่ก่อนบันทึกการฟื้นฟู`,
     onOk: async () => { try { await post({ op: "physio_checkin_cancel", visitId: v.id }); toast("ยกเลิกเช็คอินแล้ว"); load(); } catch (e) { fail(e); } },
   });
   const openHist = async (c: PhysioCase) => {
@@ -137,7 +137,7 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
     const gone = Object.entries(prev.keys).filter(([k]) => inWin(k) && !(k in now) && !(k.split("|")[1] === today && doneT.has(k.split("|")[0]))).map(([, v]) => v);
     if (!added.length && !gone.length) return;
     const list = (xs: string[]) => `${xs.slice(0, 3).join(", ")}${xs.length > 3 ? ` และอีก ${xs.length - 3} นัด` : ""}`;
-    toast({ type: "edit", title: "นัดกายภาพของคุณเปลี่ยน", detail: [added.length ? `นัดใหม่: ${list(added)}` : "", gone.length ? `ไม่ใช่ของคุณแล้ว/ยกเลิก: ${list(gone)}` : ""].filter(Boolean).join(" · "), ms: 9000 });
+    toast({ type: "edit", title: "นัดทีมฟื้นฟูของคุณเปลี่ยน", detail: [added.length ? `นัดใหม่: ${list(added)}` : "", gone.length ? `ไม่ใช่ของคุณแล้ว/ยกเลิก: ${list(gone)}` : ""].filter(Boolean).join(" · "), ms: 9000 });
   }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** การ์ดเคส: เวลา ชื่อ ห้อง ครั้งที่ ผลครั้งก่อน แผน และปุ่มบันทึก */
@@ -177,11 +177,11 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
     );
   };
 
-  if (!d) return <p className="rounded-2xl bg-cream-50 py-6 text-center text-sm text-gold-500">กำลังโหลดเคสกายภาพ…</p>;
+  if (!d) return <p className="rounded-2xl bg-cream-50 py-6 text-center text-sm text-gold-500">กำลังโหลดเคสทีมฟื้นฟู…</p>;
   return (
     <>
       {view === "ptoday" && <>
-        <div className="ka-head"><div><h1>กายภาพวันนี้</h1><p>{DAY_FULL[dow]} · ทำแล้ว {queue.length - pending}/{queue.length} · เดือนนี้ {monthN} ครั้ง</p></div></div>
+        <div className="ka-head"><div><h1>ทีมฟื้นฟูวันนี้</h1><p>{DAY_FULL[dow]} · ทำแล้ว {queue.length - pending}/{queue.length} · เดือนนี้ {monthN} ครั้ง</p></div></div>
         {queue.length === 0
           ? <p className="pk-empty">วันนี้ไม่มีเคสตามตาราง{mine.length ? ` · คุณรับผิดชอบ ${mine.length} เคส ดูที่แท็บตารางสัปดาห์` : " · รอผู้จัดการจ่ายเคสให้"}</p>
           : <ul className="pk-list">{queue.map((c) => card(c, { time: true }))}</ul>}
@@ -296,16 +296,16 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
         footer={<><button className="btn-soft" onClick={() => setCi(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy || !ci?.photo} onClick={checkIn}>{busy ? "กำลังเช็คอิน…" : "ยืนยันเช็คอิน"}</button></>}>
         {ci && <div className="pk-form">
           <p className="pk-meta">{ci.c.name} · ครั้งที่ {ci.c.used + 1} จาก {ci.c.total}{ci.c.room ? ` · ห้อง ${ci.c.room}` : ""}</p>
-          {testMode && !ci.photo && <button type="button" className="pk-test" onClick={async () => setCi({ ...ci, photo: await stamp(testPhoto("เช็คอินข้างเตียง"), "เช็คอินกายภาพ", ci.c) })}>ใช้รูปทดสอบ · บัญชีทดลองเท่านั้น</button>}
+          {testMode && !ci.photo && <button type="button" className="pk-test" onClick={async () => setCi({ ...ci, photo: await stamp(testPhoto("เช็คอินข้างเตียง"), "เช็คอินทีมฟื้นฟู", ci.c) })}>ใช้รูปทดสอบ · บัญชีทดลองเท่านั้น</button>}
           <PhotoPicker value={ci.photo} allowFile={false} label="ถ่ายรูปข้างเตียง" hint="ถ่ายให้เห็นผู้รับบริการหรือป้ายเตียง · ระบบใส่ชื่อและเวลาลงในรูปให้เอง"
-            onChange={async (u) => setCi({ ...ci, photo: u ? await stamp(u, "เช็คอินกายภาพ", ci.c) : "" })} />
+            onChange={async (u) => setCi({ ...ci, photo: u ? await stamp(u, "เช็คอินทีมฟื้นฟู", ci.c) : "" })} />
         </div>}
       </Modal>
-      <Modal open={!!hist} title={hist ? `ประวัติกายภาพ · ${hist.c.resident_name}` : ""} onClose={() => setHist(null)} footer={<button className="btn-primary" onClick={() => setHist(null)}>ปิด</button>}>
+      <Modal open={!!hist} title={hist ? `ประวัติการฟื้นฟู · ${hist.c.resident_name}` : ""} onClose={() => setHist(null)} footer={<button className="btn-primary" onClick={() => setHist(null)}>ปิด</button>}>
         {hist && <PhysioSessions items={hist.items} empty="ยังไม่มีบันทึก" onEdit={(h) => setRecT({ courseId: hist.c.id, courseName: hist.c.name, used: hist.c.used, total: hist.c.total, residentName: hist.c.resident_name, edit: h })} />}
       </Modal>
       <Modal open={!!zoom} title="รูปภาพ" onClose={() => setZoom(null)} footer={<button className="btn-primary" onClick={() => setZoom(null)}>ปิด</button>}>
-        {zoom && <img src={zoom} alt="รูปกายภาพ" className="pk-zoom" />}
+        {zoom && <img src={zoom} alt="รูปการฟื้นฟู" className="pk-zoom" />}
       </Modal>
       <PhysioRecordModal target={recT} testMode={testMode} onClose={() => setRecT(null)} onSaved={() => { const c = recT?.edit && hist ? hist.c : null; setRecT(null); load(); if (c) openHist(c); }} />
       <Modal open={!!appt} title={appt ? appt.c.resident_name : ""} onClose={() => setAppt(null)}

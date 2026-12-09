@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Modal } from "../ui";
 import { useApp } from "@/lib/app";
-import { clashes, dayLabel, dowOf, DAY_FULL, DAY_TH, PhysioCase, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { discTag, clashes, dayLabel, dowOf, DAY_FULL, DAY_TH, PhysioCase, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -50,7 +50,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
     setBusy(false);
     const d = r ? await r.json().catch(() => ({})) : {};
     if (!r?.ok) return toast(d.error || "ยกเลิกนัดไม่สำเร็จ");
-    toast(`ยกเลิกนัด ${dayLabel(date)} แล้ว · แจ้ง${now?.name ?? "นักกายภาพ"}แล้ว`); setAsk(false); onSaved(); onClose();
+    toast(`ยกเลิกนัด ${dayLabel(date)} แล้ว · แจ้ง${now?.name ?? "นักบำบัด"}แล้ว`); setAsk(false); onSaved(); onClose();
   };
   // ผลหลังยกเลิก: เลือกวันเอง = เหลือวันนัดกี่วัน · ทุกสัปดาห์ = ครั้งสุดท้ายเลื่อนไปวันไหน
   const explicitPlan = !!c.plan_dates?.length, left = c.total - c.used;
@@ -58,7 +58,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
   const unplanned = Math.max(0, left - after.length);
   const dd = `${DAY_FULL[dowOf(date)]}ที่ ${Number(date.slice(8, 10))} ${TH_MON[Number(date.slice(5, 7)) - 1]}`;
   return (<>
-    <Modal open title={`นัดกายภาพ · ${c.resident_name}`} onClose={onClose}
+    <Modal open title={`นัดทีมฟื้นฟู · ${c.resident_name}`} onClose={onClose}
       footer={<>
         <button type="button" className="btn-danger sm:mr-auto" disabled={busy} onClick={() => setAsk(true)}>ยกเลิกนัดนี้</button>
         <button type="button" className="btn-soft" onClick={onClose}>ปิด</button>
@@ -79,7 +79,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
         <ul className="pa-rule">
           <li>เปลี่ยนคนทำ หรือ <b>ยกเลิกนัดนี้</b> (เลือกวันผิด) ได้<b>เฉพาะนัดนี้</b> · นัดวันอื่นไม่เปลี่ยน</li>
           <li>ย้ายนัดนี้ไปวันหรือเวลาอื่น → ปุ่ม <b>ย้ายวัน / เวลา</b> (หรือลากนัดในปฏิทิน) · เปลี่ยนทั้งคอร์ส → <b>แก้แผนทั้งคอร์ส</b></li>
-          <li>คนทำแทนเห็นนัดนี้ในคิวกายภาพของ KinApp และได้แจ้งเตือนบนมือถือ</li>
+          <li>คนทำแทนเห็นนัดนี้ในคิวทีมฟื้นฟูของ KinApp และได้แจ้งเตือนบนมือถือ</li>
           <li>ทำแล้วนับเป็นผลงานของคนทำแทน · ถ้าไม่ได้ทำ ติดตามการส่งงานจะขึ้นชื่อคนทำแทน</li>
         </ul>
         <section className="pa2-step"><h4><i>1</i>ส่งใครไปทำนัดนี้</h4>
@@ -91,7 +91,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
                 return (
                   <label key={t.id} className={pick === t.id ? "is-on" : ""}>
                     <input type="radio" name="ps-t" checked={pick === t.id} onChange={() => setPick(t.id)} />
-                    <b>{t.name}</b>
+                    <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}</b>
                     <small>{t.id === base?.id ? "คนประจำ" : ""}{t.id === now?.id && covered ? "ทำแทนอยู่" : ""}{b.length ? `${t.id === base?.id ? " · " : ""}ไม่ว่าง: ${b.map((x) => `${x.resident_name} ${x.plan_time}`).join(", ")}` : t.id === base?.id || t.id === now?.id ? "" : "ว่าง"}</small>
                   </label>
                 );
@@ -101,7 +101,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
         </section>
       </div>
     </Modal>
-    <Modal open={ask} title="ยกเลิกนัดกายภาพ" onClose={() => setAsk(false)}
+    <Modal open={ask} title="ยกเลิกนัดทีมฟื้นฟู" onClose={() => setAsk(false)}
       footer={<>
         <button type="button" className="btn-soft" disabled={busy} onClick={() => setAsk(false)}>เก็บนัดไว้</button>
         <button type="button" className="btn-cancelred" disabled={busy} onClick={doCancel}>{busy ? "กำลังยกเลิก…" : "ยืนยันยกเลิกนัด"}</button>
@@ -112,7 +112,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
           <div className="pc-info">
             <b>{c.resident_name}</b>
             <span>{timeOn(c, date) || "-"} น. · {c.plan_minutes ?? 60} นาที</span>
-            <span>นักกายภาพ: {now?.name ?? "-"}</span>
+            <span>นักบำบัด: {now?.name ?? "-"}</span>
           </div>
           <em className="pc-tag">จะถูกยกเลิก</em>
         </div>
@@ -124,7 +124,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
             {explicitPlan
               ? <li>เหลือวันนัด <b>{after.length} วัน</b>{unplanned > 0 ? <> · ยังไม่มีวันนัดอีก <b>{unplanned} ครั้ง</b> เพิ่มได้ที่ปุ่ม แก้แผนทั้งคอร์ส</> : null}</li>
               : after.length > 0 ? <li>นัดครั้งสุดท้ายของคอร์สเลื่อนไปเป็น <b>{dayLabel(after[after.length - 1].date)}</b></li> : null}
-            <li>{now?.name ?? "นักกายภาพ"} ได้แจ้งเตือนบนมือถือ</li>
+            <li>{now?.name ?? "นักบำบัด"} ได้แจ้งเตือนบนมือถือ</li>
           </ul>
         </div>
       </div>
