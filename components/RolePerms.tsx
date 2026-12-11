@@ -16,7 +16,7 @@ import { Section } from "./ui";
 type Level = "branch" | "all" | "code";
 type RoleState = { perms: Perm[]; level: Level; by: string | null; at: string | null; n: number; own: number; fallback: Perm[] };
 type Data = { roles: Record<Role, RoleState>; branch: string; editable: Role[]; scope: string };
-const COLS: Role[] = ["Branch Admin", "Head Nurse", "Nurse", "Nurse Aide", "Physio", "OT", "Cashier", "Finance", "Global Admin"];
+const COLS: Role[] = ["Branch Admin", "Head Nurse", "Nurse", "Nurse Aide", "Physio", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Finance", "Global Admin"];
 const SUB_IDS = new Set(Object.values(PERM_SUB).flat());
 const PARENT = Object.fromEntries(Object.entries(PERM_SUB).flatMap(([p, subs]) => (subs ?? []).map((s) => [s, p]))) as Record<Perm, Perm>;
 const LABELS = Object.fromEntries(PERM_GROUPS.flatMap((g) => g.items.map((i) => [i.id, i.label]))) as Record<Perm, string>;

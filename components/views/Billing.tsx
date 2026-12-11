@@ -438,7 +438,7 @@ export function Billing() {
             if (c === "ยอดสุทธิ (บาท)" && x.status === VOID) return <span className="whitespace-nowrap text-gold-400 line-through">{v}</span>;
             return undefined;
           }}
-          empty={meta.loaded ? "ยังไม่มีเอกสาร" : "กำลังโหลด…"}
+          empty="ยังไม่มีเอกสาร" loading={!meta.loaded}
           onRow={(k) => { setFormat("customer"); setCopy(false); setView(shown[k]); }} rowLabel="กดเพื่อดูหรือพิมพ์เอกสาร"
           actions={[
             // กดแถว = ดู/พิมพ์ · ปุ่มหลักขึ้นเฉพาะเมื่อมีงานต้องทำ (ยืนยันยอด / รับชำระ) · ยกเลิกอยู่ท้ายเมนู ⋯

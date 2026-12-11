@@ -28,6 +28,8 @@ import { seesAllBranches } from "@/lib/roles";
 const ANYONE = "ทุกคนในเวร (ไม่ระบุคน)";
 const owner = (r: string[]) => (r[10] && r[10] !== "-" ? `${r[10]} (ส่งแล้ว)` : r[2] && r[2] !== "-" ? r[2] : `ทีม${r[4] || "เวร"}`);
 const SHIFTS = ["ทั้งหมด", "กะเช้า", "กะดึก"];
+/** ชื่อที่แสดง: ทุกเวร · เวรเช้า · เวรดึก */
+const shiftLabel = (s: string) => (s === "ทั้งหมด" ? "ทุกเวร" : s.replace(/^กะ/, "เวร"));
 /**
  * สถานะที่แสดงในหน้านี้ (ข้อมูลจริงยังเป็น รอทำ / เสร็จแล้ว / ตรวจแล้ว)
  *  เลยเวลา = แดง (เลยเวลาที่กำหนดเกิน LATE_MIN นาทียังไม่ส่ง) · ยังไม่ได้ทำ = เทา · ส่งแล้ว รอตรวจ = ส้ม · ตรวจแล้ว = เขียว
@@ -237,7 +239,7 @@ export function DailyTasks() {
     <>
       <PageHeader
         title="มอบหมายและตรวจงาน"
-        sub={`${thaiDate(date)} · ตัดกะ ${hm(shStart.d)} น.`}
+        sub={`${thaiDate(date)} · เริ่มเวรเช้า ${hm(shStart.d)} น.`}
         actions={<>
           <DateField value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="เลือกวันที่" className="!w-auto font-medium" />
           {date !== todayIso() && <button className="btn-soft" onClick={() => setDate(todayIso())}>วันนี้</button>}
@@ -263,10 +265,11 @@ export function DailyTasks() {
             ))}
             {(proxyCount > 0 || proxyOnly) && <button type="button" role="checkbox" aria-checked={proxyOnly} className={`is-proxy ${proxyOnly ? "is-on" : ""}`} onClick={() => setProxyOnly(!proxyOnly)}>ทำแทน <b>{proxyCount}</b></button>}
           </div>
-          <Tabs tabs={SHIFTS.map((s) => `${s === "ทั้งหมด" ? "ทุกกะ" : s} (${count(s)})`)} value={`${shift === "ทั้งหมด" ? "ทุกกะ" : shift} (${count(shift)})`} onChange={(t) => { const v = t.split(" (")[0]; setShift(v === "ทุกกะ" ? "ทั้งหมด" : v); }} />
+          {/* ค่าในระบบยังเป็น กะเช้า/กะดึก · หน้าจอเรียก "เวร" ให้ตรงกับตารางเวร */}
+          <Tabs tabs={SHIFTS.map((s) => `${shiftLabel(s)} (${count(s)})`)} value={`${shiftLabel(shift)} (${count(shift)})`} onChange={(t) => { const v = t.split(" (")[0]; setShift(SHIFTS.find((s) => shiftLabel(s) === v) ?? "ทั้งหมด"); }} />
           <div className="relative min-w-0 flex-1 basis-56">
             <Icon name="search" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gold-400" />
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} className="!pl-9" placeholder="ค้นหางาน ผู้รับบริการ หรือคน" aria-label="ค้นหางาน" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} className="!pl-9" placeholder="ค้นหางาน ผู้รับบริการ หรือผู้ทำ" aria-label="ค้นหางาน" />
           </div>
         </div>
 
@@ -277,7 +280,7 @@ export function DailyTasks() {
             if (!list.length) return null;
             return (
               <section key={sh} className="tl-shift" aria-label={sh}>
-                <h3>{sh} <small>{shiftRange(shStart, sh !== "กะเช้า")} · {list.length} งาน</small></h3>
+                <h3>{shiftLabel(sh)} <small>{shiftRange(shStart, sh !== "กะเช้า")} · {list.length} งาน</small></h3>
                 <ul className="tl-list">
                   {list.map(({ r, k }) => {
                     const p = phase(r), nd = nudgeOf(k);
@@ -329,8 +332,8 @@ export function DailyTasks() {
       {/* งานประจำ */}
       <Modal open={routineOpen} wide title="งานประจำ (ทำซ้ำ)" onClose={() => setRoutineOpen(false)} footer={<button className="btn-primary" onClick={() => setRoutineOpen(false)}>ปิด</button>}>
         <p className="form-intro">ระบบสร้างงานเหล่านี้ให้เองตามวันที่ตั้ง ล่วงหน้า 14 วัน</p>
-        <DataTable search={false} columns={["ผู้รับบริการ", "สาขา", "งาน", "กะ", "เวลา", "วัน", "ตั้งโดย"]} empty="ยังไม่มีงานประจำ"
-          rows={routines.map((r) => [r.resident_name, r.branch_name, r.task_name, r.shift, `${String(r.sched_time).slice(0, 5)}${r.end_time ? `–${String(r.end_time).slice(0, 5)}` : ""}`, r.days ? repeatText(parseRepeat(String(r.days).split(",").map((d) => DAYS_TH[Number(d) - 1]).join(" "))) : "ทุกวัน", r.created_by ?? "-"])}
+        <DataTable search={false} columns={["ผู้รับบริการ", "สาขา", "งาน", "เวร", "เวลา", "วัน", "ตั้งโดย"]} empty="ยังไม่มีงานประจำ"
+          rows={routines.map((r) => [r.resident_name, r.branch_name, r.task_name, shiftLabel(r.shift), `${String(r.sched_time).slice(0, 5)}${r.end_time ? `–${String(r.end_time).slice(0, 5)}` : ""}`, r.days ? repeatText(parseRepeat(String(r.days).split(",").map((d) => DAYS_TH[Number(d) - 1]).join(" "))) : "ทุกวัน", r.created_by ?? "-"])}
           actions={[{ label: "หยุดทำซ้ำ", danger: true, onClick: (i) => stopRoutine(routines[i]) }]} />
       </Modal>
 

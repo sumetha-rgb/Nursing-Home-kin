@@ -1,13 +1,15 @@
 "use client";
 import { fromText } from "@/components/Toaster";
 import { useEffect, useState } from "react";
-import { Modal } from "../ui";
+import { Modal, SaveButton, SAVED_MS } from "../ui";
 import PhotoPicker from "../PhotoPicker";
 import PickList from "../PickList";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
-import { DISC_TH, discOf } from "@/lib/roles";
+import { DISC_TH, discOf, toDisc } from "@/lib/roles";
 import { stampPhoto } from "@/lib/roster";
+import PhysioExam from "./PhysioExam";
+import { examFilled, examText, type Exam } from "@/lib/physioExam";
 import { bmiOf, canEditRec, editLeft, EDIT_DAYS, MAX_PHOTOS, PhysioHistory, PhysioVisit, VITAL_FIELDS, Vitals, vitalsText, vitalWarnings } from "@/lib/physio";
 
 /** เคสที่จะบันทึก (ใช้ได้ทั้ง KinApp และโปรไฟล์ผู้รับบริการในระบบจัดการ) */
@@ -24,8 +26,8 @@ export type RecordTarget = {
   /** บันทึกครั้งใหม่ โดยเติมค่าจากบันทึกนี้ไว้ก่อน (ปุ่ม คัดลอก) · ยังไม่บันทึกจนกดบันทึกเอง */
   copy?: PhysioHistory;
 };
-/** cc = Subjective · pe = Objective · dx = Diagnosis · ix = Intervention · goal = Goal · plan = Plan · date/time = วันเวลาที่ทำ */
-type F = { photos: string[]; vit: Record<string, string>; cc: string; pe: string; dx: string; ix: string; goal: string; plan: string; showVit: boolean; showTx: boolean; minutes: string; date: string; time: string };
+/** cc = Subjective · pe = Objective (รายละเอียดเพิ่มเติม) · exam = Objective แบบติ๊ก · dx = Diagnosis · ix = Intervention · goal = Goal · plan = Plan · date/time = วันเวลาที่ทำ */
+type F = { photos: string[]; vit: Record<string, string>; cc: string; pe: string; exam: Exam; dx: string; ix: string; goal: string; plan: string; showVit: boolean; showTx: boolean; minutes: string; date: string; time: string };
 const pad = (n: number) => String(n).padStart(2, "0");
 /** ตอนนี้ (เวลาเครื่อง) เป็น { date: YYYY-MM-DD, time: HH:MM } */
 const nowParts = () => { const d = new Date(); return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; };
@@ -71,7 +73,7 @@ export const stampFor = (u: string, title: string, resident: string, room: strin
   stampPhoto(u, [title, `${resident}${room ? ` · ห้อง ${room}` : ""}`, `${who} · ${nowTh()} น.`]);
 
 /**
- * ฟอร์มบันทึกการฟื้นฟู (ตัดคอร์ส 1 ครั้ง · 8 ธ.ค. 2569): วันที่/เวลาที่ทำ · 1 สัญญาณชีพ BW Ht BMI BT PR RR O₂sat BP (เตือนค่าที่เป็นไปไม่ได้)
+ * ฟอร์มบันทึกการฟื้นฟู (ตัดคอร์ส 1 ครั้ง · 8 ธ.ค. 2569): วันที่/เวลาที่ทำ · 1 สัญญาณชีพ BP PR O₂sat BT RR (เตือนค่าที่เป็นไปไม่ได้)
  *  · 2 บันทึกการตรวจรักษา Subjective Objective Diagnosis Intervention Goal Plan · 3 รูปงาน (เฉพาะเมื่อเช็คอิน)
  *  เลิกใช้ส่วน "ผลการฟื้นฟู" (กิจกรรม การเคลื่อนไหว ความปวด ADL) · บันทึกเก่าที่มีค่าเหล่านี้ยังแสดงในประวัติ
  *  อาการสำคัญ/วินิจฉัยดึงจากครั้งก่อน · onSaved ได้ { used, total } จาก server
@@ -84,7 +86,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   const { toast, confirm } = useApp();
   const { user } = useSession();
   const [f, setF] = useState<F | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"busy" | "ok" | null>(null);
   /** บันทึกเดิมของผู้รับบริการคนนี้ (ล่าสุดก่อน) · เลือกวันที่จะคัดลอก */
   const [past, setPast] = useState<PhysioHistory[]>([]);
   const [pick, setPick] = useState("");
@@ -93,7 +95,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     if (!target || target.edit || target.copy) return;
     let live = true;
     fetch(`/api/clinic?op=physio_history&course=${encodeURIComponent(target.courseId)}&resident=1`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { items: [] })).then((d) => { if (live) { const l = ((d.items ?? []) as PhysioHistory[]).filter((h) => h.cc || h.pe || h.dx || h.ix || h.goal || h.plan); setPast(l); setPick(l[0]?.id ?? ""); } }).catch(() => {});
+      .then((r) => (r.ok ? r.json() : { items: [] })).then((d) => { if (live) { const l = ((d.items ?? []) as PhysioHistory[]).filter((h) => h.cc || h.pe || examFilled(h.exam) || h.dx || h.ix || h.goal || h.plan); setPast(l); setPick(l[0]?.id ?? ""); } }).catch(() => {});
     return () => { live = false; };
   }, [target]);
   useEffect(() => {
@@ -102,7 +104,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     if (e) {
       // แก้ไข: ค่าเดิมทั้งหมด · บันทึกแบบเก่าที่มีแต่ข้อความรวม = ใส่ไว้ช่องตรวจร่างกาย
       const plain = !(e.cc || e.pe || e.dx || e.plan);
-      setF({ photos: [], cc: e.cc ?? "", pe: e.pe ?? (plain ? e.body ?? "" : ""), dx: e.dx ?? "", ix: e.ix ?? "", goal: e.goal ?? "", plan: e.plan ?? "",
+      setF({ photos: [], exam: e.exam ?? {}, cc: e.cc ?? "", pe: e.pe ?? (plain ? e.body ?? "" : ""), dx: e.dx ?? "", ix: e.ix ?? "", goal: e.goal ?? "", plan: e.plan ?? "",
         vit: Object.fromEntries(Object.entries(e.vitals ?? {}).filter(([k]) => k !== "bmi").map(([k, v]) => [k, String(v)])), showVit: true, showTx: true, minutes: e.minutes != null ? String(e.minutes) : "", ...partsOf(e) });
       return;
     }
@@ -110,16 +112,16 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     if (c) {
       // คัดลอก: บันทึกการตรวจรักษา · สัญญาณชีพวัดใหม่ · วันเวลา = ตอนนี้
       const plain = !(c.cc || c.pe || c.dx || c.plan);
-      setF({ photos: [], vit: {}, cc: c.cc ?? "", pe: c.pe ?? (plain ? c.body ?? "" : ""), dx: c.dx ?? "", ix: c.ix ?? "", goal: c.goal ?? "", plan: c.plan ?? "", showVit: true, showTx: true, minutes: "", ...nowParts() });
+      setF({ photos: [], vit: {}, exam: c.exam ?? {}, cc: c.cc ?? "", pe: c.pe ?? (plain ? c.body ?? "" : ""), dx: c.dx ?? "", ix: c.ix ?? "", goal: c.goal ?? "", plan: c.plan ?? "", showVit: true, showTx: true, minutes: "", ...nowParts() });
       return;
     }
-    setF({ photos: [], vit: {}, cc: target.last?.cc ?? "", pe: "", dx: target.last?.dx ?? "", ix: "", goal: "", plan: "", showVit: true, showTx: true, minutes: "", ...nowParts() });
+    setF({ photos: [], vit: {}, exam: {}, cc: target.last?.cc ?? "", pe: "", dx: target.last?.dx ?? "", ix: "", goal: "", plan: "", showVit: true, showTx: true, minutes: "", ...nowParts() });
   }, [target]);
   if (!target || !f) return null;
   const t = target, ed = t.edit, needPhoto = !!t.visit && !ed, left = ed ? editLeft(ed) : null;
   const set = (p: Partial<F>) => setF({ ...f, ...p });
   // สาขาวิชาของบันทึก: แก้ไข = ตามบันทึกเดิม · ใหม่ = ตามตำแหน่งคนที่เข้าระบบ (นักกิจกรรมบำบัด = OT · คนอื่น = PT)
-  const disc = ed ? (ed.disc === "OT" ? "OT" : "PT") : discOf(user?.role);
+  const disc = ed ? toDisc(ed.disc) : discOf(user?.role);
   const stamp = (u: string) => stampFor(u, DISC_TH[disc], t.residentName, t.room, user?.name ?? "");
   const vitals = (): Vitals => {
     const o: Vitals = {};
@@ -128,37 +130,39 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     return o;
   };
   const warn = vitalWarnings(vitals());
-  const txDone = [f.cc, f.pe, f.dx, f.ix, f.goal, f.plan].some((x) => x.trim());
+  const txDone = [f.cc, f.pe, f.dx, f.ix, f.goal, f.plan].some((x) => x.trim()) || examFilled(f.exam);
   const when = `${f.date} ${f.time}`;
   const miss = [needPhoto && !f.photos.length && "รูปงาน", !txDone && "บันทึกการตรวจรักษา"].filter(Boolean) as string[];
 
   const send = async () => {
     const v = vitals();
     // ข้อความรวม (แสดงในตาราง Progress note ของโปรไฟล์ผู้รับบริการ)
-    const body = [f.cc && `S: ${f.cc}`, f.pe && `O: ${f.pe}`, f.dx && `Dx: ${f.dx}`, f.ix && `Intervention: ${f.ix}`, f.goal && `Goal: ${f.goal}`, f.plan && `Plan: ${f.plan}`, vitalsText(v) && `สัญญาณชีพ: ${vitalsText(v)}`].filter(Boolean).join("\n");
+    const obj = [examText(f.exam), f.pe.trim()].filter(Boolean).join("\n");
+    const body = [f.cc && `S: ${f.cc}`, obj && `O: ${obj}`, f.dx && `Dx: ${f.dx}`, f.ix && `Intervention: ${f.ix}`, f.goal && `Goal: ${f.goal}`, f.plan && `Plan: ${f.plan}`, vitalsText(v) && `สัญญาณชีพ: ${vitalsText(v)}`].filter(Boolean).join("\n");
     // วันเวลาที่ทำ: บันทึกใหม่ = ตอนกดบันทึก · แก้ไข = วันเวลาเดิมของบันทึกนั้น
     const at = nowParts();
-    const tx = { vitals: v, cc: f.cc, pe: f.pe, dx: f.dx, ix: f.ix, goal: f.goal, plan: f.plan, when: ed ? when : `${at.date} ${at.time}` };
-    setBusy(true);
+    const tx = { vitals: v, cc: f.cc, pe: f.pe, exam: examFilled(f.exam) ? f.exam : null, dx: f.dx, ix: f.ix, goal: f.goal, plan: f.plan, when: ed ? when : `${at.date} ${at.time}` };
+    setBusy("busy");
     if (ed) {
       const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         op: "physio_edit", id: ed.id, body, data: { ...tx, minutes: f.minutes.trim() ? Number(f.minutes) : null },
       }) });
       const x = await r.json().catch(() => ({}));
-      setBusy(false);
-      if (!r.ok) return toast({ ...fromText(x.error || "แก้ไขไม่สำเร็จ"), type: "warn" });
+      if (!r.ok) { setBusy(null); return toast({ ...fromText(x.error || "แก้ไขไม่สำเร็จ"), type: "warn" }); }
       toast(`แก้ไข${ed.title ?? "บันทึกการฟื้นฟู"}แล้ว · เก็บประวัติการแก้ไขไว้`);
-      return onSaved({ used: t.used, total: t.total });
+      setBusy("ok");
+      return void setTimeout(() => { setBusy(null); onSaved({ used: t.used, total: t.total }); }, SAVED_MS);
     }
     const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
       op: "course_use", courseId: t.courseId, ...(t.visit ? { visitId: t.visit.id, photos: f.photos } : {}), body,
       data: { ...tx, minutes: t.visit ? since(t.visit.iso) || null : null },
     }) });
     const x = await r.json().catch(() => ({}));
-    setBusy(false);
-    if (!r.ok) return toast({ ...fromText(x.error || "บันทึกไม่สำเร็จ"), type: "warn" });
+    if (!r.ok) { setBusy(null); return toast({ ...fromText(x.error || "บันทึกไม่สำเร็จ"), type: "warn" }); }
+    // ปุ่มเขียว "บันทึกแล้ว" สั้น ๆ แล้วปิด · แจ้งเตือนยังบอกจำนวนครั้งที่เหลือของคอร์ส
+    setBusy("ok");
     toast(`บันทึก${t.residentName} ครั้งที่ ${x.used}/${x.total} แล้ว${x.total - x.used <= 2 ? ` · เหลือ ${x.total - x.used} ครั้ง แจ้งญาติ/ฝ่ายขาย` : ""}`);
-    onSaved(x);
+    setTimeout(() => { setBusy(null); onSaved(x); }, SAVED_MS);
   };
   const save = () => {
     if (miss.length) return toast(`กรุณากรอก${miss.join("และ")}`);
@@ -173,23 +177,22 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   const area = (k: "cc" | "pe" | "dx" | "ix" | "goal" | "plan", label: string, ph: string) => (
     <label className="pk-full">{label}<textarea rows={3} value={f[k]} onChange={(e) => set({ [k]: e.target.value } as Partial<F>)} placeholder={ph} /></label>
   );
-  const filled = VITAL_FIELDS.filter((x) => x.k !== "bmi" && f.vit[x.k]?.trim()).length;
-  const bmi = bmiOf(Number(f.vit.bw) || undefined, Number(f.vit.ht) || undefined);
+  const filled = VITAL_FIELDS.filter((x) => !["bw", "ht", "bmi"].includes(x.k) && f.vit[x.k]?.trim()).length;
   /** คัดลอกจากบันทึกที่เลือก (ทับช่องบันทึกการตรวจรักษา) */
   const copyFrom = () => {
     const h = past.find((x) => x.id === pick);
     if (!h) return;
     const plain = !(h.cc || h.pe || h.dx || h.plan);
-    const run = () => { set({ cc: h.cc ?? "", pe: h.pe ?? (plain ? h.body ?? "" : ""), dx: h.dx ?? "", ix: h.ix ?? "", goal: h.goal ?? "", plan: h.plan ?? "" }); toast(`คัดลอกจากบันทึก ${h.at.slice(0, 16)} แล้ว · ตรวจแก้ให้ตรงกับวันนี้ก่อนบันทึก`); };
-    if ((["pe", "ix", "goal", "plan"] as const).some((k) => f[k].trim() && f[k] !== (h[k] ?? ""))) return confirm({ title: "คัดลอกทับที่กรอกไว้", message: "บันทึกการตรวจรักษามีข้อความแล้ว · คัดลอกทับใช่หรือไม่", okLabel: "คัดลอกทับ", onOk: run });
+    const run = () => { set({ exam: h.exam ?? {}, cc: h.cc ?? "", pe: h.pe ?? (plain ? h.body ?? "" : ""), dx: h.dx ?? "", ix: h.ix ?? "", goal: h.goal ?? "", plan: h.plan ?? "" }); toast(`คัดลอกจากบันทึก ${h.at.slice(0, 16)} แล้ว · ตรวจแก้ให้ตรงกับวันนี้ก่อนบันทึก`); };
+    if (examFilled(f.exam) || (["pe", "ix", "goal", "plan"] as const).some((k) => f[k].trim() && f[k] !== (h[k] ?? ""))) return confirm({ title: "คัดลอกทับที่กรอกไว้", message: "บันทึกการตรวจรักษามีข้อความแล้ว · คัดลอกทับใช่หรือไม่", okLabel: "คัดลอกทับ", onOk: run });
     run();
   };
   const step = (n: number, done: boolean) => <i className={done ? "is-done" : ""}>{done ? "✓" : n}</i>;
   return (
-    <Modal open title={`${ed ? "แก้ไขบันทึกการฟื้นฟู" : "บันทึกการฟื้นฟู"} · ${t.residentName || t.courseName}`} onClose={onClose}
+    <Modal open wide title={`${ed ? "แก้ไขบันทึกการฟื้นฟู" : "บันทึกการฟื้นฟู"} · ${t.residentName || t.courseName}`} onClose={onClose}
       footer={<>{miss.length > 0 && <span className="pk-miss">ยังขาด: {miss.join(" · ")}</span>}
         <button className="btn-soft" onClick={onClose}>ยกเลิก</button>
-        <button className="btn-primary" disabled={busy || miss.length > 0 || (!!ed && !left?.open)} onClick={save}>{busy ? "กำลังบันทึก…" : ed ? "บันทึกการแก้ไข" : "บันทึก · ตัดคอร์ส 1 ครั้ง"}</button></>}>
+        <SaveButton state={busy} disabled={miss.length > 0 || (!!ed && !left?.open)} onClick={save}>{ed ? "บันทึกการแก้ไข" : "บันทึก · ตัดคอร์ส 1 ครั้ง"}</SaveButton></>}>
       <div className="pk-form pk-rec">
         {ed ? <>
           <p className="pk-who-line"><b>{ed.title ?? t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`}>{DISC_TH[disc]}</i> · บันทึกเมื่อ {ed.at}{ed.author ? ` โดย ${ed.author}` : ""}</p>
@@ -204,14 +207,13 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
 
         <section className="pk-step is-opt">
           <button type="button" className="pk-step-h" aria-expanded={f.showVit} onClick={() => set({ showVit: !f.showVit })}>
-            <h4>{step(1, filled > 0)}สัญญาณชีพ / ข้อมูลร่างกาย<small>{filled ? `กรอกแล้ว ${filled} ค่า · ` : ""}วัดได้ช่องไหนกรอกช่องนั้น · BMI คำนวณให้เองจากน้ำหนักและส่วนสูง</small></h4>
+            <h4>{step(1, filled > 0)}สัญญาณชีพ<small>{filled ? `กรอกแล้ว ${filled} ค่า · ` : ""}วัดได้ช่องไหนกรอกช่องนั้น</small></h4>
             <span aria-hidden>{f.showVit ? "−" : "+"}</span>
           </button>
           {f.showVit && <div className="pk-vit3">
-            {num("bw", "BW (kg.)", "0.1")}{num("ht", "Ht (cm.)", "0.1")}
-            <label className="pk-num"><span>BMI</span><span className="pk-num-in is-auto"><input value={bmi ?? ""} readOnly tabIndex={-1} placeholder="อัตโนมัติ" aria-label="BMI คำนวณอัตโนมัติ" /></span></label>
-            {num("bt", "BT (°C)", "0.1")}{num("pr", "PR (t/m)")}{num("rr", "RR (t/m)")}
-            {num("o2", "O₂sat (%)")}{num("sys", "BP Systolic (mmHg)")}{num("dia", "BP Diastolic (mmHg)")}
+            {/* เลิกเก็บ BW/Ht/BMI ในฟอร์ม (11 ธ.ค. 2569) · บันทึกเก่าที่มีค่าเดิมยังเก็บไว้ตอนแก้ไข */}
+            {num("sys", "BP Systolic (mmHg)")}{num("dia", "BP Diastolic (mmHg)")}{num("pr", "PR (t/m)")}
+            {num("o2", "O₂sat (%)")}{num("bt", "BT (°C)", "0.1")}{num("rr", "RR (t/m)")}
           </div>}
           {warn.length > 0 && <p role="alert" className="pk-vwarn">ตรวจสอบค่าอีกครั้ง · {warn.join(" · ")}</p>}
         </section>
@@ -232,7 +234,10 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
             </div>}
             {(t.last?.cc || t.last?.dx) && <p className="pk-carry">Subjective และ Diagnosis ดึงจากครั้งก่อนให้แล้ว · แก้ได้</p>}
             {area("cc", "Subjective - อาการและข้อมูลจากผู้รับบริการ", "เช่น ปวดเข่าขวาเวลาเดิน")}
-            {area("pe", "Objective - ผลการตรวจประเมิน", "เช่น ROM เข่าขวา 0–110° · กำลังกล้ามเนื้อ 4/5")}
+            {/* Objective แบบติ๊กตามแบบฟอร์มตรวจร่างกาย + Body chart (11 ธ.ค. 2569) · ช่องพิมพ์เดิมเป็นรายละเอียดเพิ่มเติม */}
+            <div className="pk-full ex-wrap"><span className="ex-title">Objective - ผลการตรวจประเมิน <small>ติ๊กเฉพาะที่ตรวจ · ใส่รายละเอียดต่อท้ายได้</small></span>
+              <PhysioExam value={f.exam} onChange={(exam) => setF((x) => (x ? { ...x, exam } : x))} /></div>
+            {area("pe", "Objective - รายละเอียดเพิ่มเติม", "เช่น ROM เข่าขวา 0–110°")}
             {area("dx", "Diagnosis - การวินิจฉัย", "เช่น Knee OA (R)")}
             {area("ix", "Intervention - การบำบัดและฟื้นฟูที่ให้บริการ", "เช่น ฝึกเดิน 30 เมตร · ประคบร้อน 15 นาที")}
             {area("goal", "Goal - เป้าหมาย", "เช่น เดินได้เองด้วย walker 50 เมตร ใน 4 สัปดาห์")}
@@ -251,6 +256,8 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
               onChange={async (u) => { if (u) { const ph = await stamp(u); setF((x) => (x ? { ...x, photos: [...x.photos, ph].slice(0, MAX_PHOTOS) } : x)); } }} />
           </>}
         </section>}
+
+        {/* เอาส่วนลายเซ็นผู้รับบริการ/ญาติออกจากฟอร์ม (11 ธ.ค. 2569) · บันทึกเก่าที่มีลายเซ็นยังแสดงในประวัติ */}
       </div>
     </Modal>
   );

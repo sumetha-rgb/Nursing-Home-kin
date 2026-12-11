@@ -5,7 +5,7 @@ import Icon from "../Icon";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
 import { can, canNurseNote } from "@/lib/perms";
-import { ROLE_INFO, Role } from "@/lib/roles";
+import { DISC_TH, DISCS, evalDiscOf, ROLE_INFO, Role, toDisc, type Disc } from "@/lib/roles";
 import { money } from "@/lib/billing";
 import { ADMISSION, admShown, admValue, AdmField, CHRONIC_OTHER, MULTI_TH, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, SupplyItem } from "@/lib/clinic";
 import { DataTable, Field, Modal } from "../ui";
@@ -14,11 +14,14 @@ import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
 import PhysioAssign from "./PhysioAssign";
 import PhysioRecordModal, { RecordTarget } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
+import RehabEval from "./RehabEval";
 import PhysioCloseCourse, { CloseTarget } from "./PhysioCloseCourse";
 import { courseOpt, fillFromCourse, physioCourses } from "@/lib/priceList";
 import PickList from "../PickList";
 import { usePriceList } from "@/lib/usePrices";
 import { closedInfo, PhysioBoard, PhysioCase, PhysioHistory, schedText, teamText } from "@/lib/physio";
+import { useShiftCfg } from "@/lib/shiftsClient";
+import { shiftOfHour } from "@/lib/shifts";
 import { fetchVitalDue, notifyIntake, notifyVitalDue, PresetKey, saveVitalPlan, suggestPlan, VITAL_ITEMS, VITAL_PRESETS, VitalKey, VitalPlan } from "@/lib/vitalPlan";
 
 /**
@@ -28,6 +31,25 @@ import { fetchVitalDue, notifyIntake, notifyVitalDue, PresetKey, saveVitalPlan, 
 export type ClinicalTab = "admission" | "nursing" | "aide" | "physio" | "supplies";
 const SHIFTS = ["เวรเช้า", "เวรดึก"];
 const SITES = ["หน้าท้อง", "ต้นแขน", "ต้นขา", "สะโพก"];
+
+/** เวรตามเวลาตอนนี้ (เวลาไทย · ตามเวลาเวรของสาขา) · ใช้เป็นค่าเริ่มของบันทึกพยาบาล/ผู้ช่วย (เดิมเป็นเวรเช้าเสมอ เขียนตอนกลางคืนแล้วถูกเก็บเป็นเวรเช้า) */
+function useShiftNow() {
+  const { user } = useSession();
+  const cfg = useShiftCfg(user?.branch);
+  const d = new Date(Date.now() + 7 * 3600e3);
+  return shiftOfHour(d.getUTCHours() + d.getUTCMinutes() / 60, cfg) === "กะเช้า" ? SHIFTS[0] : SHIFTS[1];
+}
+/** ปุ่มสลับเวร มีชื่อ "เวร" กำกับ (แทนช่องเลือกที่ขึ้นแค่ "เวรเช้า") · auto = ยังไม่ได้เปลี่ยนเอง (เลือกให้ตามเวลา) */
+function ShiftPick({ value, auto, onChange }: { value: string; auto: boolean; onChange: (v: string) => void }) {
+  return (
+    <div className="note-shift">
+      <span className="note-lb">เวร{auto && <small> · ตามเวลาตอนนี้</small>}</span>
+      <div className="segmented-tabs" role="radiogroup" aria-label="เวร">
+        {SHIFTS.map((x) => <button type="button" key={x} role="radio" aria-checked={value === x} className={value === x ? "is-selected" : ""} onClick={() => onChange(x)}>{x}</button>)}
+      </div>
+    </div>
+  );
+}
 const ADM_DEFAULTS = Object.fromEntries(ADMISSION.flatMap((s) => s.fields).filter((f) => f.options).map((f) => [f.key, ""]));
 
 export function useClinic(id: string | null) {
@@ -203,7 +225,8 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
 function Aide({ id, c, reload, needIntake, onIntake }: P & { needIntake?: boolean; onIntake?: () => void }) {
   const { toast, confirm } = useApp();
   const { user } = useSession();
-  const [an, setAn] = useState({ shift: SHIFTS[0], body: "" });
+  const [an, setAn] = useState({ shift: "", body: "" });
+  const autoShift = useShiftNow(), anShift = an.shift || autoShift;
   const aide = c.notes.filter((n) => n.kind === "aide");
   const mine = (n: Note) => n.author === user?.name || can(user, "residents");
   const del = (n: Note) => confirm({ title: "ลบบันทึกผู้ช่วยพยาบาล", message: `ต้องการลบบันทึกผู้ช่วยพยาบาลที่บันทึกเมื่อ ${n.at} ใช่หรือไม่`, danger: true, okLabel: "ลบ",
@@ -211,10 +234,10 @@ function Aide({ id, c, reload, needIntake, onIntake }: P & { needIntake?: boolea
   return (
     <section className="space-y-3">
       <h4 className="profile-sub">บันทึกผู้ช่วยพยาบาล</h4>
-      {needIntake ? <IntakeFirst onIntake={onIntake} what="บันทึกผู้ช่วยพยาบาล" /> : <div className="grid gap-2 sm:grid-cols-[140px_1fr_auto]">
-        <select value={an.shift} onChange={(e) => setAn({ ...an, shift: e.target.value })} aria-label="เวร">{SHIFTS.map((x) => <option key={x}>{x}</option>)}</select>
+      {needIntake ? <IntakeFirst onIntake={onIntake} what="บันทึกผู้ช่วยพยาบาล" /> : <div className="grid gap-2 sm:grid-cols-[210px_1fr_auto] sm:items-end">
+        <ShiftPick value={anShift} auto={!an.shift} onChange={(shift) => setAn({ ...an, shift })} />
         <textarea rows={2} value={an.body} onChange={(e) => setAn({ ...an, body: e.target.value })} placeholder="สิ่งที่ทำและสังเกตเห็น เช่น อาบน้ำ เปลี่ยนผ้าอ้อม พลิกตัว ทานอาหารได้หมด ปัสสาวะ/อุจจาระ" aria-label="บันทึกผู้ช่วยพยาบาล" />
-        <button className="btn-primary !py-2" onClick={() => an.body.trim() ? run(toast, { op: "note", residentId: id, kind: "aide", title: an.shift, body: an.body }, `บันทึกผู้ช่วยพยาบาลแล้ว · ${an.shift}`, () => { setAn({ ...an, body: "" }); reload(); }) : toast("กรุณาพิมพ์บันทึก")}>บันทึก</button>
+        <button className="btn-primary !py-2" onClick={() => an.body.trim() ? run(toast, { op: "note", residentId: id, kind: "aide", title: anShift, body: an.body }, `บันทึกผู้ช่วยพยาบาลแล้ว · ${anShift}`, () => { setAn({ shift: "", body: "" }); reload(); }) : toast("กรุณาพิมพ์บันทึก")}>บันทึก</button>
       </div>}
       <DataTable search={false} columns={["วันเวลา", "เวร", "บันทึก", "ผู้บันทึก"]} empty="ยังไม่มีบันทึกผู้ช่วยพยาบาล"
         rows={aide.map((n) => [n.at, n.title ?? "-", n.body ?? "-", byWho(n)])}
@@ -231,12 +254,15 @@ function Nursing({ id, c, reload, onAide, needIntake, onIntake }: P & { onAide?:
   // ผู้ช่วยพยาบาล (ไม่มีสิทธิ์ เขียนบันทึกพยาบาล): Nurse Note และ Problem list ดูได้อย่างเดียว · ฉีดอินซูลินบันทึกได้ (เป็นการให้ยา)
   // รับเข้าใหม่ยังไม่บันทึกแรกรับ = เขียน Nurse Note / Problem list ไม่ได้ (บันทึกแรกรับก่อน)
   const write = canNurseNote(user) && !needIntake;
-  const [nn, setNn] = useState({ shift: SHIFTS[0], body: "" });
+  const [nn, setNn] = useState({ shift: "", body: "" });
+  const autoShift = useShiftNow(), nnShift = nn.shift || autoShift;
   const [pb, setPb] = useState({ title: "", body: "" });
-  const [ins, setIns] = useState({ drug: "", dose: "", site: SITES[0], dtx: "", body: "" });
+  // ตำแหน่งฉีด: ไม่เลือกไว้ให้ (เดิมเริ่มที่หน้าท้อง ไม่แตะ = บันทึกเป็นหน้าท้อง) ต้องเลือกเอง · บอกตำแหน่งครั้งก่อนให้หมุนเวียน
+  const [ins, setIns] = useState({ drug: "", dose: "", site: "", dtx: "", body: "" });
   const notes = c.notes.filter((n) => n.kind === "nurse");
   const problems = c.notes.filter((n) => n.kind === "problem");
   const insulin = c.notes.filter((n) => n.kind === "insulin");
+  const lastIns = insulin[0]; // เรียงใหม่ → เก่า
   const del = (n: Note, label: string) => confirm({ title: `ลบ${label}`, message: `ต้องการลบ${label}ที่บันทึกเมื่อ ${n.at} ใช่หรือไม่`, danger: true, okLabel: "ลบ",
     onOk: () => run(toast, { op: "note_delete", id: n.id }, `ลบ${label}แล้ว · ${n.at}`, reload) });
   const mine = (n: Note) => n.author === user?.name || can(user, "residents");
@@ -247,8 +273,8 @@ function Nursing({ id, c, reload, onAide, needIntake, onIntake }: P & { onAide?:
         {needIntake && <IntakeFirst onIntake={onIntake} what="Nurse Note และ Problem list " />}
         {!write && !needIntake && <p className="rounded-xl border border-dashed border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-900">
           ดูได้อย่างเดียว · บันทึกพยาบาลเขียนได้เฉพาะพยาบาล{onAide && <> · <button type="button" className="font-semibold text-gold-800 underline underline-offset-2" onClick={onAide}>เขียนบันทึกผู้ช่วยพยาบาล ›</button></>}</p>}
-        {write && <div className="grid gap-2 sm:grid-cols-[140px_1fr_auto]">
-          <select value={nn.shift} onChange={(e) => setNn({ ...nn, shift: e.target.value })} aria-label="เวร">{SHIFTS.map((x) => <option key={x}>{x}</option>)}</select>
+        {write && <div className="grid gap-2 sm:grid-cols-[210px_1fr_auto] sm:items-end">
+          <ShiftPick value={nnShift} auto={!nn.shift} onChange={(shift) => setNn({ ...nn, shift })} />
           <textarea rows={2} value={nn.body} onChange={(e) => setNn({ ...nn, body: e.target.value })} placeholder="อาการ การดูแลที่ให้ และการตอบสนอง เช่น หลับได้ดี ไม่มีไข้ ทานอาหารได้ครึ่งจาน" aria-label="บันทึกพยาบาล" />
           <button className="btn-primary !py-2" onClick={() => nn.body.trim() ? run(toast, { op: "note", residentId: id, kind: "nurse", title: nn.shift, body: nn.body }, `บันทึก Nurse Note แล้ว · ${nn.shift}`, () => { setNn({ ...nn, body: "" }); reload(); }) : toast("กรุณาพิมพ์บันทึก")}>บันทึก</button>
         </div>}
@@ -275,14 +301,18 @@ function Nursing({ id, c, reload, onAide, needIntake, onIntake }: P & { onAide?:
 
       <section className="space-y-3">
         <h4 className="profile-sub">บันทึกฉีดอินซูลิน</h4>
-        <div className="grid gap-2 sm:grid-cols-[1.2fr_90px_120px_90px_1fr_auto]">
-          <input value={ins.drug} onChange={(e) => setIns({ ...ins, drug: e.target.value })} placeholder="ชนิดอินซูลิน เช่น RI, NPH" aria-label="ชนิดอินซูลิน" />
-          <input inputMode="decimal" value={ins.dose} onChange={(e) => setIns({ ...ins, dose: e.target.value })} placeholder="ยูนิต" aria-label="ขนาด (ยูนิต)" />
-          <select value={ins.site} onChange={(e) => setIns({ ...ins, site: e.target.value })} aria-label="ตำแหน่งฉีด">{SITES.map((x) => <option key={x}>{x}</option>)}</select>
-          <input inputMode="numeric" value={ins.dtx} onChange={(e) => setIns({ ...ins, dtx: e.target.value })} placeholder="DTX" aria-label="DTX ก่อนฉีด" />
-          <input value={ins.body} onChange={(e) => setIns({ ...ins, body: e.target.value })} placeholder="หมายเหตุ" aria-label="หมายเหตุ" />
-          <button className="btn-primary !py-2" onClick={() => !ins.drug.trim() || !(Number(ins.dose) > 0) ? toast("กรุณาระบุชนิดอินซูลินและจำนวนยูนิต")
-            : run(toast, { op: "note", residentId: id, kind: "insulin", title: `${ins.drug} ${ins.dose} ยูนิต`, body: ins.body, data: { drug: ins.drug, dose: ins.dose, site: ins.site, dtx: ins.dtx } }, `บันทึกฉีดอินซูลินแล้ว · ${ins.drug} ${ins.dose} ยูนิต · ${ins.site}`, () => { setIns({ ...ins, dose: "", dtx: "", body: "" }); reload(); })}>บันทึก</button>
+        {/* ทุกช่องมีชื่อกำกับ (มือถือเรียงเป็นแถวเดียว พิมพ์แล้วยังรู้ว่าช่องไหนคืออะไร) · คอม: แถวบน ชนิด/ยูนิต/DTX/หมายเหตุ · แถวล่าง ตำแหน่งฉีด + ปุ่มบันทึก */}
+        <div className="grid gap-2 sm:grid-cols-[1.2fr_100px_100px_1fr]">
+          <label className="sm:order-1"><span className="note-lb">ชนิดอินซูลิน</span><input value={ins.drug} onChange={(e) => setIns({ ...ins, drug: e.target.value })} placeholder="เช่น RI, NPH" /></label>
+          <label className="sm:order-2"><span className="note-lb">ขนาด (ยูนิต)</span><input inputMode="decimal" value={ins.dose} onChange={(e) => setIns({ ...ins, dose: e.target.value })} placeholder="ยูนิต" /></label>
+          <div className="ins-site sm:order-5 sm:col-span-3">
+            <span className="note-lb">ตำแหน่งฉีด <i className="not-italic text-red-500">*</i>{lastIns?.data.site ? <small> · ครั้งก่อน: {String(lastIns.data.site)} ({lastIns.at})</small> : null}</span>
+            <div className="ins-chips" role="radiogroup" aria-label="ตำแหน่งฉีด">{SITES.map((x) => <button type="button" key={x} role="radio" aria-checked={ins.site === x} className={ins.site === x ? "is-on" : ""} onClick={() => setIns({ ...ins, site: x })}>{ins.site === x && <Icon name="check" className="h-3.5 w-3.5" />}{x}</button>)}</div>
+          </div>
+          <label className="sm:order-3"><span className="note-lb">DTX ก่อนฉีด</span><input inputMode="numeric" value={ins.dtx} onChange={(e) => setIns({ ...ins, dtx: e.target.value })} placeholder="mg/dL" /></label>
+          <label className="sm:order-4"><span className="note-lb">หมายเหตุ</span><input value={ins.body} onChange={(e) => setIns({ ...ins, body: e.target.value })} placeholder="ถ้ามี" /></label>
+          <button className="btn-primary !py-2 sm:order-6 sm:self-end" onClick={() => !ins.drug.trim() || !(Number(ins.dose) > 0) ? toast("กรุณาระบุชนิดอินซูลินและจำนวนยูนิต") : !ins.site ? toast("กรุณาเลือกตำแหน่งฉีด")
+            : run(toast, { op: "note", residentId: id, kind: "insulin", title: `${ins.drug} ${ins.dose} ยูนิต`, body: ins.body, data: { drug: ins.drug, dose: ins.dose, site: ins.site, dtx: ins.dtx } }, `บันทึกฉีดอินซูลินแล้ว · ${ins.drug} ${ins.dose} ยูนิต · ${ins.site}`, () => { setIns({ ...ins, dose: "", site: "", dtx: "", body: "" }); reload(); })}>บันทึก</button>
         </div>
         <DataTable search={false} columns={["วันเวลา", "อินซูลิน", "ตำแหน่ง", "DTX ก่อนฉีด", "หมายเหตุ", "ผู้ฉีด"]} empty="ยังไม่มีบันทึกฉีดอินซูลิน"
           rows={insulin.map((n) => [n.at, n.title ?? "-", String(n.data.site ?? "-"), String(n.data.dtx || "-"), n.body ?? "-", byWho(n)])}
@@ -349,6 +379,16 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   };
   /** ปิดคอร์สที่ใช้ไปแล้วแต่ไม่ทำต่อ (ผู้จัดการสาขา/ผู้บริหาร) */
   const [closeT, setCloseT] = useState<CloseTarget | null>(null);
+  /** ยกเลิกคอร์สที่ออกใบแล้วแต่ยังไม่ใช้ พร้อมยกเลิกใบ (ไม่คิดเงิน) · ผู้มีสิทธิ์ยกเลิกใบแจ้งหนี้ */
+  const canVoid = can(user, "invoices.void");
+  const [cancelT, setCancelT] = useState<{ id: string; name: string; total: number; at: string; doc: string; mode: "void" | "line"; net: number; after: number; why: string; busy?: boolean } | null>(null);
+  const cancelWithBill = async () => {
+    if (!cancelT || cancelT.busy) return;
+    if (!cancelT.why.trim()) return toast("กรุณาใส่เหตุผลที่ยกเลิก");
+    setCancelT({ ...cancelT, busy: true });
+    try { await clinic({ op: "course_cancel_bill", courseId: cancelT.id, reason: cancelT.why.trim() }); toast(cancelT.mode === "void" ? `ยกเลิกคอร์สและใบแจ้งหนี้ ${cancelT.doc} แล้ว · ไม่มีค่าใช้จ่าย` : `ยกเลิกคอร์สแล้ว · ใบ ${cancelT.doc} เหลือ ${money(cancelT.after)} บาท`); setCancelT(null); setBoard(null); reload(); }
+    catch (e) { toast((e as Error).message); setCancelT((x) => (x ? { ...x, busy: false } : x)); }
+  };
   const sessions = c.notes.filter((n) => n.kind === "physio");
   /** ดูบันทึกเฉพาะคอร์ส ("" = ทุกคอร์ส) · ชื่อคอร์สซ้ำกันได้ (ซื้อคอร์สเดิมอีกรอบ) จึงบอกวันที่ซื้อกำกับ */
   const [courseF, setCourseF] = useState("");
@@ -366,7 +406,8 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
     return { id: n.id, title: n.title, body: n.body, author: n.author, at: n.at, pain: s2(d.pain), mobility: s2(d.mobility), plan: s2(d.plan),
       activities: Array.isArray(d.activities) ? (d.activities as string[]) : null, visit_id: v?.id ?? null, checkin: v?.checkin ?? null, done: v?.done ?? null,
       minutes: typeof d.minutes_fixed === "number" ? d.minutes_fixed : v?.minutes ?? (typeof d.minutes === "number" ? d.minutes : null), work_n: v?.work_n ?? null,
-      disc: d.disc === "OT" ? "OT" : "PT", vitals: (d.vitals as PhysioHistory["vitals"]) ?? null, cc: s2(d.cc), pe: s2(d.pe), dx: s2(d.dx), ix: s2(d.ix), goal: s2(d.goal), when: s2(d.when), edited: s2(d.edited_at), edited_by: s2(d.edited_by), edit_until: until };
+      disc: toDisc(d.disc), vitals: (d.vitals as PhysioHistory["vitals"]) ?? null, cc: s2(d.cc), pe: s2(d.pe), exam: d.exam && typeof d.exam === "object" ? (d.exam as PhysioHistory["exam"]) : null, dx: s2(d.dx), ix: s2(d.ix), goal: s2(d.goal), when: s2(d.when), edited: s2(d.edited_at), edited_by: s2(d.edited_by), edit_until: until,
+      sign: d.sign && typeof d.sign === "object" ? (d.sign as PhysioHistory["sign"]) : null };
   };
   // ทำกายภาพโดยยังไม่มีคอร์ส (หลังซื้อคอร์สล่าสุด) · เตือนให้แจ้งญาติเปิดคอร์ส
   const key = (at: string) => at.replace(/^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2}).*$/, "$3$2$1$4$5"); // "DD/MM/YYYY HH:MM" → เรียงตามเวลาได้
@@ -374,8 +415,15 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   const free = sessions.filter((n) => n.data.nocourse && key(n.at) >= lastBuy).length;
   const active = c.courses.some((k) => k.total - k.used > 0);
   const waiting = c.courses.some((k) => k.total - k.used > 0 && k.price > 0 && !k.invoice_id);
-  /** ครั้งที่ใช้ของคอร์สแยก PT/OT (บันทึกเก่าไม่มีป้าย = PT) */
-  const discN = (courseId: string) => { const xs = sessions.filter((n) => n.data.course_id === courseId); const ot = xs.filter((n) => n.data.disc === "OT").length; return { pt: xs.length - ot, ot }; };
+  /** ครั้งที่ใช้ของคอร์สแยกตามวิชาชีพ (บันทึกเก่าไม่มีป้าย = PT) · วิชาชีพอื่นนับตามบันทึก ที่เหลือของครั้งที่ใช้ = PT */
+  const discN = (courseId: string, used: number) => {
+    const xs = sessions.filter((n) => n.data.course_id === courseId);
+    const o = { PT: 0, OT: 0, ST: 0, TCM: 0, SS: 0 } as Record<Disc, number>;
+    let rest = used;
+    for (const x of DISCS) if (x !== "PT") { o[x] = Math.min(xs.filter((n) => toDisc(n.data.disc) === x).length, rest); rest -= o[x]; }
+    o.PT = rest;
+    return DISCS.filter((x) => o[x] > 0).map((x) => [x, o[x]] as const);
+  };
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -388,15 +436,14 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
       {!active && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{waiting ? "คอร์สทีมฟื้นฟูยังไม่ได้ออกใบแจ้งหนี้ · แจ้งแคชเชียร์ออกใบที่เมนูใบแจ้งหนี้และใบเสร็จก่อนจึงจะบันทึกการฟื้นฟูได้" : <>{c.courses.length ? "คอร์สทีมฟื้นฟูใช้ครบแล้ว" : "ยังไม่มีคอร์สทีมฟื้นฟู"} · ต้องซื้อคอร์สก่อนจึงจะบันทึกการฟื้นฟูได้{canSell ? " · กดปุ่ม ซื้อคอร์ส ด้านบน" : " · แจ้งผู้จัดการสาขาหรือฝ่ายขายให้เปิดคอร์สให้ก่อน"}</>}</p>}
       <div className="grid gap-3 md:grid-cols-2">{c.courses.map((k) => {
         const cl = k.status === "ปิดคอร์ส" ? closedInfo(k.name) : null;
-        const left = k.total - k.used, all = cl ? cl.total : k.total || 1, dn = discN(k.id);
+        const left = k.total - k.used, all = cl ? cl.total : k.total || 1, dn = discN(k.id, k.used);
         // แถบสองสี: PT + OT ตามบันทึกจริง · ครั้งที่ใช้ที่ไม่มีบันทึกในหน้านี้ (เกิน 300 รายการ) นับเป็น PT
-        const ptPct = Math.round(((k.used - Math.min(dn.ot, k.used)) / all) * 100), otPct = Math.round((Math.min(dn.ot, k.used) / all) * 100);
         return (
           <section key={k.id} className="profile-box">
             <div className="flex items-start justify-between gap-3"><h4 className="!mb-0">{cl ? cl.base : k.name}</h4><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${k.status === "ปิดคอร์ส" ? "bg-red-50 text-red-800" : left <= 0 ? "bg-cream-200 text-gold-600" : left <= 2 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{k.status === "ปิดคอร์ส" ? "ปิดคอร์สแล้ว" : left <= 0 ? "ครบแล้ว" : `เหลือ ${left} ครั้ง`}</span></div>
             <p className="mt-1 text-xs text-gold-500">ซื้อเมื่อ {k.at} · โดย {k.created_by ?? "-"}{k.price ? ` · ${money(k.price)} บาท · ${payText(k)}` : ""}</p>
-            <div className="pc-bar" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง · กายภาพบำบัด ${k.used - Math.min(dn.ot, k.used)} · กิจกรรมบำบัด ${Math.min(dn.ot, k.used)}`}><i className="is-pt" style={{ width: `${ptPct}%` }} /><i className="is-ot" style={{ width: `${otPct}%` }} /></div>
-            <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{all} ครั้ง{k.used > 0 ? <> · <span className="pc-key is-pt">PT {k.used - Math.min(dn.ot, k.used)}</span> <span className="pc-key is-ot">OT {Math.min(dn.ot, k.used)}</span></> : null}{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
+            <div className="pc-bar" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง${dn.map(([x, n]) => ` · ${DISC_TH[x]} ${n}`).join("")}`}>{dn.map(([x, n]) => <i key={x} className={`is-${x.toLowerCase()}`} style={{ width: `${Math.round((n / all) * 100)}%` }} />)}</div>
+            <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{all} ครั้ง{dn.length ? <> · {dn.map(([x, n]) => <span key={x} className={`pc-key is-${x.toLowerCase()}`} title={DISC_TH[x]}>{x} {n}</span>)}</> : null}{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
             {cl && <div className="pc-closed">
               <p><b>ปิดคอร์สแล้ว</b>{cl.by ? <> · โดย <b>{cl.by}</b></> : null}</p>
               {cl.when && <p>{cl.when}</p>}
@@ -414,10 +461,16 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
               team: k.therapist_name ? teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }) : undefined })}>ปิดคอร์ส (ไม่ทำต่อ)</button>}
             {canSell && k.used === 0 && !k.invoice_id && <button className="row-action danger mt-2" onClick={() => confirm({ title: "ยกเลิกคอร์ส", danger: true, okLabel: "ยกเลิกคอร์ส", message: `ยกเลิกคอร์ส ${k.name} ${k.total} ครั้ง (ซื้อเมื่อ ${k.at}) ใช่หรือไม่ · ใช้กับคอร์สที่กดซ้ำหรือบันทึกผิด`, onOk: () => run(toast, { op: "course_cancel", courseId: k.id }, `ยกเลิกคอร์สแล้ว · ${k.name}`, reload) })}>ยกเลิกคอร์ส</button>}
             {/* คอร์สที่ยังไม่ใช้แต่ออกใบแจ้งหนี้แล้ว: ปุ่มยกเลิกคอร์สขึ้นหลังแคชเชียร์ยกเลิกใบแจ้งหนี้ (ใบยกเลิกแล้ว คอร์สหลุดจากใบเอง) */}
-            {canSell && k.used === 0 && !!k.invoice_id && !k.paid && <p className="mt-2 text-xs text-gold-500">ต้องการยกเลิกคอร์สนี้: ยกเลิกใบแจ้งหนี้ที่เมนูใบแจ้งหนี้และใบเสร็จก่อน แล้วปุ่ม &ldquo;ยกเลิกคอร์ส&rdquo; จะขึ้นที่นี่</p>}
+            {/* ออกใบแล้ว ยังไม่ใช้ ยังไม่รับเงิน และใบมีแค่คอร์สนี้: ยกเลิกคอร์สพร้อมใบได้ที่นี่ (ไม่คิดเงิน) · ใบมีรายการอื่น: แก้ใบเอาบรรทัดออก */}
+            {canSell && k.used === 0 && !!k.invoice_id && !k.paid && (k.inv_cut && canVoid
+              ? <button type="button" className="row-action danger mt-2" onClick={() => setCancelT({ id: k.id, name: k.name, total: k.total, at: k.at, doc: k.inv_no ?? "", mode: k.inv_cut!, net: k.inv_net ?? 0, after: k.inv_after ?? 0, why: "" })}>{k.inv_cut === "void" ? "ยกเลิกคอร์ส (ยกเลิกใบแจ้งหนี้ด้วย ไม่คิดเงิน)" : "ยกเลิกคอร์ส (เอาออกจากใบแจ้งหนี้ ไม่คิดเงิน)"}</button>
+              : <p className="mt-2 text-xs text-gold-500">{k.inv_cut
+                  ? <>ต้องการยกเลิกคอร์สนี้: ให้ผู้จัดการสาขาหรือผู้มีสิทธิ์ยกเลิกใบแจ้งหนี้กดยกเลิกที่การ์ดนี้ ({k.inv_cut === "void" ? `ยกเลิกใบ ${k.inv_no ?? ""} ให้ด้วย` : `เอาคอร์สออกจากใบ ${k.inv_no ?? ""} ให้`} ไม่คิดเงิน)</>
+                  : <>ต้องการยกเลิกคอร์สนี้: เอาคอร์สออกจากใบ {k.inv_no ?? ""} ให้อัตโนมัติไม่ได้{k.inv_why ? ` (${k.inv_why})` : ""} · ยกเลิกใบที่เมนูใบแจ้งหนี้และใบเสร็จ แล้วออกใบใหม่ (คอร์สที่มาจากใบจะหายเอง)</>}</p>)}
           </section>
         );
       })}</div>
+      {!c.meta && <div><h4 className="profile-sub">แบบประเมินรายเดือน (Pre-test · Post-test)</h4><RehabEval residentId={id} defaultDisc={evalDiscOf(user?.role)} /></div>}
       <div ref={listRef} className="scroll-mt-4"><h4 className="profile-sub">{c.meta ? "วันที่ทำ (ทีมฟื้นฟู)" : "ประเมินและ Progress note"}</h4>
         {(c.courses.length > 1 || (c.courses.length > 0 && noCourseN > 0)) && sessions.length > 0 && <div className="ps-course">
           <span>คอร์ส</span>
@@ -456,6 +509,23 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
       </Modal>
       <PhysioRecordModal target={recT} onClose={() => setRecT(null)} onSaved={() => { setRecT(null); reload(); }} />
       <PhysioCloseCourse target={closeT} onClose={() => setCloseT(null)} onDone={() => { setBoard(null); reload(); }} />
+      <Modal open={!!cancelT} title={cancelT?.mode === "line" ? "ยกเลิกคอร์ส (เอาออกจากใบแจ้งหนี้)" : "ยกเลิกคอร์สและใบแจ้งหนี้"} onClose={() => setCancelT(null)}
+        footer={<><button type="button" className="btn-soft" disabled={cancelT?.busy} onClick={() => setCancelT(null)}>ไม่ยกเลิก</button><button type="button" className="btn-cancelred" disabled={cancelT?.busy || !cancelT?.why.trim()} onClick={cancelWithBill}>{cancelT?.busy ? "กำลังยกเลิก…" : cancelT?.mode === "line" ? "ยกเลิกคอร์ส" : "ยกเลิกคอร์สและใบแจ้งหนี้"}</button></>}>
+        {cancelT && <div className="space-y-3 text-sm">
+          <p>ยกเลิกคอร์ส <b>{cancelT.name}</b> {cancelT.total} ครั้ง (ซื้อเมื่อ {cancelT.at})</p>
+          <ul className="list-disc space-y-1 pl-5 text-gold-600">
+            {cancelT.mode === "void"
+              ? <li>ใบแจ้งหนี้ <b>{cancelT.doc || "ของคอร์สนี้"}</b> จะเปลี่ยนเป็น &ldquo;ยกเลิก&rdquo; ไม่เรียกเก็บเงิน (ใบยังอยู่ในระบบพร้อมเหตุผล)</li>
+              : <li>เอาบรรทัดคอร์สนี้ออกจากใบ <b>{cancelT.doc}</b> · ยอดที่ต้องชำระ <b>{money(cancelT.net)}</b> → <b>{money(cancelT.after)} บาท</b> · รายการอื่นในใบคงเดิม</li>}
+            <li>คอร์สจะหายจากหน้านี้และจากตารางทีมฟื้นฟู</li>
+          </ul>
+          <label className="block">
+            <span className="pc-h">เหตุผลที่ยกเลิก <b className="text-[#a3202d]">*</b></span>
+            <div className="pk-chips mb-2">{["ญาติขอยกเลิก", "ออกคอร์สผิด / ซ้ำ", "ย้ายออก / จำหน่าย"].map((x) => <button key={x} type="button" aria-pressed={cancelT.why === x} className={cancelT.why === x ? "is-on" : ""} onClick={() => setCancelT({ ...cancelT, why: x })}>{x}</button>)}</div>
+            <input value={cancelT.why} maxLength={200} placeholder="หรือพิมพ์เหตุผลเอง" aria-label="เหตุผลที่ยกเลิก" onChange={(e) => setCancelT({ ...cancelT, why: e.target.value })} />
+          </label>
+        </div>}
+      </Modal>
     </div>
   );
 }

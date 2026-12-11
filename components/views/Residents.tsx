@@ -31,7 +31,7 @@ const RES_FIELDS: FieldDef[] = [
 
 export function Residents() {
   const branchNames = useBranchNames();
-  const { rows, ids, update, remove } = useCrud("residents", RESIDENTS);
+  const { rows, ids, update, remove, loaded } = useCrud("residents", RESIDENTS);
   const { rows: roomRows } = useCrud("rooms", []);
   const { rows: conRows, ids: conIds } = useCrud("contracts", CONTRACTS);
   /** สัญญาของผู้รับบริการคนนี้ (ชื่อ + สาขา) · live = ใช้งานอยู่ / รอชำระมัดจำ */
@@ -113,7 +113,7 @@ export function Residents() {
           {noRoomN > 0 && <button type="button" aria-pressed={roomF === NO_ROOM_F} className={`is-review ${roomF === NO_ROOM_F ? "is-on" : ""}`} onClick={() => setRoomF(roomF === NO_ROOM_F ? "" : NO_ROOM_F)}><i aria-hidden />ยังไม่มีห้อง <b>{noRoomN}</b></button>}
           {intakeN > 0 && <button type="button" aria-pressed={intakeF} className={`is-review ${intakeF ? "is-on" : ""}`} onClick={() => setIntakeF(!intakeF)}><i aria-hidden />รอแรกรับ <b>{intakeN}</b></button>}
         </div>
-        <DataTable
+        <DataTable loading={!loaded}
           columns={cols}
           rows={shown.map(({ r }) => [r[6] || "-", r[0], r[1], r[2] && r[2] !== "-" ? `${r[2]}${r[7] ? ` · เตียง ${r[7]}` : ""}` : "-", ...(multiBranch ? [r[3]] : []), ...(lite ? [] : [r[4]]), r[5]])}
           render={(k, col, value) => {

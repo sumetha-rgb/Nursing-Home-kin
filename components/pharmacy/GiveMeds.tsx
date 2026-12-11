@@ -27,7 +27,11 @@ export const fetchDaySlots = (date: string) => fetch(`/api/pharmstock?op=withdra
 export const slotOf = (slots: DaySlot[], medId: number | string, meal: string) => slots.filter((s) => s.med_id === String(medId) && String(s.meal ?? "").split(", ").includes(meal));
 
 /** photo = รูปตอนให้ยา (ประทับชื่อ มื้อ เวลาแล้ว) · ต้องมีเมื่อให้ยาอย่างน้อย 1 รายการ */
-type Form = { on: number[]; why: Record<number, string>; ok: boolean; photo: string };
+/** on / why จำด้วยรหัสยา (ไม่ใช่ลำดับในรายการ · 11 ธ.ค. 2569)
+ *  รายการยาโหลดใหม่ทุก 20 วินาที ถ้ามีคนเพิ่ม/พักยาระหว่างกรอก ลำดับเลื่อน ติ๊กและเหตุผลเดิมจะไปตกที่ยาผิดตัว
+ *  ยาที่เพิ่งเพิ่มเข้ามาระหว่างกรอก = ยังไม่ติ๊ก ให้พยาบาลเลือกเอง */
+type Form = { on: string[]; why: Record<string, string>; ok: boolean; photo: string };
+const idOf = (d: Drug) => String(d.id);
 /** รหัสรูปการให้ยาของคนนี้ มื้อนี้ วันนี้ (ยาตัวแรกของคนนั้นเป็นตัวแทนผู้ป่วย) */
 const giveRef = (date: string, meal: string, medId: string | number) => `${date}:${meal}:${medId}`;
 
@@ -67,7 +71,7 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
   const shown = showDone ? [...pending, ...who.filter((w) => !pending.includes(w))] : pending;
 
   /** all = เริ่มแบบให้ครบทุกรายการ · false = เริ่มแบบไม่ได้ให้ (เลือกเหตุผลทีละรายการ) */
-  const start = (w: string, all = true) => { setOpen(w); setForm({ on: all ? listOf(w, meal).map((_, i) => i) : [], why: {}, ok: false, photo: "" }); };
+  const start = (w: string, all = true) => { setOpen(w); setForm({ on: all ? listOf(w, meal).map(idOf) : [], why: {}, ok: false, photo: "" }); };
   const takePhoto = async (w: string, raw: string) => {
     if (!raw) return setForm((f) => ({ ...f, photo: "" }));
     const at = new Date().toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
@@ -84,25 +88,25 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
   const doneN = who.length - pending.length;
   const save = async (w: string) => {
     const list = listOf(w, meal);
-    const skips = list.map((_, i) => i).filter((i) => !form.on.includes(i));
+    const given = list.filter((d) => form.on.includes(idOf(d))), skips = list.filter((d) => !form.on.includes(idOf(d)));
     if (!form.ok) return toast("กรุณาติ๊ก ตรวจชื่อผู้ป่วยและยาแล้ว");
-    if (skips.some((i) => !form.why[i])) return toast("เลือกเหตุผลของยาที่ไม่ได้ให้ก่อนบันทึก");
-    if (form.on.length && !form.photo) return toast("กรุณาถ่ายรูปตอนให้ยาก่อนบันทึก");
+    if (skips.some((d) => !form.why[idOf(d)])) return toast("เลือกเหตุผลของยาที่ไม่ได้ให้ก่อนบันทึก");
+    if (given.length && !form.photo) return toast("กรุณาถ่ายรูปตอนให้ยาก่อนบันทึก");
     setBusy(true);
     try {
       const r = await fetch("/api/pharmstock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         op: "give", meal, checked: true,
-        items: form.on.map((i) => ({ medId: String(list[i].id), qty: list[i].dose || 1 })),
-        skips: skips.map((i) => ({ medId: String(list[i].id), reason: form.why[i] })),
+        items: given.map((d) => ({ medId: idOf(d), qty: d.dose || 1 })),
+        skips: skips.map((d) => ({ medId: idOf(d), reason: form.why[idOf(d)] })),
       }) });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || "บันทึกการให้ยาไม่สำเร็จ");
       // รูปตอนให้ยา: ส่งหลังบันทึกการให้ยาแล้ว (ส่งรูปไม่ผ่าน = การให้ยายังบันทึกอยู่ แจ้งให้ทราบ)
-      if (form.photo && list[0]) {
+      if (given.length && form.photo && list[0]) {
         const pr = await fetch("/api/medphoto", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "give", id: giveRef(date, meal, list[0].id), photo: form.photo }) }).catch(() => null);
         if (!pr?.ok) toast("บันทึกการให้ยาแล้ว แต่ส่งรูปไม่สำเร็จ");
       }
-      toast(`บันทึกแล้ว · ${w} มื้อ${meal} · ให้ ${form.on.length}${skips.length ? ` · ไม่ได้ให้ ${skips.length}` : ""} รายการ`);
+      toast(`บันทึกแล้ว · ${w} มื้อ${meal} · ให้ ${given.length}${skips.length ? ` · ไม่ได้ให้ ${skips.length}` : ""} รายการ`);
       setOpen(null); refreshData("pharmacy-drugs"); load(); window.dispatchEvent(new Event(MEDS_EVENT));
     } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
   };
@@ -125,7 +129,8 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
         {pending.length ? <p className="kn-h"><span>ยังไม่ได้ให้ · {pending.length} คน</span></p> : <p className="rounded-2xl bg-emerald-50 px-4 py-4 text-center text-sm font-medium text-emerald-800">✓ ให้ยามื้อ{meal}ครบทุกคนแล้ว</p>}
         <ul className="space-y-2.5">{shown.map((w) => {
           const st = statusOf(w, meal), isOpen = open === w, n = st.list.length;
-          const allOn = form.on.length === n;
+          // นับเฉพาะยาที่อยู่ในรายการตอนนี้ (ยาที่ถูกพักระหว่างกรอกไม่นับ)
+          const onN = isOpen ? st.list.filter((d) => form.on.includes(idOf(d))).length : 0, allOn = onN === n;
           return (
             <li key={w} className={`overflow-hidden rounded-2xl border ${st.done ? "border-emerald-200 bg-emerald-50/60" : isOpen ? "border-gold-600 bg-white shadow-soft" : "border-cream-300 bg-white"}`}>
               <div className="flex items-center gap-2.5 px-3.5 pt-3">
@@ -151,35 +156,35 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
               {isOpen && (
                 <div className="space-y-2 px-3.5 pt-2.5">
                   <label className={`flex cursor-pointer items-center gap-3 rounded-xl border-2 px-3 py-2 ${allOn ? "border-emerald-500 bg-emerald-50" : "border-cream-300 bg-white"}`}>
-                    <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={allOn} onChange={(e) => setForm({ ...form, on: e.target.checked ? st.list.map((_, i) => i) : [], why: e.target.checked ? {} : form.why })} />
-                    <span><b className="block text-sm text-gold-900">{allOn ? `ให้ยาครบ ${n} รายการ` : form.on.length ? `ให้ยา ${form.on.length} จาก ${n} รายการ` : "ไม่ได้ให้ยามื้อนี้"}</b>
-                      <small className="text-[11.5px] text-gold-500">{allOn ? "ยาตัวไหนไม่ได้ให้ เอาติ๊กออก" : form.on.length ? "แตะเพื่อเลือกยาครบทุกรายการ" : "เลือกเหตุผลของแต่ละรายการด้านล่าง"}</small></span>
+                    <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={allOn} onChange={(e) => setForm({ ...form, on: e.target.checked ? st.list.map(idOf) : [], why: e.target.checked ? {} : form.why })} />
+                    <span><b className="block text-sm text-gold-900">{allOn ? `ให้ยาครบ ${n} รายการ` : onN ? `ให้ยา ${onN} จาก ${n} รายการ` : "ไม่ได้ให้ยามื้อนี้"}</b>
+                      <small className="text-[11.5px] text-gold-500">{allOn ? "ยาตัวไหนไม่ได้ให้ เอาติ๊กออก" : onN ? "แตะเพื่อเลือกยาครบทุกรายการ" : "เลือกเหตุผลของแต่ละรายการด้านล่าง"}</small></span>
                   </label>
-                  <ul className="space-y-1.5">{st.list.map((d, i) => {
-                    const on = form.on.includes(i);
+                  <ul className="space-y-1.5">{st.list.map((d) => {
+                    const id = idOf(d), on = form.on.includes(id);
                     return <li key={d.id} className={`rounded-xl border px-3 py-2 ${on ? "border-cream-300 bg-white" : "border-amber-200 bg-amber-50"}`}>
                       <label className="flex cursor-pointer items-center gap-3">
-                        <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={on} onChange={(e) => setForm({ ...form, on: e.target.checked ? [...form.on, i].sort() : form.on.filter((x) => x !== i) })} />
+                        <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={on} onChange={(e) => setForm({ ...form, on: e.target.checked ? [...form.on, id] : form.on.filter((x) => x !== id) })} />
                         <span className="min-w-0 flex-1"><b className="block text-sm font-medium text-gold-900">{d.name}</b>
                           <small className={`text-[11.5px] ${d.stock < d.dose ? "font-medium text-amber-800" : "text-gold-500"}`}>{d.stock < d.dose ? `เหลือ ${stockText(d)} · ไม่พอ` : `${d.how || ""}${d.how ? " · " : ""}เหลือ ${stockText(d)}`}</small>
                           {d.warn.length > 0 && <small className="block text-[11.5px] text-red-700">คำเตือน: {d.warn.join(" · ")}</small>}</span>
                         <b className="shrink-0 tabular-nums text-gold-900">{d.dose} {isLiquid(d) ? "ml" : d.unit}</b>
                       </label>
-                      {!on && <select className="mt-2 w-full" aria-label={`เหตุผลที่ไม่ได้ให้ ${d.name}`} value={form.why[i] ?? ""} onChange={(e) => setForm({ ...form, why: { ...form.why, [i]: e.target.value } })}>
+                      {!on && <select className="mt-2 w-full" aria-label={`เหตุผลที่ไม่ได้ให้ ${d.name}`} value={form.why[id] ?? ""} onChange={(e) => setForm({ ...form, why: { ...form.why, [id]: e.target.value } })}>
                         <option value="">ไม่ได้ให้เพราะ…</option>{SKIP_REASONS.map((r) => <option key={r}>{r}</option>)}</select>}
                     </li>;
                   })}</ul>
                   <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-cream-50 px-3 py-2 text-sm text-gold-800">
                     <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={form.ok} onChange={(e) => setForm({ ...form, ok: e.target.checked })} /> ตรวจชื่อผู้ป่วยและยาแล้ว</label>
-                  {form.on.length > 0 && <PhotoPicker value={form.photo} onChange={(raw) => takePhoto(w, raw)} label="ถ่ายรูปตอนให้ยา" hint="ให้เห็นหน้าผู้ป่วยและยา/ซองยามื้อนี้ · ระบบประทับชื่อ มื้อ และเวลาให้" />}
+                  {onN > 0 && <PhotoPicker value={form.photo} onChange={(raw) => takePhoto(w, raw)} label="ถ่ายรูปตอนให้ยา" hint="ให้เห็นหน้าผู้ป่วยและยา/ซองยามื้อนี้ · ระบบประทับชื่อ มื้อ และเวลาให้" />}
                 </div>
               )}
 
               <div className="flex gap-2 p-3.5">
                 {st.done ? null : isOpen ? <>
                   <button type="button" className="btn-soft !py-2" onClick={() => setOpen(null)}>ยกเลิก</button>
-                  <button type="button" className="btn-primary flex-1 !py-2" disabled={busy || !form.ok || (form.on.length > 0 && !form.photo) || st.list.some((_, i) => !form.on.includes(i) && !form.why[i])} onClick={() => save(w)}>
-                    {busy ? "กำลังบันทึก…" : allOn ? `บันทึกการให้ยา ${n} รายการ` : `บันทึก · ให้ยา ${form.on.length} · ไม่ได้ให้ ${n - form.on.length}`}</button>
+                  <button type="button" className="btn-primary flex-1 !py-2" disabled={busy || !form.ok || (onN > 0 && !form.photo) || st.list.some((d) => !form.on.includes(idOf(d)) && !form.why[idOf(d)])} onClick={() => save(w)}>
+                    {busy ? "กำลังบันทึก…" : allOn ? `บันทึกการให้ยา ${n} รายการ` : `บันทึก · ให้ยา ${onN} · ไม่ได้ให้ ${n - onN}`}</button>
                 </> : <>
                   <button type="button" className="btn-primary flex-1 !py-2.5" onClick={() => start(w)}><Icon name="pill" className="h-4 w-4" /> ให้ครบ {n} รายการ</button>
                   <button type="button" className="btn-soft !py-2.5" onClick={() => start(w, false)}>ไม่ได้ให้…</button>

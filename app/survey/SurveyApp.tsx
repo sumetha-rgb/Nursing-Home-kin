@@ -30,7 +30,7 @@ export default function SurveyApp({ branch, initial }: { branch: string; initial
   const [kind, setKind] = useState<Kind>(initial);
   const [valid, setValid] = useState<boolean | null>(null);
   const [categories, setCategories] = useState<string[]>([]);
-  const [f, setF] = useState<Record<string, string>>({ relation: RELATIONS[0] });
+  const [f, setF] = useState<Record<string, string>>({ relation: "" });
   const [scores, setScores] = useState<Record<string, number>>({});
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,6 +46,8 @@ export default function SurveyApp({ branch, initial }: { branch: string; initial
   const submit = async () => {
     setErr("");
     if (kind === "survey" && !scores.overall) return setErr("กรุณาให้คะแนนความพึงพอใจโดยรวม (กดดาว)");
+    // ความเกี่ยวข้อง: ไม่เลือกไว้ให้ (เดิมเริ่มที่ บุตร/ธิดา คนที่ไม่ได้แตะถูกบันทึกเป็นบุตร/ธิดา) ต้องเลือกเอง
+    if (kind === "survey" && !f.relation) return setErr("กรุณาเลือกความเกี่ยวข้องกับผู้รับบริการ");
     if (kind === "complaint" && (f.detail ?? "").trim().length < 5) return setErr("กรุณาเล่ารายละเอียดของเรื่องที่ต้องการแจ้ง");
     if (kind === "complaint" && !/^[0-9+\-\s]{9,20}$/.test(f.phone ?? "")) return setErr("กรุณากรอกเบอร์โทรศัพท์ให้ถูกต้อง เพื่อให้ผู้จัดการสาขาติดต่อกลับ");
     setBusy(true);
@@ -79,7 +81,7 @@ export default function SurveyApp({ branch, initial }: { branch: string; initial
           <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-green-100 text-green-700"><Icon name="check" className="h-7 w-7" /></span>
           <h1 className="mt-3 text-xl font-semibold text-gold-900">{done === "survey" ? "ขอบคุณสำหรับการประเมิน" : "ได้รับเรื่องของท่านแล้ว"}</h1>
           <p className="mt-2 text-sm leading-6 text-gold-700">{done === "survey" ? "ความคิดเห็นของท่านส่งถึงผู้จัดการสาขาแล้ว และจะนำไปพัฒนาการดูแลให้ดียิ่งขึ้น" : "ผู้จัดการสาขาจะติดต่อกลับทางเบอร์โทรศัพท์ที่ท่านให้ไว้โดยเร็วที่สุด กรณีเร่งด่วนโทร 02-096-4996"}</p>
-          <button type="button" className="btn-soft mt-5" onClick={() => { setDone(null); setScores({}); setF({ relation: RELATIONS[0], category: categories[0] ?? "" }); }}>ส่งอีกครั้ง</button>
+          <button type="button" className="btn-soft mt-5" onClick={() => { setDone(null); setScores({}); setF({ relation: "", category: categories[0] ?? "" }); }}>ส่งอีกครั้ง</button>
         </section>
       )}
 
@@ -103,7 +105,7 @@ export default function SurveyApp({ branch, initial }: { branch: string; initial
               <label className="block"><span className="label">ข้อเสนอแนะ / คำชม</span><textarea rows={3} value={f.comment ?? ""} onChange={set("comment")} placeholder="เล่าสิ่งที่ประทับใจ หรือสิ่งที่อยากให้ปรับปรุง" /></label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block"><span className="label">ชื่อผู้ประเมิน (ไม่บังคับ)</span><input value={f.name ?? ""} onChange={set("name")} /></label>
-                <label className="block"><span className="label">ความเกี่ยวข้อง</span><select value={f.relation} onChange={set("relation")}>{RELATIONS.map((r) => <option key={r}>{r}</option>)}</select></label>
+                <label className="block"><span className="label">ความเกี่ยวข้อง</span><select value={f.relation} onChange={set("relation")} aria-invalid={!!err && !f.relation} required><option value="" disabled>-- เลือก --</option>{RELATIONS.map((r) => <option key={r}>{r}</option>)}</select></label>
                 <label className="block"><span className="label">ชื่อผู้รับบริการ (ไม่บังคับ)</span><input value={f.resident ?? ""} onChange={set("resident")} /></label>
                 <label className="block"><span className="label">เบอร์ติดต่อกลับ (ไม่บังคับ)</span><input type="tel" inputMode="tel" value={f.phone ?? ""} onChange={set("phone")} /></label>
               </div>

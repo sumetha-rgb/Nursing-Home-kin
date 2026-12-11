@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Modal } from "../ui";
 import Icon from "../Icon";
 import { useApp } from "@/lib/app";
-import type { SessionUser } from "@/lib/roles";
+import { evalDiscOf, type SessionUser } from "@/lib/roles";
+import RehabEval from "./RehabEval";
 import PhotoPicker from "../PhotoPicker";
 import PhysioRecordModal, { RecordTarget, stampFor, testPhoto } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
@@ -32,6 +33,8 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
   const [ask, setAsk] = useState<{ c: PhysioCase; date: string; reason: string } | null>(null);
   const [ci, setCi] = useState<{ c: PhysioCase; photo: string } | null>(null);
   const [hist, setHist] = useState<{ c: PhysioCase; items: PhysioHistory[] | null } | null>(null);
+  /** แบบประเมินรายเดือน (PT/OT) ของเคสนี้ */
+  const [evalC, setEvalC] = useState<PhysioCase | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   /** แท็บตาราง: สัปดาห์ / เดือน · วันที่เลือกในปฏิทิน · รายละเอียดนัด */
   const [cal, setCal] = useState<"week" | "month">("week");
@@ -173,6 +176,7 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
         {c.used > 0 && (dn && !v
           ? <button type="button" className="btn-soft pk-detail" onClick={() => openHist(c)}>ดูรายละเอียดที่บันทึก</button>
           : <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูประวัติทั้งหมด ({c.used} ครั้ง)</button>)}
+        <button type="button" className="pk-again" onClick={() => setEvalC(c)}>แบบประเมินรายเดือน</button>
       </li>
     );
   };
@@ -276,6 +280,7 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
                   <p className="pk-meta">{c.name}</p>
                   <p className="pk-mine">นัดของคุณ {my.slice(0, 3).map((p) => dayLabel(p.date).replace(/ \S+$/, "")).join(" · ")}{my.length > 3 ? ` และอีก ${my.length - 3} นัด` : ""} · {c.plan_time ?? "-"} น.</p>
                   {c.used > 0 && <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูประวัติ ({c.used} ครั้ง)</button>}
+                  <button type="button" className="pk-again" onClick={() => setEvalC(c)}>แบบประเมินรายเดือน</button>
                 </li>
               ))}</ul>}
           </>;
@@ -303,6 +308,9 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
       </Modal>
       <Modal open={!!hist} title={hist ? `ประวัติการฟื้นฟู · ${hist.c.resident_name}` : ""} onClose={() => setHist(null)} footer={<button className="btn-primary" onClick={() => setHist(null)}>ปิด</button>}>
         {hist && <PhysioSessions items={hist.items} empty="ยังไม่มีบันทึก" onEdit={(h) => setRecT({ courseId: hist.c.id, courseName: hist.c.name, used: hist.c.used, total: hist.c.total, residentName: hist.c.resident_name, edit: h })} />}
+      </Modal>
+      <Modal open={!!evalC} wide title={evalC ? `แบบประเมินรายเดือน · ${evalC.resident_name}` : ""} onClose={() => setEvalC(null)} footer={<button className="btn-primary" onClick={() => setEvalC(null)}>ปิด</button>}>
+        {evalC && <RehabEval courseId={evalC.id} defaultDisc={evalDiscOf(user.role)} />}
       </Modal>
       <Modal open={!!zoom} title="รูปภาพ" onClose={() => setZoom(null)} footer={<button className="btn-primary" onClick={() => setZoom(null)}>ปิด</button>}>
         {zoom && <img src={zoom} alt="รูปการฟื้นฟู" className="pk-zoom" />}

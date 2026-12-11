@@ -1,6 +1,6 @@
 "use client";
 import { useBranchInfo } from "@/lib/branches";
-import { Fragment, ReactNode, useEffect, useState, useId, useRef, Children, isValidElement, cloneElement, ReactElement } from "react";
+import { Fragment, ReactNode, useEffect, useState, useId, useRef, Children, isValidElement, cloneElement, ReactElement, type ButtonHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
 import { ResidentPicker, SearchSelect } from "./SearchSelect";
@@ -149,18 +149,37 @@ export function DateField({ value, onChange, min, max, required, disabled, class
 }
 
 /** optional = ต่อท้ายชื่อช่องด้วย "ไม่บังคับ" ตัวเล็กสีเทา (เช่น ค่าที่ยังไม่ถึงรอบวัด) */
+/**
+ * ปุ่มบันทึกที่บอกผลที่ตัวปุ่ม (Motion · 11 ธ.ค. 2569): กำลังบันทึก = วงหมุน · สำเร็จ = เขียว ✓ บันทึกแล้ว
+ *  ตาไม่ต้องย้ายไปหาแจ้งเตือน ลดการกดซ้ำ · state "ok" ค้างไว้สั้น ๆ (SAVED_MS) แล้วค่อยปิดหน้าต่าง
+ */
+export const SAVED_MS = 650;
+export function SaveButton({ state, className = "btn-primary", children, disabled, ...rest }: { state?: "busy" | "ok" | null } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" {...rest} className={`${className} save-btn ${state === "ok" ? "is-saved" : ""}`} disabled={disabled || !!state} aria-busy={state === "busy" || undefined}>
+      {state === "busy" ? <><span className="save-spin" aria-hidden />กำลังบันทึก</> : state === "ok" ? <><Icon name="check" className="save-ok h-4 w-4" />บันทึกแล้ว</> : children}
+      <span className="sr-only" aria-live="polite">{state === "ok" ? "บันทึกแล้ว" : ""}</span>
+    </button>
+  );
+}
+
 export function Field({label,required,optional,children,className=""}:{label:string;required?:boolean;optional?:boolean;children:ReactNode;className?:string}) {
  const labelId=useId();
  const controls=Children.map(children,child=>isValidElement(child)?cloneElement(child as ReactElement<{"aria-label"?:string}>, {"aria-label":(child.props as {"aria-label"?:string})["aria-label"]||label}):child);
  return <div className={className} role="group" aria-labelledby={labelId}><div id={labelId} className="label">{label}{required&&<span className="ml-1 text-red-500">*</span>}{optional&&<span className="ml-1.5 text-[11.5px] font-normal text-gold-400">ไม่บังคับ</span>}</div><div className="field-control">{controls}</div></div>;
 }
 
-export function Select({ options, placeholder, name, value, onChange, "aria-label": ariaLabel }: { "aria-label"?:string; options: string[]; placeholder?: string; name?: string; value?: string; onChange?: (v: string) => void }) {
+/**
+ * prefix = ชื่อช่องที่ขึ้นหน้าทุกตัวเลือก (ตัวกรองที่ไม่มีชื่อกำกับ) เช่น "หมวด: ทุกหมวด" → "หมวด: ความสะอาด NA"
+ *  เลือกแล้วยังรู้ว่าช่องนี้กรองอะไร (เดิมเหลือแค่ค่าที่เลือก) · show = ข้อความที่แสดงของแต่ละค่า (ค่าที่ส่งออกเหมือนเดิม)
+ */
+export function Select({ options, placeholder, name, value, onChange, "aria-label": ariaLabel, prefix, show }: { "aria-label"?:string; options: string[]; placeholder?: string; name?: string; value?: string; onChange?: (v: string) => void; prefix?: string; show?: (o: string) => string }) {
   const ctl = onChange ? { value: value ?? "", onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onChange(e.target.value) } : { defaultValue: "" };
+  const txt = (t: string) => (prefix ? `${prefix}: ${t}` : t);
   return (
-    <select name={name} aria-label={ariaLabel} {...ctl}>
-      {placeholder && <option value="">{placeholder}</option>}
-      {options.map((o) => <option key={o}>{o}</option>)}
+    <select name={name} aria-label={ariaLabel ?? prefix} {...ctl}>
+      {placeholder && <option value="">{txt(placeholder)}</option>}
+      {options.map((o) => <option key={o} value={o}>{txt(show ? show(o) : o)}</option>)}
     </select>
   );
 }
@@ -233,7 +252,8 @@ export function MenuButton({ label, icon, items, primary }: { label: string; ico
 /** minor = คอลัมน์รองที่ซ่อนเองเมื่อพื้นที่ตารางแคบ (โน้ตบุ๊กจอเล็ก) แทนการต้องเลื่อนแนวนอน · มือถือยังเห็นครบในการ์ด */
 /** mobileCard = การ์ดมือถือแบบย่อ: หัว = title + value (เช่น ชื่อ · ยอดคงเหลือ) · บรรทัดรอง = sub ต่อกันด้วย · + สถานะ · ช่องอื่นอยู่ใน "รายละเอียด" */
 export type MobileCard = { title: number; value: number; sub: number[] };
-export function DataTable({ columns, rows = [], empty = "ไม่พบข้อมูล", actions, badgeCols = [], search = true, render, onRow, rowLabel, minor = [], mobileCard }: { columns: string[]; rows?: string[][]; empty?: string; actions?: RowAction[]; badgeCols?: number[]; search?: boolean; render?: (row: number, col: number, value: string) => ReactNode | undefined; onRow?: (i: number) => void; rowLabel?: string; minor?: number[]; mobileCard?: MobileCard }) {
+/** loading = ยังโหลดไม่เสร็จ: แสดงโครงแถวรอไว้ (ไม่ใช่หน้าว่างแล้วข้อมูลโผล่ทั้งก้อน) · แถวที่โหลดมาแล้วค่อย ๆ ขึ้นทีละแถว */
+export function DataTable({ columns, rows = [], empty = "ไม่พบข้อมูล", actions, badgeCols = [], search = true, render, onRow, rowLabel, minor = [], mobileCard, loading }: { loading?: boolean; columns: string[]; rows?: string[][]; empty?: string; actions?: RowAction[]; badgeCols?: number[]; search?: boolean; render?: (row: number, col: number, value: string) => ReactNode | undefined; onRow?: (i: number) => void; rowLabel?: string; minor?: number[]; mobileCard?: MobileCard }) {
   const [query,setQuery]=useState("");
   const [page,setPage]=useState(0);
   const PAGE_SIZE=8;
@@ -249,8 +269,11 @@ export function DataTable({ columns, rows = [], empty = "ไม่พบข้�
   // รหัส วันที่ เลขเอกสาร HN ยอดเงิน (อักษรละติน/ตัวเลข ไม่มีเว้นวรรค) ไม่ตัดบรรทัด · ข้อความไทยขึ้นบรรทัดใหม่ระหว่างคำได้
   const whole=(v:string)=>v.length<=24&&/^[\x21-\x7e]+$/.test(v)?<span className="whitespace-nowrap">{v}</span>:v;
   const cell=(value:string,col:number,row=-1)=>{const x=render&&row>=0?render(row,col,value):undefined;return x!==undefined?x:value!=="-"&&(columns[col]?.includes("สถานะ")||badgeCols.includes(col))?<StatusBadge value={value} />:whole(String(value??""));};
+  const skel=loading&&!rows.length;
+  const skelRows=[0,1,2,3,4];
+  const rowIn=(k:number)=>({style:{["--k" as string]:Math.min(k,10)}});
   const blank=<div className="empty-state"><Icon name="search" /><p>{query?"ไม่พบรายการที่ตรงกับคำค้นหา":empty}</p>{query&&<button className="mt-3 text-sm text-plum-700" onClick={()=>{setQuery("");setPage(0);}}>ล้างคำค้นหา</button>}</div>;
-  return <div className="data-table-container"><div className="table-toolbar">{search?<div className="table-search"><Icon name="search" /><input id={searchId} aria-label="ค้นหาในรายการ" placeholder="ค้นหาในรายการ…" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} /></div>:<span />}<span className="table-count" aria-live="polite">{filtered.length} รายการ</span></div><div className="table-scroll hidden md:block"><table className="data-table"><thead><tr>{columns.map((c,i)=><th scope="col" key={i} className={minor.includes(i)?"is-minor":undefined}>{c.replace(/\s*\([^)]*\)/g,"")}</th>)}{actions&&<th scope="col" className="cell-actions">จัดการ</th>}</tr></thead><tbody>{shown.length?shown.map(({r,i})=><tr key={i} {...rowProps(i)}>{r.map((c,j)=><td key={j} className={minor.includes(j)?"is-minor":undefined}>{cell(c,j,i)}</td>)}{actions&&<td className="cell-actions"><div className="row-actions">{buttons(i)}</div></td>}</tr>):<tr><td colSpan={columns.length+(actions?1:0)}>{blank}</td></tr>}</tbody></table></div><div className="space-y-3 md:hidden">{shown.length?shown.map(({r,i})=>{
+  return <div className="data-table-container"><div className="table-toolbar">{search?<div className="table-search"><Icon name="search" /><input id={searchId} aria-label="ค้นหาในรายการ" placeholder="ค้นหาในรายการ…" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} /></div>:<span />}<span className="table-count" aria-live="polite">{skel?"กำลังโหลด…":`${filtered.length} รายการ`}</span></div><div className="table-scroll hidden md:block"><table className="data-table"><thead><tr>{columns.map((c,i)=><th scope="col" key={i} className={minor.includes(i)?"is-minor":undefined}>{c.replace(/\s*\([^)]*\)/g,"")}</th>)}{actions&&<th scope="col" className="cell-actions">จัดการ</th>}</tr></thead><tbody>{skel?skelRows.map(k=><tr key={"sk"+k} className="row-skel" aria-hidden>{columns.map((_,j)=><td key={j}><i style={{width:`${45+((k*7+j*13)%45)}%`}} /></td>)}{actions&&<td />}</tr>):shown.length?shown.map(({r,i},k)=><tr key={i} {...rowProps(i)} {...rowIn(k)}>{r.map((c,j)=><td key={j} className={minor.includes(j)?"is-minor":undefined}>{cell(c,j,i)}</td>)}{actions&&<td className="cell-actions"><div className="row-actions">{buttons(i)}</div></td>}</tr>):<tr><td colSpan={columns.length+(actions?1:0)}>{blank}</td></tr>}</tbody></table></div><div className="space-y-3 md:hidden">{skel?skelRows.slice(0,3).map(k=><div key={"sk"+k} className="mobile-data-row row-skel" aria-hidden><i style={{width:"55%"}} /><i style={{width:"80%"}} /><i style={{width:"40%"}} /></div>):shown.length?shown.map(({r,i})=>{
     // มือถือ: ช่องแรกเป็นหัวการ์ด · สถานะมุมขวาบน · ช่องอื่น 2 คอลัมน์ (ซ่อนช่องที่ว่าง "-")
     const st=columns.findIndex((c,j)=>j>0&&(c.includes("สถานะ")||badgeCols.includes(j)));
     const label=(j:number)=>columns[j]?.replace(/\s*\([^)]*\)/g,"");
@@ -282,9 +305,13 @@ export type FieldDef = { showIf?: (v: string[]) => boolean; pick?: "resident" | 
 
 /** เวลาแบบ 24 ชั่วโมง (เช่น 13:50 น.) ไม่ขึ้นกับภาษา/รูปแบบ AM-PM ของเบราว์เซอร์ · ค่าเป็น "HH:MM" */
 export function TimeInput({ value, required, onChange }: { value: string; required?: boolean; onChange: (v: string) => void }) {
-  const [h, m] = /^\d{2}:\d{2}/.test(value) ? value.slice(0, 5).split(":") : ["", ""];
+  const [h, m0] = /^\d{2}:\d{2}/.test(value) ? value.slice(0, 5).split(":") : ["", ""];
+  // นาทีที่เลือกไว้ก่อนเลือกชั่วโมง (ยังไม่นับเป็นเวลา)
+  const [draftM, setDraftM] = useState("");
+  const m = h ? m0 : draftM;
   const pad = (n: number) => String(n).padStart(2, "0");
-  const set = (nh: string, nm: string) => onChange(nh || nm ? `${nh || "00"}:${nm || "00"}` : "");
+  // ชั่วโมงว่าง = ช่องเวลาว่าง (เดิมเติม 00 ให้ เลือกแค่นาทีหรือล้างชั่วโมงแล้วกลายเป็น 00:30) · นาทีว่างแต่มีชั่วโมง = ตรงชั่วโมง
+  const set = (nh: string, nm: string) => { if (!nh) { setDraftM(nm); onChange(""); } else onChange(`${nh}:${nm || "00"}`); };
   return (
     <div className="flex items-center gap-2">
       <select value={h} required={required} onChange={(e) => set(e.target.value, m)} aria-label="ชั่วโมง">
@@ -496,8 +523,23 @@ export function Toggle({ label, hint }: { label: string; hint?: string }) {
   );
 }
 
+/** ปุ่มสลับมุมมอง: พื้นหลังของปุ่มที่เลือกเลื่อนไปหาปุ่มใหม่ (Motion · 11 ธ.ค. 2569) แทนการกระโดด */
 export function Tabs({tabs,value,onChange}:{tabs:string[];value:string;onChange:(v:string)=>void}) {
-  return <div className="segmented-tabs" role="group" aria-label="เลือกมุมมอง">{tabs.map(t=><button type="button" key={t} className={value===t?"is-selected":""} aria-pressed={value===t} onClick={()=>onChange(t)}>{t}</button>)}</div>;
+  const box=useRef<HTMLDivElement>(null);
+  const [ind,setInd]=useState<{x:number;y:number;w:number;h:number;on:boolean}|null>(null);
+  const key=tabs.join("|");
+  useEffect(()=>{
+    const el=box.current; if(!el) return;
+    // วัดจากตำแหน่งบนจอเทียบกับกล่อง (ไม่พึ่ง offsetParent) + ระยะที่เลื่อนในกล่อง
+    const upd=()=>{const b=el.querySelector<HTMLElement>("button.is-selected");if(!b) return setInd(null);const cr=el.getBoundingClientRect(),br=b.getBoundingClientRect();setInd((p)=>({x:br.left-cr.left-el.clientLeft+el.scrollLeft,y:br.top-cr.top-el.clientTop+el.scrollTop,w:br.width,h:br.height,on:!!p}));};
+    upd();
+    if(typeof ResizeObserver==="undefined") return;
+    const ro=new ResizeObserver(upd); ro.observe(el); return ()=>ro.disconnect();
+  },[value,key]);
+  return <div ref={box} className={`segmented-tabs ${ind?"has-ind":""}`} role="group" aria-label="เลือกมุมมอง">
+    {ind&&<span className={`seg-ind ${ind.on?"is-on":""}`} aria-hidden style={{width:ind.w,height:ind.h,transform:`translate(${ind.x}px,${ind.y}px)`}} />}
+    {tabs.map(t=><button type="button" key={t} className={value===t?"is-selected":""} aria-pressed={value===t} onClick={()=>onChange(t)}>{t}</button>)}
+  </div>;
 }
 
 export const SearchBox = ({ placeholder }: { placeholder: string }) => (

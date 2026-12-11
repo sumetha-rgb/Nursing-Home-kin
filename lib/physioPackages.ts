@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
+import { parseItems, totals } from "@/lib/billing";
 
 /**
  * แพ็กเกจกายภาพในใบแจ้งหนี้ → คอร์สกายภาพ (นักกายภาพตัดครั้งได้ที่แท็บกายภาพ)
@@ -68,3 +69,27 @@ export async function syncPackageCourses(invoiceIds: string[]): Promise<{ id: st
 /** ยกเลิกใบ: คอร์สจากแพ็กเกจที่ยังไม่ได้ตัดครั้งลบทิ้ง (ต้องอยู่ก่อนคำสั่งคืน invoice_id = NULL ในชุดเดียวกัน) */
 export const voidQuery = (voided: string[]) =>
   sql(`DELETE FROM physio_courses WHERE invoice_id = ANY($1) AND created_by LIKE $2 AND used = 0 AND EXISTS (SELECT 1 FROM invoices v WHERE v.id = physio_courses.invoice_id AND v.status = 'ยกเลิก')`, [voided, `${AUTO_BY}%`]);
+
+/**
+ * ยกเลิกคอร์สที่ออกใบแล้วแต่ยังไม่ได้ใช้ (ปุ่มบนการ์ดคอร์ส · /api/clinic course_cancel_bill)
+ *  - ใบมีแค่คอร์สนี้ (ไม่นับบรรทัดหักเงินที่รับไว้แล้ว) → ยกเลิกทั้งใบ
+ *  - ใบมีรายการอื่นด้วย → เอาเฉพาะบรรทัดคอร์สนี้ออก คิดยอดใบใหม่ (รายการอื่นคงเดิม · แอปบัญชีกลับรายการและลงใหม่ตามยอดใหม่เอง)
+ *  - หาบรรทัดของคอร์สไม่เจอ/เจอหลายบรรทัด หรือยอดในใบไม่ตรงกับที่คำนวณ (มีการปรับยอดเอง) → ไม่ทำให้อัตโนมัติ
+ */
+export type CourseCut = { mode: "void" } | { mode: "line"; items: string; total: number; discount: number; net: number; line: string } | { mode: "no"; why: string };
+type RawLine = Line & { credit?: boolean; vat?: unknown; pct?: number };
+export function courseCut(k: { name: string; total: number; price_code?: string | null; created_by?: string | null }, inv: { items_json: string | null; net: number }): CourseCut {
+  let raw: RawLine[] = [];
+  try { const v = JSON.parse(String(inv.items_json ?? "[]")); if (Array.isArray(v)) raw = v; } catch { return { mode: "no", why: "อ่านรายการในใบไม่ได้" }; }
+  const auto = String(k.created_by ?? "").startsWith(AUTO_BY);
+  const hits = raw.map((l, i) => ({ l, i })).filter(({ l }) => !l.credit && (auto
+    ? isPackageLine(l) && String(l.code ?? "") === String(k.price_code ?? "") && sessionsOf(String(l.desc ?? "")) * Math.max(1, Math.floor(Number(l.qty) || 1)) === k.total
+    : /^\s*คอร์ส/.test(String(l.desc ?? "")) && String(l.desc).includes(k.name) && String(l.desc).includes(`${k.total} ครั้ง`)));
+  if (hits.length !== 1) return { mode: "no", why: hits.length ? "ใบนี้มีบรรทัดคอร์สแบบเดียวกันหลายบรรทัด" : "หาบรรทัดของคอร์สนี้ในใบไม่เจอ" };
+  const rest = raw.filter((_, i) => i !== hits[0].i);
+  if (!rest.some((l) => !l.credit)) return { mode: "void" };
+  const before = totals(parseItems(JSON.stringify(raw)));
+  if (Math.abs(before.net - inv.net) > 0.005) return { mode: "no", why: "ยอดในใบถูกปรับเองไม่ตรงกับรายการ" };
+  const after = totals(parseItems(JSON.stringify(rest)));
+  return { mode: "line", items: JSON.stringify(rest), total: r2(after.total), discount: r2(after.discount), net: after.net, line: String(hits[0].l.desc ?? "") };
+}

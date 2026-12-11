@@ -2,7 +2,8 @@
  * งานกายภาพ: จ่ายเคส (คอร์ส → นักบำบัด + วัน/เวลา) คิววันนี้ และตารางสัปดาห์
  *  ใช้ร่วมกันทั้งหน้า "ตารางทีมฟื้นฟู" (ระบบจัดการ) KinApp ของนักบำบัด และ /api/clinic
  */
-import type { Disc } from "./roles";
+import { discOf, isTherapist, type Disc } from "./roles";
+import type { Exam } from "./physioExam";
 export type { Disc };
 export type PhysioNote = { at: string; author: string | null; title: string | null; body: string | null; pain: string | null; plan: string | null; mobility: string | null; cc?: string | null; dx?: string | null; disc?: Disc | null };
 /** คอร์สที่ยังใช้ได้ (ยังเหลือครั้ง) พร้อมผู้รับผิดชอบและแผนรายสัปดาห์ */
@@ -79,7 +80,7 @@ export function teamOf(c: SlotCase): Slot[] {
 export const inCase = (c: SlotCase, tid: string) => teamOf(c).some((t) => t.id === tid);
 /** ทีมเป็นข้อความ เช่น "ก. (หลัก) · ข. ศ." */
 /** ป้ายสาขาวิชาของคนในทีมฟื้นฟู จากตำแหน่ง (Physio = PT · OT = OT · คนอื่นที่ติ๊กสิทธิ์บันทึก = ไม่มีป้าย) */
-export const discTag = (role?: string | null) => (role === "OT" ? "OT" : role === "Physio" ? "PT" : "");
+export const discTag = (role?: string | null): Disc | "" => (isTherapist(role) ? discOf(role) : "");
 /** ชื่อพร้อมป้ายสาขาวิชา สำหรับตัวเลือกแบบข้อความ (option) เช่น "สมชาย · OT" */
 export const nameTag = (t: { name: string; role?: string | null }) => (discTag(t.role) ? `${t.name} · ${discTag(t.role)}` : t.name);
 /** roles = รหัส → ตำแหน่ง (team_roles ของคอร์ส / therapists ของตาราง) · มี = ต่อท้ายชื่อด้วย (PT)/(OT) */
@@ -173,11 +174,15 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
 }
 /** ประวัติการฟื้นฟู 1 ครั้ง (op=physio_history) */
 export type PhysioHistory = { id: string; title: string | null; body: string | null; author: string | null; at: string; pain: string | null; mobility: string | null; plan: string | null;
+  /** Objective แบบติ๊ก + Body chart (lib/physioExam) */
+  exam?: Exam | null;
   /** ADL (Barthel 0–20) ไม่บังคับกรอก */
   adl?: string | null;
   activities: string[] | null; visit_id: string | null; checkin: string | null; done: string | null; minutes: number | null; work_n: number | null;
   /** แก้ไขล่าสุด (เวลาไทย YYYY-MM-DD HH:MM) และผู้แก้ */
   edited?: string | null; edited_by?: string | null;
+  /** ลายเซ็นผู้รับบริการ/ญาติ (รูปเปิดที่ signUrl) */
+  sign?: { by?: string; name?: string | null } | null;
   /** แก้ไขได้ถึง (UTC ISO · บันทึก + 7 วัน) */
   edit_until?: string | null;
   /** บันทึกการตรวจรักษา (8 ธ.ค. 2569): cc = Subjective · pe = Objective · dx = Diagnosis · ix = Intervention · goal = Goal · plan = Plan */
@@ -187,6 +192,7 @@ export type PhysioHistory = { id: string; title: string | null; body: string | n
   /** วันเวลาที่ทำ ตามที่กรอกในฟอร์ม (YYYY-MM-DD HH:MM) · ไม่มี = ใช้เวลาบันทึก (at) */
   when?: string | null };
 /** รูปเช็คอิน / รูปงาน (i = ลำดับรูปงาน 0–9) */
+export const signUrl = (noteId: string) => `/api/clinic?op=physio_sign&note=${encodeURIComponent(noteId)}`;
 export const photoUrl = (visitId: string, kind: "checkin" | "work", i = 0) => `/api/clinic?op=physio_photo&visit=${encodeURIComponent(visitId)}&kind=${kind}${kind === "work" ? `&i=${i}` : ""}`;
 export const MAX_PHOTOS = 10;
 
@@ -211,9 +217,9 @@ export const bmiOf = (bw?: number, ht?: number) => (bw && ht ? Math.round((bw / 
 export function vitalsText(v: Vitals | null | undefined) {
   if (!v) return "";
   const p: string[] = [];
-  if (v.bw) p.push(`BW ${v.bw} kg`); if (v.ht) p.push(`Ht ${v.ht} cm`); if (v.bmi) p.push(`BMI ${v.bmi}`); if (v.bt) p.push(`BT ${v.bt}`);
-  if (v.pr) p.push(`PR ${v.pr}`); if (v.rr) p.push(`RR ${v.rr}`); if (v.o2) p.push(`O₂ ${v.o2}%`);
   if (v.sys || v.dia) p.push(`BP ${v.sys ?? "-"}/${v.dia ?? "-"}`);
+  if (v.pr) p.push(`PR ${v.pr}`); if (v.o2) p.push(`O₂ ${v.o2}%`); if (v.bt) p.push(`BT ${v.bt}`); if (v.rr) p.push(`RR ${v.rr}`);
+  if (v.bw) p.push(`BW ${v.bw} kg`); if (v.ht) p.push(`Ht ${v.ht} cm`); if (v.bmi) p.push(`BMI ${v.bmi}`);
   return p.join(" · ");
 }
 

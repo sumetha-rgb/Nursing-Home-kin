@@ -50,8 +50,9 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
 }) {
   const [picked, setPicked] = useState<string[]>([]);
   const [q, setQ] = useState("");
-  /** ห้องที่เปิดดูรายชื่ออยู่ ("" = ยังไม่เปิด · "-" = ไม่มีห้อง) */
+  /** ห้องที่เลือกจากช่องเลือกห้อง ("" = ทุกห้อง · "-" = ยังไม่ระบุห้อง) */
   const [room, setRoom] = useState("");
+  /** ห้องที่เปิดดูรายชื่ออยู่ ("" = ยังไม่เปิด · "-" = ไม่มีห้อง) */
   const [task, setTask] = useState("");
   const [ins, setIns] = useState("");
   const [times, setTimes] = useState<string[]>([]);
@@ -114,16 +115,20 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
   };
 
   const roomOf = (p: { room: string }) => (p.room && p.room !== "-" ? p.room : "");
-  /** ห้องที่มีผู้รับบริการ (แตะห้อง = เลือก/เอาออกทุกคนในห้อง) · เรียงตามเลขห้อง */
-  const rooms = useMemo(() => {
-    const m = new Map<string, string[]>();
-    for (const p of people) { const r = roomOf(p) || "-"; m.set(r, [...(m.get(r) ?? []), p.name]); }
-    return [...m.entries()].sort((a, b) => (a[0] === "-" ? 1 : b[0] === "-" ? -1 : a[0].localeCompare(b[0], "th", { numeric: true })));
-  }, [people]);
   const toggleRoom = (names: string[]) => setPicked((l) => (names.every((n) => l.includes(n)) ? l.filter((x) => !names.includes(x)) : [...new Set([...l, ...names])]));
   const qq = q.trim().toLowerCase();
-  const shown = people.filter((p) => (qq ? p.name.toLowerCase().includes(qq) || p.room.toLowerCase().includes(qq) : !!room && (roomOf(p) || "-") === room))
-    .sort((a, b) => (roomOf(a) || "￿").localeCompare(roomOf(b) || "￿", "th", { numeric: true }) || a.name.localeCompare(b.name, "th"));
+  const byRoomNo = (a: { name: string; room: string }, b: { name: string; room: string }) => (roomOf(a) || "￿").localeCompare(roomOf(b) || "￿", "th", { numeric: true }) || a.name.localeCompare(b.name, "th");
+  /** ห้องที่มีผู้รับบริการ (ช่องเลือกห้อง) เรียงตามเลขห้อง · ยังไม่ระบุห้องอยู่ท้าย */
+  const rooms = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const p of [...people].sort(byRoomNo)) { const r = roomOf(p) || "-"; m.set(r, [...(m.get(r) ?? []), p.name]); }
+    return [...m.entries()];
+  }, [people]); // eslint-disable-line react-hooks/exhaustive-deps
+  const roomNames = room ? rooms.find(([r]) => r === room)?.[1] ?? [] : [];
+  /** รายชื่อ: กรองตามห้องที่เลือก + คำค้นหา · เรียงตามเลขห้อง */
+  const shown = people.filter((p) => (!room || (roomOf(p) || "-") === room) && (!qq || p.name.toLowerCase().includes(qq) || p.room.toLowerCase().includes(qq))).sort(byRoomNo);
+  /** คนที่เลือกไว้แต่ไม่อยู่ในรายชื่อที่กรองอยู่ (บอกจำนวน + ปุ่มดูทุกห้อง) */
+  const hiddenPicked = picked.filter((n) => !shown.some((p) => p.name === n));
   const cats = useMemo(() => [...new Set(lib.map((r) => (r[3] || "").trim()).filter((x) => x && x !== "-"))], [lib]);
   /** ใช้บ่อย: งานที่มอบหมายบ่อยก่อน แล้วเติมด้วยงานต้นรายการให้ครบ 12 */
   const freq = useMemo(() => { const byName = new Map(lib.map((r) => [r[1], r])); const out = popular.map((n) => byName.get(n)).filter(Boolean) as string[][]; for (const r of lib) { if (out.length >= MAX_SHOWN) break; if (!out.includes(r)) out.push(r); } return out.slice(0, MAX_SHOWN); }, [lib, popular]);
@@ -136,7 +141,7 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
     <Modal open={open} wide title="มอบหมายงาน" onClose={onClose}
       footer={<div className="as2-f">
         <ol className="as2-steps" aria-label="ขั้นตอน">
-          {([["as2-s1", "ดูแลใคร", picked.length > 0], ["as2-s2", "งานอะไร", !!name], ["as2-s3", "ทำวันไหน", rep.rep !== "days" || rep.days.length > 0], ["as2-s4", "เวลา", times.length > 0]] as const).map(([id, l, ok], i) => (
+          {([["as2-s1", fixed ? "ดูแลใคร" : "ห้อง/ใคร", picked.length > 0], ["as2-s2", "งานอะไร", !!name], ["as2-s3", "ทำวันไหน", rep.rep !== "days" || rep.days.length > 0], ["as2-s4", "เวลา", times.length > 0]] as const).map(([id, l, ok], i) => (
             <li key={id}><button type="button" className={ok ? "is-ok" : ""} onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "nearest" })}><i>{ok ? "✓" : i + 1}</i>{l}</button></li>))}
         </ol>
         <p className="as2-sum">{problem ? <em>{problem}</em> : <>
@@ -164,29 +169,27 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
           </section>
         ) : <>
         <section id="as2-s1" className={`as2-s ${picked.length ? "is-done" : ""}`}>
-          <h3><i>1</i>ดูแลใคร {picked.length > 0 && <span className="as2-n">เลือกแล้ว {picked.length} คน</span>}
+          <h3><i>1</i>{people.some((p) => roomOf(p)) ? "เลือกห้องและดูแลใคร" : "ดูแลใคร"} {picked.length > 0 && <span key={picked.length} className="as2-n is-bump" aria-live="polite">เลือกแล้ว {picked.length} คน</span>}
             <button type="button" className="as2-link" onClick={() => setPicked(picked.length === people.length ? [] : people.map((p) => p.name))}>{picked.length === people.length && people.length ? "ล้างทั้งหมด" : "เลือกทุกคน"}</button></h3>
-          {picked.length > 0 && !picked.every((n) => shown.some((p) => p.name === n)) && <div className="as2-picked">{picked.map((n) => (
-            <button key={n} type="button" onClick={() => setPicked((l) => l.filter((x) => x !== n))} aria-label={`เอา ${n} ออก`}>{n} <span aria-hidden>✕</span></button>))}</div>}
-          {rooms.length > 0 && <div className="as2-rooms" role="group" aria-label="เลือกห้อง">
-            {rooms.map(([r, names]) => { const n = names.filter((x) => picked.includes(x)).length; return (
-              <button key={r} type="button" aria-pressed={room === r && !qq} className={n ? "is-some" : ""} onClick={() => { setQ(""); setRoom(room === r && !qq ? "" : r); }}>
-                {r === "-" ? "ยังไม่ระบุห้อง" : `ห้อง ${r}`}<small>{n ? `เลือก ${n}/${names.length}` : `${names.length} คน`}</small>
-              </button>); })}
+          {people.length > 0 && <div className="as2-pfind">
+            {rooms.length > 1 && <PickList className="as2-proom-pick" value={room} onChange={(v) => setRoom(v)} aria-label="เลือกห้อง" title="เลือกห้อง" options={[
+              { value: "", title: "ทุกห้อง", badge: String(people.length) },
+              ...rooms.map(([r, ns]) => ({ value: r, title: r === "-" ? "ยังไม่ระบุห้อง" : `ห้อง ${r}`, badge: String(ns.length), tone: r === "-" ? ("muted" as const) : undefined })),
+            ]} />}
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาห้อง หรือชื่อ" aria-label="ค้นหาห้อง หรือชื่อผู้รับบริการ" />
           </div>}
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="หรือค้นหาชื่อ / เลขห้อง" aria-label="ค้นหาผู้รับบริการ" />
-          {(qq || room) ? <>
-            {!qq && room && (() => { const names = rooms.find(([r]) => r === room)?.[1] ?? []; const all = names.length > 0 && names.every((x) => picked.includes(x)); return (
-              <div className="as2-roomhead"><b>{room === "-" ? "ยังไม่ระบุห้อง" : `ห้อง ${room}`} · {names.length} คน</b>
-                <button type="button" className="btn-soft !px-3 !py-1.5 text-sm" onClick={() => toggleRoom(names)}>{all ? "เอาออกทั้งห้อง" : "เลือกทั้งห้อง"}</button></div>); })()}
-            <div className="as2-grid as2-people">
-              {shown.map((p) => { const on = picked.includes(p.name); return (
-                <button key={p.name} type="button" aria-pressed={on} onClick={() => setPicked((l) => (on ? l.filter((x) => x !== p.name) : [...l, p.name]))}>
-                  <span>{on ? "✓ " : ""}{p.name}</span>{roomOf(p) && <small>ห้อง {p.room}</small>}
-                </button>); })}
-              {!shown.length && <p className="as2-hint">ไม่พบชื่อนี้</p>}
-            </div>
-          </> : <p className="as2-hint">{people.length ? "แตะห้อง หรือพิมพ์ชื่อ แล้วเลือกคนจากรายชื่อ" : "ยังไม่มีผู้รับบริการในสาขา"}</p>}
+          {room && roomNames.length > 1 && (() => { const n = roomNames.filter((x) => picked.includes(x)).length; return (
+            <div className="as2-pbar"><span>{room === "-" ? "ยังไม่ระบุห้อง" : `ห้อง ${room}`} · {n ? `เลือก ${n}/${roomNames.length}` : `${roomNames.length} คน`}</span>
+              <button type="button" onClick={() => toggleRoom(roomNames)}>{n === roomNames.length ? "เอาออกทั้งห้อง" : "เลือกทั้งห้อง"}</button></div>); })()}
+          {hiddenPicked.length > 0 && <p className="as2-pother">{room ? "เลือกไว้จากห้องอื่นอีก" : "เลือกไว้แล้วอีก"} {hiddenPicked.length} คน{room ? "" : " (ไม่อยู่ในผลค้นหา)"}
+            <button type="button" onClick={() => { setRoom(""); setQ(""); }}>{room ? "ดูทุกห้อง" : "ล้างคำค้นหา"}</button></p>}
+          {people.length ? <div className="as2-plist" role="group" aria-label="รายชื่อผู้รับบริการ">
+            {shown.map((p) => { const on = picked.includes(p.name); return (
+              <button key={p.name} type="button" aria-pressed={on} className="as2-prow" onClick={() => setPicked((l) => (on ? l.filter((x) => x !== p.name) : [...l, p.name]))}>
+                <i aria-hidden>{on ? "✓" : ""}</i><span>{p.name}</span>{roomOf(p) && <small>ห้อง {p.room}</small>}
+              </button>); })}
+            {!shown.length && <p className="as2-hint as2-pnone">ไม่พบห้องหรือชื่อนี้</p>}
+          </div> : <p className="as2-hint">ยังไม่มีผู้รับบริการในสาขา</p>}
           {/* ให้ใครทำ: ต่อจาก "ให้ใคร" ในคอลัมน์เดียวกัน · ไม่บังคับ (ค่าเริ่มต้น = ทีมในเวร) */}
           {staff.length > 0 && <div className="as2-who-do">
             <label className="as2-inline">ใครเป็นคนทำ <span className="as2-opt">ไม่บังคับ</span>
@@ -220,7 +223,7 @@ export default function AssignDialog({ open, onClose, date, dateText, people, ma
         {/* คำสั่งงาน (ไม่บังคับ) */}
         <section className="as2-s as2-extra">
           <h3><i>✎</i>คำสั่งงาน <span className="as2-opt">ไม่บังคับ</span></h3>
-          <textarea rows={2} value={ins} onChange={(e) => setIns(e.target.value)} placeholder="เลือกงานแล้วขึ้นให้เอง แก้หรือพิมพ์เพิ่มได้ เช่น ใช้สบู่อ่อน ซับให้แห้ง" aria-label="คำสั่งงาน" />
+          <textarea rows={2} value={ins} onChange={(e) => setIns(e.target.value)} placeholder="คำสั่งงานขึ้นให้เองเมื่อเลือกงาน แก้หรือพิมพ์เพิ่มได้ เช่น ใช้สบู่อ่อน ซับให้แห้ง" aria-label="คำสั่งงาน" />
         </section>
         </div>
         <div className="as2-col">

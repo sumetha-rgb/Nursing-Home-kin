@@ -18,17 +18,19 @@ const NURSE: Role[] = ["Nurse", "Head Nurse"];
 const BOSS: Role[] = ["Branch Admin", "Head Nurse"];
 const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 
-const REHAB: Role[] = ["Physio", "OT"];
+const REHAB: Role[] = ["Physio", "OT", "Speech", "TCM", "Sports Sci"];
 
 export const RELEASE: Release = {
-  date: "9 ธ.ค. 2569",
+  date: "11 ธ.ค. 2569",
   items: [
-    { text: "สรุปรายสัปดาห์จาก AI ในประวัติผู้รับบริการ: ภาพรวม ด้านการพยาบาล ด้านทีมฟื้นฟู และสิ่งที่ควรติดตาม · เปิดดูแล้วสรุปให้เอง", for: [...CARE, ...REHAB, "Branch Admin"] },
-    { text: "ทีมฟื้นฟู: เพิ่มตำแหน่งนักกิจกรรมบำบัด (OT) ใช้คอร์สร่วมกับกายภาพบำบัด · บันทึกมีป้าย PT/OT และกรองดูแยกได้", for: [...REHAB, "Head Nurse", "Branch Admin"] },
-    { text: "ดูบันทึกการฟื้นฟูแยกตามคอร์สได้", for: [...REHAB, "Head Nurse", "Branch Admin"] },
-    { text: "TMSE ติ๊กตามแบบประเมิน ระบบรวมคะแนนและบอกผลให้", for: [...CARE, ...REHAB, "Branch Admin"] },
-    { text: "ช่องเลือกรายการยาว ๆ (คอร์ส ยา เตียง ผู้รับบริการ พนักงาน) อ่านง่ายขึ้นและค้นหาได้ บนมือถือเปิดเป็นแผ่นจากด้านล่าง" },
-    { text: "แรกรับ: GCS ติ๊กเลือกได้ · โรคประจำตัวเลือก \"อื่น ๆ\" แล้วพิมพ์เองได้", for: [...NURSE, "Branch Admin"] },
+    { text: "ทีมฟื้นฟู: เพิ่มตำแหน่งนักแก้ไขการพูด แพทย์แผนจีน และนักวิทยาศาสตร์การกีฬา · ใช้คอร์สร่วมกัน บันทึกมีป้ายวิชาชีพ", for: [...REHAB, "Head Nurse", "Branch Admin"] },
+    { text: "บันทึกการฟื้นฟู: Objective ติ๊กตามแบบฟอร์มตรวจร่างกาย พร้อมภาพร่างกาย (Body chart) ระบุตำแหน่งได้", for: [...REHAB, "Branch Admin"] },
+    { text: "แบบประเมินทีมฟื้นฟูรายเดือน (Pre-test / Post-test) ติ๊กรายข้อ ระบบรวมคะแนนให้ · มี S-STREAM แล้ว", for: [...REHAB, "Head Nurse", "Branch Admin"] },
+    { text: "ADL: ทำ Barthel และ MORSE ในหน้าได้เลย ติ๊กรายข้อ ระบบรวมคะแนนให้", for: [...CARE, ...REHAB, "Branch Admin"] },
+    { text: "ให้ยา: ติ๊กและเหตุผลที่เลือกไว้ไม่สลับไปยาตัวอื่น แม้มีคนเพิ่มหรือพักยาระหว่างกรอก", for: [...CARE, "Branch Admin"] },
+    { text: "แผลกดทับ: ระดับแผลมีคำอธิบายว่าแผลแบบไหนเป็นระดับไหน", for: [...CARE, "Branch Admin"] },
+    { text: "ยกเลิกคอร์สที่ออกใบแจ้งหนี้แล้วแต่ยังไม่ใช้ได้จากการ์ดคอร์ส", for: [...MONEY, "Head Nurse"] },
+    { text: "แบบประเมินความพึงพอใจและรีวิว: ญาติต้องเลือกความเกี่ยวข้องเอง (ไม่ตั้งเป็นบุตร/ธิดาไว้ให้)", for: ["Branch Admin"] },
   ],
 };
 

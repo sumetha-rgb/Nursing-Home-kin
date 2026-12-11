@@ -124,7 +124,7 @@ export function FacilityTasks() {
       <Section>
         <div className="mb-4 grid gap-3 md:grid-cols-[1fr_16rem]">
           <div onChange={(e) => setQ((e.target as HTMLInputElement).value)}><SearchBox placeholder="ค้นหาชื่อ/รายละเอียดงาน" /></div>
-          <Select options={facCats} placeholder="หมวดหมู่" value={cat} onChange={setCat} />
+          <Select prefix="หมวด" options={facCats} placeholder="ทุกหมวด" value={cat} onChange={setCat} />
         </div>
         <div className="mb-4 grid gap-3 rounded-2xl border border-cream-300 bg-cream-50 p-4 text-sm text-gold-700 md:grid-cols-2">
           <p><b className="text-gold-800">ขึ้นให้ทุกคน · ใครทำก่อนส่ง</b><br />งานขึ้นใน KinApp ของพยาบาลทุกคนในสาขาทุกรอบ ใครทำก่อนกดส่ง เหมาะกับงานที่ใครทำก็ได้ เช่น ทำความสะอาดห้องโถง</p>
@@ -268,7 +268,7 @@ export function MasterTasks() {
       <Section>
         <div className="mb-4 grid gap-3 md:grid-cols-[1fr_12rem]">
           <div onChange={(e) => setQ((e.target as HTMLInputElement).value)}><SearchBox placeholder="ค้นหาชื่อ/คำสั่งงาน" /></div>
-          <Select options={["กะเช้า", "กะดึก", "ทั้งสองกะ"]} placeholder="กะ: ทั้งหมด" value={shift} onChange={setShift} />
+          <Select prefix="เวร" options={["กะเช้า", "กะดึก", "ทั้งสองกะ"]} show={(o) => o.replace(/กะ/g, "เวร")} placeholder="ทุกเวร" value={shift} onChange={setShift} />
         </div>
         <DataTable
           columns={MT_COLS}

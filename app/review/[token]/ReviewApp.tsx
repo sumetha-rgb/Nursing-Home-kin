@@ -36,7 +36,7 @@ export default function ReviewApp({ token }: { token: string }) {
 
   useEffect(() => {
     fetch(`/api/public/review?t=${encodeURIComponent(token)}`, { cache: "no-store" })
-      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); setInfo(d); setRelation(d.relations?.[0] ?? ""); })
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); setInfo(d); })
       .catch((e) => setFail((e as Error).message || "เปิดแบบฟอร์มไม่สำเร็จ"));
   }, [token]);
 
@@ -47,6 +47,8 @@ export default function ReviewApp({ token }: { token: string }) {
     if (!ids.length) return setErr("กรุณาเลือกพนักงานที่ต้องการรีวิวอย่างน้อย 1 คน");
     const missing = info?.staff.find((s) => picked[s.id] && !picked[s.id].rating);
     if (missing) return setErr(`กรุณาให้ดาวคุณ${missing.name}`);
+    // ความเกี่ยวข้อง: ไม่เลือกไว้ให้ ต้องเลือกเอง (เดิมเริ่มที่ บุตร/ธิดา)
+    if (!relation) return setErr(`กรุณาเลือกความเกี่ยวข้องกับ${info?.resident ?? "ผู้รับบริการ"}`);
     setBusy(true); setErr("");
     try {
       const r = await fetch("/api/public/review", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -129,7 +131,7 @@ export default function ReviewApp({ token }: { token: string }) {
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block"><span className="label">ชื่อผู้รีวิว (ไม่บังคับ)</span><input value={rater} onChange={(e) => setRater(e.target.value)} /></label>
-            <label className="block"><span className="label">ความเกี่ยวข้องกับ{info.resident}</span><select value={relation} onChange={(e) => setRelation(e.target.value)}>{info.relations.map((r) => <option key={r}>{r}</option>)}</select></label>
+            <label className="block"><span className="label">ความเกี่ยวข้องกับ{info.resident}</span><select value={relation} onChange={(e) => { setErr(""); setRelation(e.target.value); }} required><option value="" disabled>-- เลือก --</option>{info.relations.map((r) => <option key={r}>{r}</option>)}</select></label>
           </div>
           <input className="hidden" tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap} onChange={(e) => setTrap(e.target.value)} />
           {err && <p role="alert" className="form-error"><Icon name="alert" className="h-4 w-4 shrink-0" />{err}</p>}

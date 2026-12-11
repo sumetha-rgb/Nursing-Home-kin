@@ -137,7 +137,7 @@ export function Quotations() {
               onChange={(v) => { const x = resident(v); setF({ ...f, who: v, chronic: x && !f.chronic && has(x[4]) ? x[4] : f.chronic }); }} /></Field>
             <Field label="ผู้ชำระ / ผู้ติดต่อ"><input value={f.payer} onChange={(e) => setF({ ...f, payer: e.target.value })} placeholder="เช่น คุณสมศรี ใจดี (บุตร)" /></Field>
             <Field label="เบอร์โทรติดต่อ"><input value={f.phone} inputMode="tel" onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="08X-XXX-XXXX" /></Field>
-            <Field label="ระดับการดูแลที่ประเมิน"><select value={f.level} onChange={(e) => setF({ ...f, level: e.target.value })}>{CARE_LEVELS.map((x) => <option key={x}>{x}</option>)}</select></Field>
+            <Field label="ระดับการดูแลที่ประเมิน"><select value={f.level} onChange={(e) => setF({ ...f, level: e.target.value })}>{f.level && !CARE_LEVELS.includes(f.level) && <option value={f.level}>{f.level} (ค่าเดิม)</option>}{CARE_LEVELS.map((x) => <option key={x}>{x}</option>)}</select></Field>
             <Field label="โรคประจำตัว"><input value={f.chronic} onChange={(e) => setF({ ...f, chronic: e.target.value })} placeholder="เช่น เบาหวาน ความดันโลหิตสูง" /></Field>
             <Field label="ชื่อแผนการดูแล"><input value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })} placeholder="เช่น ดูแลแบบช่วยเหลือบางส่วน + กายภาพ" /></Field>
             <Field label="วันที่"><DateField value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>

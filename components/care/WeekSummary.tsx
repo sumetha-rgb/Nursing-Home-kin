@@ -22,7 +22,7 @@ function weekText(ws: string) {
   return `${a.getUTCDate()} ${m(a)} ${y(a)} – ${b.getUTCDate()} ${m(b)} ${y(b)}`;
 }
 const madeText = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${Number(s.slice(0, 4)) + 543} ${s.slice(11, 16)}`;
-const SRC: [string, string][] = [["nurse", "บันทึกพยาบาล"], ["rehab", "บันทึกทีมฟื้นฟู"], ["vitals", "สัญญาณชีพ"], ["alerts", "แจ้งเตือน"], ["incidents", "อุบัติการณ์"], ["wounds", "แผล"], ["handovers", "ส่งเวร"], ["meds", "ซองยา"], ["tasks", "งานดูแล"], ["records", "ผลตรวจ/ประเมิน"]];
+const SRC: [string, string][] = [["nurse", "บันทึกพยาบาล"], ["rehab", "บันทึกทีมฟื้นฟู"], ["vitals", "สัญญาณชีพ"], ["alerts", "แจ้งเตือน"], ["incidents", "อุบัติการณ์"], ["wounds", "แผล"], ["handovers", "ส่งเวร"], ["meds", "ซองยา"], ["tasks", "งานดูแล"], ["records", "ผลตรวจ/ประเมิน"], ["evals", "แบบประเมินทีมฟื้นฟู"]];
 
 /**
  * สรุปรายสัปดาห์จาก AI (จันทร์–อาทิตย์): ภาพรวม · ด้านการพยาบาล · ด้านทีมฟื้นฟู (PT/OT) · สิ่งที่ควรติดตาม

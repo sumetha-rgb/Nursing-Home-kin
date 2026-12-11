@@ -1,5 +1,5 @@
 /** ระดับสิทธิ์และบัญชีทดลอง ใช้ได้ทั้งฝั่งหน้าเว็บและ server · สิทธิ์รายเมนู/รายการทำงานดู lib/perms */
-export const ROLES = ["Nurse", "Nurse Aide", "Physio", "OT", "Cashier", "Head Nurse", "Finance", "Branch Admin", "Global Admin"] as const;
+export const ROLES = ["Nurse", "Nurse Aide", "Physio", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Head Nurse", "Finance", "Branch Admin", "Global Admin"] as const;
 export type Role = (typeof ROLES)[number];
 
 /** branchCheck: ผลตรวจสาขาของบัญชีกับหน้า "ข้อมูลสาขา" ตอนเข้าสู่ระบบ (Global Admin = all) */
@@ -13,6 +13,9 @@ export const ROLE_INFO: Record<Role, { th: string; sees: string; app: string }> 
   "Nurse Aide": { th: "ผู้ช่วยพยาบาล", sees: "KinApp และห้องยาเหมือนพยาบาล · บันทึกพยาบาลดูได้อย่างเดียว เขียนบันทึกผู้ช่วยพยาบาล เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   Physio: { th: "นักกายภาพบำบัด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (PT) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   OT: { th: "นักกิจกรรมบำบัด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (OT) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
+  Speech: { th: "นักแก้ไขการพูด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (ST) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
+  TCM: { th: "แพทย์แผนจีน", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (TCM) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
+  "Sports Sci": { th: "นักวิทยาศาสตร์การกีฬา", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (SS) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   Cashier: { th: "แคชเชียร์", sees: "เปิดสัญญาใหม่ เลือกห้องให้ผู้รับบริการ ออกใบแจ้งหนี้/ใบเสร็จ และดูห้องว่างของสาขาตัวเอง", app: "/" },
   "Head Nurse": { th: "หัวหน้าพยาบาล", sees: "เมนูงานดูแล สร้างห้องและกำหนดจำนวนเตียง ย้ายห้อง ตรวจงาน และใช้ KinApp/แอปจัดยา เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/" },
   Finance: { th: "การเงิน / บัญชี", sees: "ดูและส่งออกข้อมูลการเงินทุกสาขา: ใบแจ้งหนี้ ใบเสร็จ การรับเงิน รายงานภาษีขาย ภาพรวมการเงิน และส่งออกข้อมูล · ดูอย่างเดียว แก้ไขหรือรับชำระไม่ได้", app: "/" },
@@ -46,11 +49,24 @@ export const readOnlyRole = (r?: string | null) => r === "Finance";
 /** ผู้จัดการสาขาและผู้บริหาร (ใช้กับงานที่ยังผูกกับตำแหน่ง เช่น จัดการบัญชีในสาขา) */
 export const isAdmin = (r?: Role) => r === "Branch Admin" || r === "Global Admin";
 /** ระดับที่ผู้จัดการสาขาสร้าง/แก้บัญชีให้คนในสาขาได้ */
-export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "OT", "Cashier", "Head Nurse"];
+export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Head Nurse"];
 
-/** ทีมฟื้นฟู = นักกายภาพบำบัด (PT) + นักกิจกรรมบำบัด (OT) · ใช้ KinApp หน้าเดียวกัน บันทึกและตัดคอร์สเหมือนกัน */
-export const isTherapist = (r?: string | null) => r === "Physio" || r === "OT";
-/** สาขาวิชาของบันทึกการฟื้นฟู: ตามตำแหน่งคนบันทึก (นักกิจกรรมบำบัด = OT · คนอื่น = PT) */
-export type Disc = "PT" | "OT";
-export const discOf = (r?: string | null): Disc => (r === "OT" ? "OT" : "PT");
-export const DISC_TH: Record<Disc, string> = { PT: "กายภาพบำบัด", OT: "กิจกรรมบำบัด" };
+/**
+ * ทีมฟื้นฟู = นักกายภาพบำบัด (PT) · นักกิจกรรมบำบัด (OT) · นักแก้ไขการพูด (ST) · แพทย์แผนจีน (TCM) · นักวิทยาศาสตร์การกีฬา (SS)
+ *  ใช้ KinApp หน้าเดียวกัน ใช้คอร์สร่วมกัน บันทึกและตัดคอร์สเหมือนกัน · บันทึกติดป้ายวิชาชีพตามตำแหน่งคนบันทึก (ST TCM SS เพิ่ม 11 ธ.ค. 2569)
+ */
+export const THERAPIST_ROLES = ["Physio", "OT", "Speech", "TCM", "Sports Sci"] as const;
+export const isTherapist = (r?: string | null): r is (typeof THERAPIST_ROLES)[number] => (THERAPIST_ROLES as readonly string[]).includes(r ?? "");
+/** สาขาวิชาของบันทึกการฟื้นฟู: ตามตำแหน่งคนบันทึก · บันทึกเก่าไม่มีป้าย / ตำแหน่งอื่น = PT */
+export type Disc = "PT" | "OT" | "ST" | "TCM" | "SS";
+export const DISCS: Disc[] = ["PT", "OT", "ST", "TCM", "SS"];
+const ROLE_DISC: Record<string, Disc> = { OT: "OT", Speech: "ST", TCM: "TCM", "Sports Sci": "SS" };
+export const discOf = (r?: string | null): Disc => ROLE_DISC[r ?? ""] ?? "PT";
+/** ป้ายที่เก็บในบันทึก → Disc (ค่าแปลก/ไม่มี = PT) */
+export const toDisc = (x: unknown): Disc => (DISCS as string[]).includes(String(x)) ? (x as Disc) : "PT";
+export const DISC_TH: Record<Disc, string> = { PT: "กายภาพบำบัด", OT: "กิจกรรมบำบัด", ST: "แก้ไขการพูด", TCM: "แพทย์แผนจีน", SS: "วิทยาศาสตร์การกีฬา" };
+/** ชื่อผู้ทำของแต่ละวิชาชีพ (ลงชื่อท้ายสรุปผล) */
+export const DISC_WHO: Record<Disc, string> = { PT: "นักกายภาพบำบัด", OT: "นักกิจกรรมบำบัด", ST: "นักแก้ไขการพูด", TCM: "แพทย์แผนจีน", SS: "นักวิทยาศาสตร์การกีฬา" };
+/** แบบประเมินรายเดือน (Pre/Post-test) มีเฉพาะ PT และ OT (วิชาชีพอื่นยังไม่มีแบบฟอร์ม) */
+export type EvalDisc = "PT" | "OT";
+export const evalDiscOf = (r?: string | null): EvalDisc => (r === "OT" ? "OT" : "PT");

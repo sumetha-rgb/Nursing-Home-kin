@@ -17,6 +17,7 @@ import ResidentProfile from "@/components/care/ResidentProfile";
 import PhysioCloseCourse, { CloseTarget } from "@/components/care/PhysioCloseCourse";
 import { discTag, teamOf, teamText, timeOn } from "@/lib/physio";
 import { useSession } from "@/lib/session";
+import { DISC_TH, DISCS, type Disc } from "@/lib/roles";
 import { can } from "@/lib/perms";
 import { useBranchNames } from "@/lib/branches";
 import { downloadCsv } from "@/lib/store";
@@ -68,7 +69,7 @@ export function Physio() {
   /** ตั้งเวลางานนักบำบัด */
   const [hrsT, setHrsT] = useState<HoursTarget | null>(null);
   /** ดูทั้งทีม / เฉพาะนักกายภาพบำบัด (PT) / เฉพาะนักกิจกรรมบำบัด (OT) */
-  const [disc, setDisc] = useState<"" | "PT" | "OT">("");
+  const [disc, setDisc] = useState<"" | Disc>("");
   const load = useCallback(() => {
     fetch(`/api/clinic?op=physio_board${br ? `&branch=${encodeURIComponent(br)}` : ""}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).then((x) => setD(x ?? { cases: [], therapists: [], today: [], month: [], date: "" })).catch(() => {});
@@ -97,7 +98,7 @@ export function Physio() {
       .map((t) => ({ id: t.id, name: (br && t.branch !== br ? `${t.name} · 📍${t.branch}` : t.name) + tagOf(t.role), branch: t.branch, author: t.name })),
     ...(disc ? [] : [...new Map(cases.filter((c) => c.therapist_id && !d?.therapists.some((t) => t.id === c.therapist_id)).map((c) => [c.therapist_id!, { id: c.therapist_id!, name: `${c.therapist_name} (ไม่อยู่ในทีมแล้ว)`, branch: c.branch_name, author: c.therapist_name ?? "" }])).values()])];
   const roleMap = Object.fromEntries((d?.therapists ?? []).map((t) => [t.id, t.role]));
-  const nDisc = (x: "PT" | "OT") => (d?.therapists ?? []).filter((t) => (!br || t.branch === br || withCase.has(t.id)) && discTag(t.role) === x).length;
+  const nDisc = (x: Disc) => (d?.therapists ?? []).filter((t) => (!br || t.branch === br || withCase.has(t.id)) && discTag(t.role) === x).length;
   /** รหัสผู้รับบริการของแถวติดตาม (จากคอร์ส · คอร์สที่ครบแล้วเทียบชื่อ) */
   const residentOf = (x: TrackRow) => cases.find((c) => c.id === x.caseId)?.resident_id ?? cases.find((c) => c.resident_name === x.resident)?.resident_id ?? null;
   const openRow = (x: TrackRow) => {
@@ -141,7 +142,7 @@ export function Physio() {
 
         <div className="pt-pages"><Tabs tabs={PAGES} value={pg} onChange={setPg} /></div>
         <div className="disc-pick" role="group" aria-label="เลือกดูตามสาขาวิชา">
-          {([["", "ทั้งทีม", nDisc("PT") + nDisc("OT")], ["PT", "PT กายภาพบำบัด", nDisc("PT")], ["OT", "OT กิจกรรมบำบัด", nDisc("OT")]] as const).map(([k, t, n]) => (
+          {([["", "ทั้งทีม", DISCS.reduce((s, x) => s + nDisc(x), 0)] as const, ...DISCS.filter((x) => x === "PT" || nDisc(x) > 0 || disc === x).map((x) => [x, `${x} ${DISC_TH[x]}`, nDisc(x)] as const)]).map(([k, t, n]) => (
             <button key={k || "all"} type="button" aria-pressed={disc === k} className={disc === k ? "is-selected" : ""} onClick={() => setDisc(k)}>{t} <small>{n}</small></button>))}
         </div>
 

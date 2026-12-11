@@ -1,8 +1,10 @@
 "use client";
 import { useState } from "react";
+import BodyChart from "./BodyChart";
+import { examText } from "@/lib/physioExam";
 import { Modal } from "../ui";
-import { PhysioHistory, photoUrl, VITAL_RANGE, Vitals } from "@/lib/physio";
-import { DISC_TH, type Disc } from "@/lib/roles";
+import { PhysioHistory, photoUrl, signUrl, VITAL_RANGE, Vitals } from "@/lib/physio";
+import { DISC_TH, DISCS, toDisc, type Disc } from "@/lib/roles";
 import { EditNote } from "./PhysioRecord";
 
 /** สัญญาณชีพเป็นป้ายสั้น ๆ · ค่านอกช่วงที่เป็นไปได้ = สีแดง */
@@ -24,13 +26,14 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
   const [only, setOnly] = useState<Disc | "">("");
   if (!items) return <p className="pk-empty">กำลังโหลด…</p>;
   if (!items.length) return <p className="pk-empty">{empty}</p>;
-  const dOf = (h: PhysioHistory): Disc => (h.disc === "OT" ? "OT" : "PT");
-  const n = { PT: items.filter((h) => dOf(h) === "PT").length, OT: items.filter((h) => dOf(h) === "OT").length };
+  const dOf = (h: PhysioHistory): Disc => toDisc(h.disc);
+  // ปุ่มเลือกดู: กายภาพบำบัดแสดงเสมอ · วิชาชีพอื่นแสดงเมื่อมีบันทึก (หรือกำลังเลือกอยู่)
+  const tabs = DISCS.map((x) => [x, DISC_TH[x], items.filter((h) => dOf(h) === x).length] as const).filter(([x, , c]) => x === "PT" || c > 0 || only === x);
   const shown = only ? items.filter((h) => dOf(h) === only) : items;
   return (
     <>
       <div className="segmented-tabs ps-seg" role="group" aria-label="เลือกดูบันทึกตามสาขาวิชา">
-        {([["", "ทั้งหมด", items.length], ["PT", DISC_TH.PT, n.PT], ["OT", DISC_TH.OT, n.OT]] as const).map(([k, t, c]) => (
+        {([["", "ทั้งหมด", items.length] as const, ...tabs]).map(([k, t, c]) => (
           <button key={k || "all"} type="button" aria-pressed={only === k} className={only === k ? "is-selected" : ""} onClick={() => setOnly(k)}>{t} <b>{c}</b></button>))}
       </div>
       {!shown.length && <p className="pk-empty">ยังไม่มีบันทึก{only ? DISC_TH[only] : ""}</p>}
@@ -39,7 +42,8 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
         const v = h.vitals ?? {};
         const pills = VITAL_PILLS.filter((x) => v[x.k] != null);
         const bp = v.sys || v.dia;
-        const tx = [["Subjective", h.cc], ["Objective", h.pe], ["Diagnosis", h.dx], ["Intervention", h.ix], ["Goal", h.goal], ["Plan", h.plan]].filter(([, x]) => x) as [string, string][];
+        const obj = [examText(h.exam), h.pe].filter(Boolean).join("\n");
+        const tx = [["Subjective", h.cc], ["Objective", obj], ["Diagnosis", h.dx], ["Intervention", h.ix], ["Goal", h.goal], ["Plan", h.plan]].filter(([, x]) => x) as [string, string][];
         // วันเวลาที่ทำตามที่กรอก (ถ้าต่างจากเวลาบันทึก)
         const when = h.when ? `${h.when.slice(8, 10)}/${h.when.slice(5, 7)}/${Number(h.when.slice(0, 4)) + 543} ${h.when.slice(11)}` : "";
         return (
@@ -62,7 +66,7 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
               {bp ? <span className={odd("sys", v.sys) || odd("dia", v.dia) ? "is-odd" : ""}><small>ความดัน</small><b>{v.sys ?? "-"}/{v.dia ?? "-"}</b><em>mmHg</em></span> : null}
             </div>}
 
-            {tx.length > 0 ? <dl className="ps-tx">{tx.map(([k, x]) => <div key={k}><dt>{k}</dt><dd>{x}</dd></div>)}</dl>
+            {tx.length > 0 ? <dl className="ps-tx">{tx.map(([k, x]) => <div key={k}><dt>{k}</dt><dd className="whitespace-pre-line">{x}{k === "Objective" && (h.exam?.marks?.length ?? 0) > 0 && <BodyChart value={h.exam!.marks!} readOnly />}</dd></div>)}</dl>
               : h.body ? <p className="ps-body">{h.body}</p> : null}
 
             {h.visit_id && <div className="pk-thumbs">
@@ -70,6 +74,10 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
               {Array.from({ length: h.work_n ?? 0 }, (_, i) => <button key={i} type="button" onClick={() => setZoom(photoUrl(h.visit_id!, "work", i))}><img src={photoUrl(h.visit_id!, "work", i)} alt={`รูปงาน ${i + 1} ${h.title ?? ""}`} loading="lazy" /><span>รูปงาน{(h.work_n ?? 0) > 1 ? ` ${i + 1}` : ""}</span></button>)}
             </div>}
 
+            {h.sign && <div className="ps-sign">
+              <button type="button" onClick={() => setZoom(signUrl(h.id))} aria-label="ดูลายเซ็น"><img src={signUrl(h.id)} alt={`ลายเซ็น${h.sign.by ?? ""}`} loading="lazy" /></button>
+              <span>✓ {h.sign.by ?? "ผู้รับบริการ"}{h.sign.name ? ` · ${h.sign.name}` : ""} เซ็นยืนยัน</span>
+            </div>}
             {onEdit && <EditNote h={h} onEdit={() => onEdit(h)} onCopy={onCopy ? () => onCopy(h) : undefined} />}
           </li>
         );

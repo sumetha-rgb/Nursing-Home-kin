@@ -22,15 +22,28 @@ export default function PickList({ value, onChange, options, placeholder = "— 
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [act, setAct] = useState(-1);
-  const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean; sheet: boolean }>({ left: 0, top: 0, width: 320, up: false, sheet: false });
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean; sheet: boolean; maxH: number }>({ left: 0, top: 0, width: 320, up: false, sheet: false, maxH: 380 });
   const cur = options.find((o) => o.value === value);
   const canSearch = search ?? options.length > 7;
   const shown = useMemo(() => { const k = q.trim().toLowerCase(); return k ? options.filter((o) => `${o.title} ${o.sub ?? ""} ${o.badge ?? ""} ${o.group ?? ""}`.toLowerCase().includes(k)) : options; }, [options, q]);
   const place = () => {
     const r = btn.current?.getBoundingClientRect(); if (!r) return;
     const sheet = window.innerWidth < 640, H = 380, width = Math.min(Math.max(r.width, 340), window.innerWidth - 16);
-    const up = window.innerHeight - r.bottom < H + 12 && r.top > window.innerHeight - r.bottom;
-    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: up ? r.top - 6 : r.bottom + 6, width, up, sheet });
+    const below = window.innerHeight - r.bottom - 14, above = r.top - 14;
+    const up = below < H && above > below;
+    // สูงไม่เกินพื้นที่ที่เหลือบนจอ (จอเตี้ย / ซูม 125% รายการท้าย ๆ ไม่ทะลุขอบจอ) ที่เหลือเลื่อนในกล่อง
+    const maxH = Math.max(150, Math.min(H, up ? above : below));
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: up ? r.top - 6 : r.bottom + 6, width, up, sheet, maxH });
+  };
+  /** ปุ่มยังมองเห็นอยู่ไหม (ไม่ถูกกล่องเลื่อน/หน้าต่างตัดหาย) · ใช้ปิดรายการเมื่อเลื่อนช่องพ้นขอบ */
+  const inView = () => {
+    const el = btn.current; if (!el) return false;
+    const r = el.getBoundingClientRect(), mid = r.top + r.height / 2;
+    let top = 0, bottom = window.innerHeight;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowY)) { const pr = p.getBoundingClientRect(); top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
+    }
+    return mid > top && mid < bottom;
   };
   const close = (focus = true) => { setOpen(false); setQ(""); if (focus) btn.current?.focus(); };
   const pick = (o: PickOpt) => { if (o.disabled) return; onChange(o.value); close(); };
@@ -39,9 +52,20 @@ export default function PickList({ value, onChange, options, placeholder = "— 
     if (!open) return;
     // คอม: โฟกัสช่องค้นหาทันที · มือถือไม่โฟกัส (ไม่ให้แป้นพิมพ์เด้งบังรายการ)
     if (canSearch && !pos.sheet) qRef.current?.focus(); else pop.current?.focus();
-    const out = (e: MouseEvent | TouchEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !btn.current?.contains(t)) close(false); };
-    const re = () => { if (window.innerWidth >= 640) place(); };
-    document.addEventListener("mousedown", out); document.addEventListener("touchstart", out);
+    // แตะนอกรายการ: แผ่นมือถือปิดด้วยการแตะพื้นหลังของรายการเอง (onClick ของ .pick-bg) ไม่ปิดตั้งแต่นิ้วแตะลง
+    //  เดิมปิดตอน touchstart พื้นหลังหายก่อนยกนิ้ว การแตะเลยทะลุไปโดนพื้นหลังของหน้าต่างข้างใต้ หน้าต่างปิด ข้อมูลที่กรอกหาย
+    const out = (e: MouseEvent | TouchEvent) => {
+      const t = e.target as Element;
+      if (t?.classList?.contains("pick-bg") || pop.current?.contains(t) || btn.current?.contains(t)) return;
+      close(false);
+    };
+    const re = (e?: Event) => {
+      if (window.innerWidth < 640) return;
+      if (e && pop.current?.contains(e.target as Node)) return; // เลื่อนในรายการเอง
+      if (!inView()) return close(false); // ช่องเลื่อนพ้นขอบที่มองเห็น = ปิด (ไม่ลอยทับหัว/ท้ายหน้าต่าง)
+      place();
+    };
+    document.addEventListener("mousedown", out); document.addEventListener("touchstart", out, { passive: true });
     window.addEventListener("resize", re); window.addEventListener("scroll", re, true);
     return () => { document.removeEventListener("mousedown", out); document.removeEventListener("touchstart", out); window.removeEventListener("resize", re); window.removeEventListener("scroll", re, true); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -56,7 +80,7 @@ export default function PickList({ value, onChange, options, placeholder = "— 
   const panel = open && typeof document !== "undefined" && createPortal(<>
     {pos.sheet && <div className="pick-bg" aria-hidden onClick={() => close()} />}
     <div ref={pop} tabIndex={-1} onKeyDown={key} className={`pick-pop ${pos.sheet ? "is-sheet" : pos.up ? "is-up" : ""}`}
-      style={pos.sheet ? undefined : { left: pos.left, top: pos.top, width: pos.width }}>
+      style={pos.sheet ? undefined : { left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxH }}>
       {pos.sheet && <div className="pick-head"><b>{title || label || "เลือก"}</b><button type="button" className="icon-button" aria-label="ปิด" onClick={() => close()}><Icon name="close" className="h-4 w-4" /></button></div>}
       {canSearch && <div className="pick-q"><Icon name="search" className="h-4 w-4" /><input ref={qRef} value={q} placeholder="พิมพ์ค้นหา…" aria-label="ค้นหา" aria-controls={listId} onChange={(e) => { setQ(e.target.value); setAct(0); }} /></div>}
       <ul id={listId} role="listbox" aria-label={label} className="pick-list">

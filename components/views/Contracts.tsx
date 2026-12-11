@@ -985,7 +985,7 @@ const CONTRACT_COLS = ["เลขที่สัญญา", "สาขา", "ผ
 export function Contracts() {
   const branchNames = useBranchNames();
   const { user } = useSession();
-  const { rows, ids, add, update, remove } = useCrud("contracts", CONTRACTS);
+  const { rows, ids, add, update, remove, loaded } = useCrud("contracts", CONTRACTS);
   const [cards, setCards] = useState<{ i: number; employer: string | null; resident: string | null; edit: IdPhotos; loading: boolean } | null>(null);
   const rooms = useCrud("rooms", []);
   const res = useCrud("residents", RESIDENTS);
@@ -1374,7 +1374,7 @@ export function Contracts() {
           { k: "สิ้นสุดสัญญา", t: "สิ้นสุดแล้ว", n: rows.filter((r) => r[5] === "สิ้นสุดสัญญา").length, tone: "muted" },
           ...(rows.some((r) => r[5] === CANCELLED) ? [{ k: CANCELLED, t: CANCELLED, n: rows.filter((r) => r[5] === CANCELLED).length, tone: "bad" as const }] : []),
         ]} />
-        <DataTable
+        <DataTable loading={!loaded}
           columns={CONTRACT_COLS}
           rows={shown.map(({ r }) => [r[0] || "กำลังออกเลข…", r[1], r[2], r[6] || NO_ROOM, r[3], contractMonthTotal(r) ? money(contractMonthTotal(r)) : "-", r[5]])}
           onRow={(k) => setDlg({ mode: "view", i: shown[k].i })} rowLabel="กดเพื่อดูรายละเอียดสัญญา"

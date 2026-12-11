@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { tutorialsFor } from "@/lib/tutorials";
 import Link from "next/link";
@@ -97,6 +97,38 @@ const VITAL_SHORT: Record<string, string> = { vs: "VS", o2: "O2", dtx: "DTX", wt
 // วันทำงาน = workDayOf(เวลา, ชั่วโมงเริ่มกะเช้าของสาขา) · เดิมเขียนตายตัวเป็นวันที่ UTC (ไทย +7 ลบตัดวัน 7 ชม.)
 
 /* ---------- ตัวช่วย UI ---------- */
+/** ตัวเลขนับขึ้นจากค่าเดิมไปค่าใหม่ (~0.7 วินาที) · ผู้ใช้ที่ตั้งลดการเคลื่อนไหว = เปลี่ยนทันที */
+function CountUp({ value }: { value: number }) {
+  const [v, setV] = useState(0), from = useRef(0);
+  useEffect(() => {
+    const a = from.current, b = value; from.current = b;
+    if (a === b || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setV(b); return; }
+    let raf = 0; const t0 = performance.now();
+    const step = (t: number) => { const k = Math.min(1, (t - t0) / 700), e = 1 - (1 - k) ** 3; setV(Math.round(a + (b - a) * e)); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{v}</>;
+}
+
+/** รหัสที่เพิ่งโผล่มาในรายการ (หลังโหลดครั้งแรก) ค้างไว้ ~3 วินาที · ใช้ทำการ์ดงานใหม่/ถูกตามให้เลื่อนลงมาพร้อมขอบทอง */
+function useFresh(ids: string[]) {
+  const seen = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const key = ids.join(",");
+  useEffect(() => {
+    if (!seen.current) { if (ids.length) seen.current = new Set(ids); return; }
+    const add = ids.filter((x) => !seen.current!.has(x));
+    ids.forEach((x) => seen.current!.add(x));
+    if (!add.length) return;
+    setFresh((f) => new Set([...f, ...add]));
+    const t = setTimeout(() => setFresh((f) => { const n = new Set(f); add.forEach((x) => n.delete(x)); return n; }), 3000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return fresh;
+}
+
 const Empty = ({ t }: { t: string }) => <p className="rounded-2xl bg-cream-50 py-6 text-center text-sm text-gold-500">{t}</p>;
 
 function PhotoInput({ label, file, onFile }: { label: string; file: string; onFile: (u: string) => void }) {
@@ -143,6 +175,13 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const physio = isTherapist(user.role);
   const tabs = physio ? PHYSIO_TABS : TABS;
   const [tab, setTab] = useState<Tab>(physio ? "ptoday" : "tasks");
+  // เปลี่ยนแท็บ: เนื้อหาค่อย ๆ ขึ้น (ไม่โผล่ทั้งก้อน)
+  const mainRef = useRef<HTMLElement>(null), firstTab = useRef(true);
+  useEffect(() => {
+    if (firstTab.current) { firstTab.current = false; return; }
+    const m = mainRef.current; if (!m) return;
+    m.classList.remove("ka-tab-in"); void m.offsetWidth; m.classList.add("ka-tab-in");
+  }, [tab]);
   const [pkCount, setPkCount] = useState(0);
   // พยาบาล: ใครทำกายภาพแล้ววันนี้ (ดูอย่างเดียว · บันทึกการฟื้นฟูได้เฉพาะนักบำบัด)
   const [ptDone, setPtDone] = useState<Record<string, string>>({});
@@ -344,8 +383,11 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   }, [tab, perfView, doneIds]);
   // งานที่ฉันส่งแล้ววันนี้ (ล่าสุดก่อน)
   const mySent = doneTasks.filter((k) => k.by === user.name).sort((a, b) => String(b.done).localeCompare(String(a.done)));
-  const pendingAll = tasks.filter((t) => !t.done);
+  // งานที่เพิ่งส่ง: ค้างในรายการสั้น ๆ (ติ๊กเขียว ขีดฆ่า แล้วเลื่อนออก) ให้เห็นว่างานไหนเพิ่งส่ง · ตัวนับ "ทำไปแล้ว" นับทันที
+  const [leaving, setLeaving] = useState<Record<string, Task>>({});
+  const pendingAll = tasks.map((k) => leaving[k.id] ?? k).filter((t) => !t.done);
   const myPending = pendingAll.filter(isMine);
+  const freshTask = useFresh(pendingAll.map((k) => k.id));
   const waiting = taskView === "mine" ? myPending : pendingAll;
   const t = cur !== null ? tasks.find((x) => x.id === cur) : undefined;
   // กำหนดเวลาของงาน (เวลาไทย) · งานกะดึกก่อน 07:00 เป็นของวันถัดจากวันทำงาน (เหมือนหน้ามอบหมายงาน)
@@ -379,6 +421,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const ownerTag = (k: Task) => (k.owner === user.name ? <em className="ka-me">งานของคุณ</em> : !isMine(k) ? <em className="ka-own">{k.owner ? `ของ${k.owner}` : `ทีม${k.shift ?? "เวร"}`}</em> : null);
   // ตามงาน: แถบแดงบนสุด + ป้าย "ถูกตาม" ที่งาน · ตอบว่าทำไม่ได้ = ส่งเหตุผลถึงหัวหน้า
   const nudges = feed.nudges ?? [];
+  const freshNudge = useFresh(nudges.map((n) => n.id));
   const nudged = new Set(nudges.map((n) => n.taskId));
   const [why, setWhy] = useState<string | null>(null);
   const NUDGE_WHY = ["ผู้ป่วยหลับอยู่", "ผู้ป่วยไม่พร้อม", "ติดงานด่วน", "ผู้ป่วยไม่อยู่ในห้อง"];
@@ -390,12 +433,13 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   };
   /** แถวงานแบบเส้นเวลา: เวลา + อีกกี่นาที · ชื่องาน · ผู้รับบริการและห้อง · ปุ่มส่งงาน (ถ่ายรูป) หรือทำแทน */
   const taskRow = (k: Task) => (
-    <li key={k.id} className={`kn-tl-row ${isLate(k) ? "is-late" : ""} ${canSubmit(k) ? "" : "is-other"}`}>
+    <li key={k.id} className={`kn-tl-row ${isLate(k) ? "is-late" : ""} ${canSubmit(k) ? "" : "is-other"} ${leaving[k.id] ? "is-sent" : ""} ${freshTask.has(k.id) ? "is-new" : ""}`}>
       <button type="button" className="kn-tl-main" onClick={() => open("sop", k.id)}>
         <span className="kn-tm"><b>{k.time || "-"}{k.end ? <i className="not-italic font-medium">–{k.end}</i> : null}</b>{dueIn(k)}</span>
         <span className="ka-t"><b>{k.title}{k.rid && nudged.has(k.rid) && <em className="ka-nudged">ถูกตาม</em>}</b><small>{k.who}{roomOf(k.who) ? ` · ห้อง ${roomOf(k.who)}` : ""}{ownerTag(k) && <> · {ownerTag(k)}</>}</small></span>
       </button>
-      {canSubmit(k)
+      {leaving[k.id] ? <span className="kn-cam is-sent" role="status"><Icon name="check" className="h-4 w-4" />ส่งแล้ว</span>
+        : canSubmit(k)
         ? <button type="button" className="kn-cam" onClick={() => { open("task", k.id); setProxyFor(null); }}><Icon name="camera" className="h-4 w-4" />ส่ง</button>
         : <button type="button" className="kn-cam is-ghost" onClick={() => doFor(k)}>ทำแทน</button>}
     </li>
@@ -522,7 +566,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         <div className="absolute inset-x-0 top-full"><OfflineBar /></div>
       </header>
 
-      <main className="space-y-4 px-4 py-5" style={big ? { zoom: 1.12 } : undefined}>
+      <main ref={mainRef} className="space-y-4 px-4 py-5" style={big ? { zoom: 1.12 } : undefined}>
         <BranchNotice user={user} />
         {/* งานวันนี้ (แบบใหม่): ทักทาย + ความคืบหน้าของเวร · เช็คชื่อ · ปุ่มลัด 4 ปุ่ม · ต้องทำตอนนี้ (เรียงด่วนก่อน กดทำได้ทันที) · งานต่อไปในเวร · ส่งเวร */}
         {tab === "tasks" && (() => {
@@ -539,7 +583,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
                 <h1>สวัสดี {shortName(user.name)}</h1>
                 <p>{myShiftText}</p>
                 {myTotalN > 0 && <>
-                  <p className="kn-prog-t">เวรนี้ทำไปแล้ว <b>{myDoneN}</b> จาก {myTotalN} งาน</p>
+                  <p className="kn-prog-t">เวรนี้ทำไปแล้ว <b key={myDoneN} className="kn-bump">{myDoneN}</b> จาก {myTotalN} งาน</p>
                   <div className="kn-bar" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="ความคืบหน้าของเวร"><i style={{ width: `${pct}%` }} /></div>
                 </>}
               </div>
@@ -596,7 +640,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
             {openNudges.map((n) => {
               const t = tasks.find((k) => k.rid === n.taskId);
               return (
-                <div key={n.id} className="kn-todo is-red" role="alert">
+                <div key={n.id} className={`kn-todo is-red ${freshNudge.has(n.id) ? "is-new" : ""}`} role="alert">
                   <div className="kn-todo-t">
                     <span className="kn-k">หัวหน้าตามงาน · {n.at}</span>
                     <b>{n.task}{n.resident ? ` · ${n.resident}` : ""}</b>
@@ -853,7 +897,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
               </div>}
               <p className="ka-h">ผลงาน · {new Date().toLocaleDateString("th-TH", { month: "long", year: "numeric" })}</p>
               <section className="ka-kpi">
-                <div className="ka-ring" style={{ ["--p" as string]: me?.total ?? 0 }}><b>{me?.total ?? "-"}</b><small>คะแนน</small></div>
+                <div className="ka-ring" style={{ ["--ring" as string]: me?.total ?? 0 }}><b>{me?.total != null ? <CountUp value={me.total} /> : "-"}</b><small>คะแนน</small></div>
                 <div className="ka-t">
                   <b>{me?.rank ? `อันดับ ${me.rank} จาก ${ranked.length} คน` : kpi ? "ยังไม่มีคะแนนเดือนนี้" : "กำลังโหลด…"}</b>
                   <small>KPI เดือนนี้ · งานวันนี้ {mine} งาน · ดาวครอบครัว {myStars}</small>
@@ -949,7 +993,9 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
       </main>
 
       {/* เมนูล่าง: แถบลอยสีสว่าง · ปุ่มที่เลือกเป็นแคปซูลสีแชมเปญ · ตัวเลข = งานรอทำ (แดงเมื่อมีงานเลยเวลา) / ซองยาพร้อมจ่าย */}
-      <nav aria-label="เมนูล่าง" className="ka-nav">
+      <nav aria-label="เมนูล่าง" className="ka-nav" style={{ ["--n" as string]: tabs.length }}>
+        {/* แคปซูลของแท็บที่เลือก เลื่อนไปหาแท็บใหม่ (แทนการกระโดด) */}
+        {tabs.some((x) => x.id === tab) && <span className="ka-nav-pill" aria-hidden style={{ ["--i" as string]: tabs.findIndex((x) => x.id === tab) }} />}
         {tabs.map((x) => {
           const n = x.id === "tasks" ? myPending.length : x.id === "meds" ? ready.length : x.id === "ptoday" ? pkCount : 0;
           return (
@@ -984,6 +1030,8 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
           const now = new Date();
           row[5] = "เสร็จแล้ว"; row[8] = new Date(now.getTime() + 7 * 3600e3).toISOString().slice(11, 16); row[9] = [proxyFor ? `ทำแทน ${proxyFor}` : "", proxyFor ? proxyReason : "", note.trim()].filter(Boolean).join(" · ") || "-"; row[10] = user.name;
           const shot = photo, share = shareFam;
+          const was = tasks.find((x) => x.id === id);
+          if (was) { setLeaving((l) => ({ ...l, [id]: was })); setTimeout(() => setLeaving((l) => { const n = { ...l }; delete n[id]; return n; }), 900); }
           // รูปหลักฐาน: ส่งหลัง server รับการส่งงานแล้วเท่านั้น (มีคนส่งก่อน = ไม่ส่งรูปทับของเขา) · ออฟไลน์ = รอส่งพร้อมงาน
           // ประทับวันเวลา ผู้รับบริการ และชื่องาน แล้วเก็บแยกให้ผู้จัดการเปิดดูตอนตรวจงาน
           updDaily(k, row).then((res) => {

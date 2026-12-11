@@ -2,7 +2,7 @@
 import { Fragment } from "react";
 import { PhysioHistory } from "@/lib/physio";
 import { PrintLetterhead } from "../ui";
-import { DISC_TH, type Disc } from "@/lib/roles";
+import { DISC_TH, DISC_WHO, DISCS, toDisc, type Disc } from "@/lib/roles";
 
 export type CourseInfo = { name: string; total: number; used: number; branch: string; resident: string };
 type Pt = { n: number; v: number; at: string };
@@ -59,8 +59,8 @@ export function PhysioSummaryDoc({ items, course }: { items: PhysioHistory[]; co
   const asc = items.slice().reverse(), first = asc[0], last = asc[asc.length - 1];
   const firstOf = (k: "pain" | "adl" | "mobility") => asc.find((h) => h[k])?.[k] ?? "-";
   const lastOf = (k: "pain" | "adl" | "mobility") => items.find((h) => h[k])?.[k] ?? "-";
-  const dOf = (h: PhysioHistory): Disc => (h.disc === "OT" ? "OT" : "PT");
-  const discs = (["PT", "OT"] as Disc[]).filter((x) => items.some((h) => dOf(h) === x));
+  const dOf = (h: PhysioHistory): Disc => toDisc(h.disc);
+  const discs = DISCS.filter((x) => items.some((h) => dOf(h) === x));
   const peopleOf = (x: Disc) => [...new Set(asc.filter((h) => dOf(h) === x).map((h) => h.author).filter(Boolean))].join(", ");
   const planOf = (x?: Disc) => items.find((h) => (!x || dOf(h) === x) && h.plan?.trim())?.plan ?? "";
   const nOf = (x: Disc) => items.filter((h) => dOf(h) === x).length;
@@ -74,7 +74,7 @@ export function PhysioSummaryDoc({ items, course }: { items: PhysioHistory[]; co
         <dt>คอร์ส</dt><dd>{course.name} · ทำแล้ว {course.used}/{course.total} ครั้ง{both ? ` (${discs.map((x) => `${DISC_TH[x]} ${nOf(x)}`).join(" · ")})` : ""}</dd>
         <dt>ช่วงเวลา</dt><dd>{first ? dateOf(first.at) : "-"} – {last ? dateOf(last.at) : "-"}</dd>
         <dt>สาขา</dt><dd>{course.branch}</dd>
-        {(discs.length ? discs : (["PT"] as Disc[])).map((x) => <Fragment key={x}><dt>{x === "OT" ? "นักกิจกรรมบำบัด" : "นักกายภาพบำบัด"}</dt><dd>{peopleOf(x) || "-"}</dd></Fragment>)}
+        {(discs.length ? discs : (["PT"] as Disc[])).map((x) => <Fragment key={x}><dt>{DISC_WHO[x]}</dt><dd>{peopleOf(x) || "-"}</dd></Fragment>)}
       </dl>
       <table className="ps-table">
         <thead><tr><th></th><th>ครั้งแรก</th><th>ครั้งล่าสุด</th></tr></thead>
@@ -87,7 +87,7 @@ export function PhysioSummaryDoc({ items, course }: { items: PhysioHistory[]; co
       <PhysioProgress items={items} />
       {both ? discs.map((x) => <div key={x} className="ps-plan"><b>คำแนะนำต่อเนื่อง · {DISC_TH[x]} ({x})</b><p>{planOf(x) || "-"}</p></div>)
         : <div className="ps-plan"><b>คำแนะนำต่อเนื่อง</b><p>{planOf() || "-"}</p></div>}
-      {(discs.length ? discs : (["PT"] as Disc[])).map((x) => <div key={x} className="ps-sign"><span>ลงชื่อ ........................................ {x === "OT" ? "นักกิจกรรมบำบัด" : "นักกายภาพบำบัด"}</span><span>วันที่ ........................................</span></div>)}
+      {(discs.length ? discs : (["PT"] as Disc[])).map((x) => <div key={x} className="ps-sign"><span>ลงชื่อ ........................................ {DISC_WHO[x]}</span><span>วันที่ ........................................</span></div>)}
     </div>
   );
 }

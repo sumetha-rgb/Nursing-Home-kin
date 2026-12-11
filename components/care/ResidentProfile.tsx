@@ -76,7 +76,7 @@ type TabGroup = { label: string; icon: string; hint: string; tabs: string[]; mon
 const TAB_GROUPS: TabGroup[] = [
   { label: "วันนี้", icon: "check", hint: "งาน การส่งเวร นัดหมาย", tabs: ["งานวันนี้", "ภาพรวม", "สมุดส่งเวร", "นัดหมาย", "งานดูแล"] },
   // แรกรับ/ประเมิน = งานของพยาบาล ต้องบันทึกก่อนเขียนบันทึกอื่น (รับเข้าใหม่) จึงอยู่หน้าสุดของหมวด
-  { label: "ประวัติและผลตรวจ", icon: "files", hint: "แรกรับ TMSE แลป X-ray", tabs: ["แรกรับ/ประเมิน", ...Object.keys(RECORD_TAB)] },
+  { label: "ประวัติและผลตรวจ", icon: "files", hint: "แรกรับ TMSE แลป X-ray ADL", tabs: ["แรกรับ/ประเมิน", ...Object.keys(RECORD_TAB)] },
   { label: "บันทึกการดูแล", icon: "doc", hint: "พยาบาล ยา สัญญาณชีพ สรุปรายสัปดาห์", tabs: ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "สัญญาณชีพ", "ยาและการให้ยา", "แผล", "ทีมฟื้นฟู", "เวชภัณฑ์", WEEK_TAB] },
   { label: "การเงิน", icon: "receipt", hint: "ค่าใช้จ่ายและใบแจ้งหนี้", tabs: ["ค่าใช้จ่าย"], money: true },
 ];
@@ -85,7 +85,7 @@ const MOBILE_MAIN: [string, string, string][] = [["งานวันนี้",
 /** มือถือ: ปุ่ม "บันทึก" รวม 2 หน้า สลับด้วยปุ่มด้านบน · เปิดหน้าของตำแหน่งตัวเองก่อน (ผู้ช่วยพยาบาล = บันทึกผู้ช่วยพยาบาล) */
 const NOTE_TABS = ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล"];
 const TAB_ICON: Record<string, string> = { "งานวันนี้": "check", "ภาพรวม": "heart", "สมุดส่งเวร": "book", "นัดหมาย": "calendar", "งานดูแล": "list", "แรกรับ/ประเมิน": "files",
-  [RECORDS.tmse.tab]: "brain", [RECORDS.lab.tab]: "flask", [RECORDS.xray.tab]: "xray", "บันทึกพยาบาล": "doc", "บันทึกผู้ช่วยพยาบาล": "user", "สัญญาณชีพ": "pulse", "ยาและการให้ยา": "pill",
+  [RECORDS.tmse.tab]: "brain", [RECORDS.lab.tab]: "flask", [RECORDS.xray.tab]: "xray", [RECORDS.adl.tab]: "walk", "บันทึกพยาบาล": "doc", "บันทึกผู้ช่วยพยาบาล": "user", "สัญญาณชีพ": "pulse", "ยาและการให้ยา": "pill",
   "แผล": "bandage", "ทีมฟื้นฟู": "walk", "เวชภัณฑ์": "box", [WEEK_TAB]: "star", "ค่าใช้จ่าย": "receipt" };
 const CLINICAL: Record<string, ClinicalTab> = { "แรกรับ/ประเมิน": "admission", "บันทึกพยาบาล": "nursing", "บันทึกผู้ช่วยพยาบาล": "aide", "ทีมฟื้นฟู": "physio", "เวชภัณฑ์": "supplies" };
 

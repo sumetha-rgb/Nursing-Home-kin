@@ -75,6 +75,10 @@ export const ROLE_PERMS: Record<Role, Perm[]> = {
   Physio: ["app.staff", "physio.record"],
   // นักกิจกรรมบำบัด: เหมือนนักกายภาพทุกอย่าง (บันทึกติดป้าย OT)
   OT: ["app.staff", "physio.record"],
+  // นักแก้ไขการพูด · แพทย์แผนจีน · นักวิทยาศาสตร์การกีฬา: เหมือนนักกายภาพทุกอย่าง (บันทึกติดป้าย ST / TCM / SS · 11 ธ.ค. 2569)
+  Speech: ["app.staff", "physio.record"],
+  TCM: ["app.staff", "physio.record"],
+  "Sports Sci": ["app.staff", "physio.record"],
 };
 
 /**

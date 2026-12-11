@@ -671,8 +671,8 @@ export function HealthLogs() {
       <IncidentBoard residents={residents.filter((r) => staying(r.status ?? "")).map((r) => ({ id: r.id, name: r.full_name, room: r.room }))} />
       <Section>
         <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {branchNames.length > 1 && <Select options={branchNames} placeholder="-- ทุกสาขา --" value={branch} onChange={setBranch} />}
-          <Select options={names.filter((n) => !branch || branchOf(n) === branch)} placeholder="-- ทุกคน --" value={person} onChange={setPerson} />
+          {branchNames.length > 1 && <Select prefix="สาขา" options={branchNames} placeholder="ทุกสาขา" value={branch} onChange={setBranch} />}
+          <Select prefix="ผู้รับบริการ" options={names.filter((n) => !branch || branchOf(n) === branch)} placeholder="ทุกคน" value={person} onChange={setPerson} />
           <div className="flex min-w-0 items-center gap-2 sm:col-span-2 lg:col-span-2">
             <DateBox label="ตั้งแต่วันที่" value={from} onChange={setFrom} />
             <span className="shrink-0 text-sm text-gold-600">ถึง</span>
@@ -806,8 +806,8 @@ export function OfficialDocs() {
         footer={<><button className="btn-soft" onClick={() => setF(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={save}>{busy ? "กำลังบันทึก…" : "บันทึกเอกสาร"}</button></>}>
         {f && <div className="form-grid">
           <Field label="ชื่อเอกสาร" required className="md:col-span-2"><input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="เช่น ใบอนุญาตประกอบกิจการสถานดูแลผู้สูงอายุ" /></Field>
-          <Field label="ประเภท"><select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{DOC_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="สถานะ"><select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{DOC_STATUS.map((x) => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="ประเภท"><select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{f.type && !DOC_TYPES.includes(f.type) && <option value={f.type}>{f.type} (ค่าเดิม)</option>}{DOC_TYPES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="สถานะ"><select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{f.status && !DOC_STATUS.includes(f.status) && <option value={f.status}>{f.status} (ค่าเดิม)</option>}{DOC_STATUS.map((x) => <option key={x}>{x}</option>)}</select></Field>
           <Field label="วันที่"><DateField value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} /></Field>
           <Field label="ไฟล์แนบ (รูปหรือ PDF ไม่เกิน 4 MB)"><input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" onChange={(e) => pick(e.target.files?.[0])} />
             {f.fileName && <small className="mt-1 block text-gold-600">เลือกแล้ว: {f.fileName}</small>}

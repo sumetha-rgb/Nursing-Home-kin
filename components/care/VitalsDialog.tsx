@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "@/components/Icon";
-import { Field, Modal } from "@/components/ui";
+import { Field, Modal, SaveButton, SAVED_MS } from "@/components/ui";
 import { ResidentPicker } from "../SearchSelect";
 import { useApp } from "@/lib/app";
 import { nowTh } from "@/lib/pharmacy";
@@ -98,7 +98,9 @@ export default function VitalsDialog({ open, residents, resident, recorder, onCl
   const level = levelOf(flags);
   const filled = Object.entries(f).some(([k, v]) => k !== "note" && v.trim());
 
+  const [saved, setSaved] = useState(false);
   const save = () => {
+    if (saved) return;
     if (!who) return toast("กรุณาเลือกผู้รับบริการ");
     if (!filled) return toast("กรุณากรอกสัญญาณชีพอย่างน้อย 1 ช่อง");
     if (f.bp && !/^\d{2,3}\s*\/\s*\d{2,3}$/.test(f.bp.trim())) return toast("กรุณากรอกความดันเป็นตัวบน/ตัวล่าง เช่น 120/80");
@@ -107,13 +109,15 @@ export default function VitalsDialog({ open, residents, resident, recorder, onCl
     if (odd.length && !doubt) { setDoubt(true); return; }
     const wh = [f.weight && `${f.weight} กก.`, f.height && `${f.height} ซม.`].filter(Boolean).join(" / ");
     onSave([nowTh(), who, vitalText({ bp: f.bp.replace(/\s/g, ""), pr: f.pr, rr: f.rr, bt: f.bt }) || "-", f.o2 ? `${f.o2}%` : "-", f.dtx || "-", wh || "-", "-", f.note.trim() || "-", recorder]);
-    onClose(); notifyVitalDue(); // หน้าที่แสดงรอบการวัด (KinApp ถึงรอบวัด · การ์ดรอบการวัด) ดึงใหม่หลังบันทึกขึ้น server
-    toast(level === "normal" ? "บันทึกสัญญาณชีพแล้ว" : `บันทึกแล้ว · ค่า${LEVEL_TH[level]} ระบบแจ้งเตือนพยาบาลแล้ว`);
+    notifyVitalDue(); // หน้าที่แสดงรอบการวัด (KinApp ถึงรอบวัด · การ์ดรอบการวัด) ดึงใหม่หลังบันทึกขึ้น server
+    // ปุ่มเป็นสีเขียว "บันทึกแล้ว" สั้น ๆ แล้วปิด · ค่าผิดปกติยังมีแจ้งเตือนบอกว่าแจ้งพยาบาลแล้ว
+    setSaved(true);
+    setTimeout(() => { setSaved(false); onClose(); if (level !== "normal") toast(`บันทึกแล้ว · ค่า${LEVEL_TH[level]} ระบบแจ้งเตือนพยาบาลแล้ว`); }, SAVED_MS);
   };
 
   return (
     <Modal open={open} title="บันทึกสัญญาณชีพ" onClose={onClose}
-      footer={<><button className="btn-soft" onClick={onClose}>ยกเลิก</button><button className={level === "critical" ? "btn-danger" : "btn-primary"} onClick={save}>{doubt && odd.length ? "ยืนยันค่าที่กรอก" : level === "normal" ? "บันทึก" : "บันทึกและแจ้งพยาบาล"}</button></>}>
+      footer={<><button className="btn-soft" onClick={onClose}>ยกเลิก</button><SaveButton state={saved ? "ok" : null} className={level === "critical" ? "btn-danger" : "btn-primary"} onClick={save}>{doubt && odd.length ? "ยืนยันค่าที่กรอก" : level === "normal" ? "บันทึก" : "บันทึกและแจ้งพยาบาล"}</SaveButton></>}>
       <div className="space-y-4">
         <Field label="ผู้รับบริการ" required><ResidentPicker names={residents} value={who} onChange={setWho} /></Field>
         {aiOn && <div className="vitals-ai">

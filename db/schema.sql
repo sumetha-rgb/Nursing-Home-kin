@@ -1624,7 +1624,9 @@ CREATE TABLE IF NOT EXISTS resident_records (
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS resident_records_res ON resident_records (resident_id, kind, rec_date DESC);
-COMMENT ON TABLE resident_records IS 'ผลตรวจรายบุคคล: TMSE ผลแลป X-ray (รูปและบันทึก)';
+-- ADL ของพยาบาล (11 ธ.ค. 2569): รายข้อ Barthel / MORSE {barthel:{a:[…],total}, morse:{…}} · ชนิดอื่นไม่ใช้
+ALTER TABLE resident_records ADD COLUMN IF NOT EXISTS data jsonb;
+COMMENT ON TABLE resident_records IS 'ผลตรวจรายบุคคล: TMSE ผลแลป X-ray ADL (รูปและบันทึก)';
 
 -- สรุปรายสัปดาห์จาก AI ต่อผู้รับบริการ (จันทร์–อาทิตย์ · 1 แถวต่อคนต่อสัปดาห์ · สร้างใหม่ทับของเดิม)
 --  summary = ผลแบบมีโครงสร้าง (ภาพรวม ด้านพยาบาล ด้านทีมฟื้นฟู สิ่งที่ต้องติดตาม) · sources = จำนวนบันทึกแต่ละชนิดที่ใช้สรุป
@@ -1640,3 +1642,20 @@ CREATE TABLE IF NOT EXISTS resident_week_summaries (
   PRIMARY KEY (resident_id, week_start)
 );
 COMMENT ON TABLE resident_week_summaries IS 'สรุปรายสัปดาห์จาก AI (พยาบาล + ทีมฟื้นฟู) ต่อผู้รับบริการ';
+
+-- แบบประเมินทีมฟื้นฟูรายเดือน (กายภาพบำบัด PT · กิจกรรมบำบัด OT) · ครั้งแรก = Pre-test · เดือนละครั้ง = Post-test
+--  scores = { barthel: 20, morse: 15, berg: 30, tug: 25.4, ... } ตาม lib/rehabEval · ไม่ได้ประเมินข้อไหน = ไม่มี key
+CREATE TABLE IF NOT EXISTS rehab_evals (
+  id            text PRIMARY KEY,
+  resident_id   text REFERENCES residents(id) ON DELETE CASCADE,
+  resident_name text NOT NULL,
+  branch_name   text,
+  disc          text NOT NULL,            -- PT | OT
+  eval_date     date NOT NULL,
+  scores        jsonb NOT NULL DEFAULT '{}'::jsonb,
+  note          text,
+  author        text,
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rehab_evals_res ON rehab_evals (resident_id, disc, eval_date);
+COMMENT ON TABLE rehab_evals IS 'แบบประเมินทีมฟื้นฟูรายเดือน (PT/OT) Pre-test และ Post-test';

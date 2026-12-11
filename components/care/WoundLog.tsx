@@ -1,10 +1,11 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Field } from "../ui";
+import { Field, SaveButton, SAVED_MS } from "../ui";
 import Icon from "../Icon";
 import PhotoPicker from "../PhotoPicker";
 import { useApp } from "@/lib/app";
-import { shortAt, WoundLog as Log, WOUND_SITES, WOUND_STAGES } from "@/lib/safety";
+import PickList from "../PickList";
+import { shortAt, WoundLog as Log, WOUND_SITES, WOUND_STAGES, WOUND_STAGE_INFO, woundStageText } from "@/lib/safety";
 
 /**
  * บันทึกแผลเป็นลำดับเวลา (ประวัติรายบุคคล · แท็บแผล): ถ่ายรูปและวัดขนาดทุกครั้งที่ทำแผล
@@ -14,7 +15,7 @@ export default function WoundLog({ residentId }: { residentId: string }) {
   const { toast } = useApp();
   const [items, setItems] = useState<Log[] | null>(null);
   const [f, setF] = useState<{ site: string; stage: string; length: string; width: string; photo: string; note: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"busy" | "ok" | null>(null);
   const load = useCallback(() => {
     fetch(`/api/safety?op=wounds&resident=${encodeURIComponent(residentId)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setItems(d.items ?? [])).catch(() => setItems([]));
@@ -25,12 +26,13 @@ export default function WoundLog({ residentId }: { residentId: string }) {
     if (!f) return;
     if (!f.site.trim()) return toast("กรุณาระบุตำแหน่งแผล");
     if (!f.photo && !f.length) return toast("กรุณาถ่ายรูปหรือวัดขนาดแผลอย่างน้อย 1 อย่าง");
-    setBusy(true);
+    setBusy("busy");
     const r = await fetch("/api/safety", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "wound_add", residentId, site: f.site, stage: f.stage, length: f.length, width: f.width, photo: f.photo || undefined, note: f.note }) });
     const d = await r.json().catch(() => ({}));
-    setBusy(false);
-    if (!r.ok) return toast(d.error || "บันทึกไม่สำเร็จ");
-    toast(`บันทึกแผลแล้ว · ${f.site}`); setF(null); load();
+    if (!r.ok) { setBusy(null); return toast(d.error || "บันทึกไม่สำเร็จ"); }
+    // ปุ่มเขียว "บันทึกแล้ว" สั้น ๆ แล้วปิดฟอร์ม (รูปใหม่ขึ้นในแถบประวัติแผล)
+    setBusy("ok"); load();
+    setTimeout(() => { setBusy(null); setF(null); }, SAVED_MS);
   };
   const area = (x: Log) => (x.length !== null && x.width !== null ? x.length * x.width : null);
   return (
@@ -43,13 +45,14 @@ export default function WoundLog({ residentId }: { residentId: string }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="ตำแหน่งแผล" required><input list="wound-sites" value={f.site} onChange={(e) => setF({ ...f, site: e.target.value })} placeholder="เช่น ก้นกบ" />
             <datalist id="wound-sites">{[...new Set([...sites, ...WOUND_SITES])].map((x) => <option key={x} value={x} />)}</datalist></Field>
-          <Field label="ระดับ"><select value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value })}><option value="">-- ไม่ระบุ --</option>{WOUND_STAGES.map((x) => <option key={x}>{x}</option>)}</select></Field>
+          <Field label="ระดับ"><PickList value={f.stage} onChange={(stage) => setF({ ...f, stage })} aria-label="ระดับแผล" title="ระดับแผล" placeholder="-- ไม่ระบุ --" search={false}
+            options={[{ value: "", title: "-- ไม่ระบุ --", tone: "muted" }, ...WOUND_STAGES.map((x) => ({ value: x, title: x, sub: WOUND_STAGE_INFO[x] }))]} /></Field>
           <Field label="ยาว (ซม.)"><input type="number" inputMode="decimal" min={0} max={100} step={0.1} value={f.length} onChange={(e) => setF({ ...f, length: e.target.value })} /></Field>
           <Field label="กว้าง (ซม.)"><input type="number" inputMode="decimal" min={0} max={100} step={0.1} value={f.width} onChange={(e) => setF({ ...f, width: e.target.value })} /></Field>
         </div>
         <PhotoPicker value={f.photo} onChange={(photo) => setF({ ...f, photo })} label="รูปแผล" hint="ถ่ายมุมเดิม ระยะเดิม ทุกครั้ง เทียบกันง่าย" />
         <Field label="หมายเหตุ"><input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="เช่น มีหนองเล็กน้อย เปลี่ยนเป็นแผ่นปิดแผลชนิดโฟม" /></Field>
-        <div className="flex justify-end gap-2"><button type="button" className="btn-soft" onClick={() => setF(null)}>ยกเลิก</button><button type="button" className="btn-primary" disabled={busy} onClick={save}>{busy ? "กำลังบันทึก…" : "บันทึกแผล"}</button></div>
+        <div className="flex justify-end gap-2"><button type="button" className="btn-soft" onClick={() => setF(null)}>ยกเลิก</button><SaveButton state={busy} onClick={save}>บันทึกแผล</SaveButton></div>
       </div>}
       {items && !items.length && !f && <p className="mt-3 text-sm text-gold-600">ยังไม่มีบันทึกแผล</p>}
       {sites.map((s) => {
@@ -62,7 +65,7 @@ export default function WoundLog({ residentId }: { residentId: string }) {
             <div className="wound-strip">{list.map((x) => (
               <figure key={x.id}>
                 {x.photo ? <img src={x.photo} alt={`แผล${s} ${shortAt(x.at)}`} loading="lazy" /> : <div className="wound-nophoto">ไม่มีรูป</div>}
-                <figcaption><span>{shortAt(x.at)}</span>{x.length !== null && <b>{x.length} × {x.width ?? "-"} ซม.</b>}{x.stage && <small>{x.stage}</small>}{x.note && <small>{x.note}</small>}<small>{x.author ?? ""}</small></figcaption>
+                <figcaption><span>{shortAt(x.at)}</span>{x.length !== null && <b>{x.length} × {x.width ?? "-"} ซม.</b>}{x.stage && <small>{woundStageText(x.stage)}</small>}{x.note && <small>{x.note}</small>}<small>{x.author ?? ""}</small></figcaption>
               </figure>
             ))}</div>
           </div>
