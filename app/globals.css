@@ -6047,15 +6047,7 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .re-seq li.is-ok b { color:#1F6B45; } .re-seq li.is-warn { background:#FFF6E8; } .re-seq li.is-warn b { color:#9A5B12; } .re-seq li.is-bad { background:#FDEFED; } .re-seq li.is-bad b { color:#A1302B; }
 .re-edit { font-size:12.5px; color:#8A7350; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 
-/* ช่องเซ็นชื่อ (SignaturePad) · ลายเซ็นในประวัติการฟื้นฟู */
-.sig { display:flex; flex-direction:column; gap:6px; }
-.sig-box { position:relative; height:170px; border:1.5px dashed #D3C19C; border-radius:14px; background:#fff; overflow:hidden; }
-.sig-box canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; }
-.sig-ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:14px; color:#C2B291; pointer-events:none; }
-.sig-line { position:absolute; left:18px; right:18px; bottom:38px; border-bottom:1px solid #EADFC9; pointer-events:none; }
-.sig-clear { align-self:flex-end; font-size:13px; color:#8B6E3E; text-decoration:underline; text-underline-offset:3px; }
-.sig-who { margin-bottom:8px; }
-.sig-name { width:100%; margin-bottom:8px; }
+/* ลายเซ็นในประวัติการฟื้นฟู (บันทึกเก่า · เลิกเซ็นในฟอร์มแล้ว 11 ธ.ค. 2569) */
 .ps-sign { display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12.5px; color:#1F6B45; }
 .ps-sign button { flex:none; width:120px; height:44px; border:1px solid #EADFC9; border-radius:8px; background:#fff; overflow:hidden; }
 .ps-sign img { width:100%; height:100%; object-fit:contain; }
