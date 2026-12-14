@@ -48,12 +48,14 @@ export type Rules = {
   approveLimit: number;
   /** ค่าธรรมเนียมที่ธนาคารหักตอนโอนเงินบัตร */
   cardFee: string;
+  /** ปิดบัญชีสิ้นปี: รับกำไร (ขาดทุน) ของปี (เมนู 1.2) */
+  retained: string;
 };
 export const DEFAULT_RULES: Rules = {
   ar: "1130", vatOut: "2120", vatDef: "2121", vatIn: "1150", whtRecv: "1140", whtPay: "2130", ap: "2110",
   depRoom: "2140", depIns: "2141", refund: "2160", cash: "1110", bank: "1120", card: "1125", depExp: "5270", accDep: "1290",
   rev: { RM: "4110", MD: "4120", NS: "4120", CR: "4120", PT: "4130", GD: "4140", EQ: "4150", OT: "4190" },
-  payMap: {}, startDate: "2026-10-01", approveLimit: 5000, cardFee: "5290",
+  payMap: {}, startDate: "2026-10-01", approveLimit: 5000, cardFee: "5290", retained: "3200",
 };
 export const RULE_LABEL: [keyof Rules, string, string][] = [
   ["ar", "ลูกหนี้ค่าบริการ", "ออกใบแจ้งหนี้ (เดบิต) · รับชำระ (เครดิต)"],
@@ -72,11 +74,12 @@ export const RULE_LABEL: [keyof Rules, string, string][] = [
   ["cardFee", "ค่าธรรมเนียมรับบัตร", "ส่วนที่ธนาคารหักก่อนโอนเงินบัตร (เมนู 5.3)"],
   ["depExp", "ค่าเสื่อมราคา", "คิดค่าเสื่อมราคารายเดือน (เดบิต)"],
   ["accDep", "ค่าเสื่อมราคาสะสม", "คิดค่าเสื่อมราคารายเดือน (เครดิต)"],
+  ["retained", "กำไรสะสม", "ปิดบัญชีสิ้นปี: โอนกำไร (ขาดทุน) ของปีเข้าบัญชีนี้ (เมนู 1.2)"],
 ];
 export const mergeRules = (saved?: Partial<Rules> | null): Rules => ({ ...DEFAULT_RULES, ...(saved ?? {}), rev: { ...DEFAULT_RULES.rev, ...(saved?.rev ?? {}) }, payMap: { ...(saved?.payMap ?? {}) } });
 
 /** ที่มาของรายการบัญชี */
-export const SRC_TH: Record<string, string> = { inv: "ใบแจ้งหนี้", pay: "รับชำระ", cn: "ใบลดหนี้", refund: "คืนเงินลูกค้า", bill: "ตั้งหนี้", billpay: "จ่ายเจ้าหนี้", req: "ขอเบิก", dep: "ค่าเสื่อมราคา", bank: "ธนาคาร", card: "รับเงินจากบัตร", jv: "ปรับปรุง", open: "ยอดยกมา", rev: "กลับรายการ" };
+export const SRC_TH: Record<string, string> = { inv: "ใบแจ้งหนี้", pay: "รับชำระ", cn: "ใบลดหนี้", refund: "คืนเงินลูกค้า", bill: "ตั้งหนี้", billpay: "จ่ายเจ้าหนี้", req: "ขอเบิก", dep: "ค่าเสื่อมราคา", bank: "ธนาคาร", card: "รับเงินจากบัตร", jv: "ปรับปรุง", open: "ยอดยกมา", rev: "กลับรายการ", close: "ปิดบัญชีสิ้นปี" };
 export const SRC_KIN = ["inv", "pay", "cn", "refund"];
 
 /** ร่างเมนู 7.2 เก็บในเครื่องนี้ แยกตามบริษัทและผู้ใช้ · เปลี่ยนแล้วส่ง event DRAFT_EVENT ให้แถบแท็บรู้ */

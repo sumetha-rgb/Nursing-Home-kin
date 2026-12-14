@@ -9,11 +9,11 @@ import { wantStaffFilter } from "@/lib/staffIntent";
 
 /** ข้อมูลจาก lib/attention.ts (/api/clinic?op=home และ attention ใน /api/ops?op=insights) · มีเฉพาะเรื่องที่บัญชีนี้มีสิทธิ์ */
 export type HomeData = {
-  late?: { task: string; name: string }[]; review?: { shift: string; n: number }[]; alerts?: { n: number; oldest: number };
+  late?: { task: string; name: string; branch?: string }[]; review?: { shift: string; n: number }[]; alerts?: { n: number; oldest: number };
   bills?: { n: number; sum: number; oldest: string | null }; debt60?: { n: number; sum: number }; physio?: number; drafts?: number; courses?: number;
-  incidents?: { name: string; kind: string; severity: string; mins: number }[];
+  incidents?: { name: string; branch?: string; kind: string; severity: string; mins: number }[];
   monthDue?: { no: string; name: string; due: string }[]; quoteCall?: { no: string; name: string; due: string }[]; deposit?: { no: string; name: string; billed: boolean }[];
-  stock?: { meds: number; supplies: number; central: number }; noRoom?: { name: string }[]; checkin?: { name: string; shift: string }[];
+  stock?: { meds: number; supplies: number; central: number }; noRoom?: { name: string }[]; checkin?: { name: string; shift: string; branch?: string }[];
   rosterGap?: { n: number; first: string | null; soon: number; branches: number };
   /** คอร์สทีมฟื้นฟูที่ยังไม่มีผู้รับผิดชอบ (คนที่มีสิทธิ์จ่ายเคส) */
   physioOpen?: { name: string }[];
@@ -31,6 +31,13 @@ export type HomeData = {
   intake?: { n: number; late: number; names: string[] };
   /** เรื่องร้องเรียนจากญาติที่ยังไม่แก้ไข · days = ค้างนานสุดกี่วัน */
   complaints?: { n: number; days: number };
+  /** หน้างานวันนี้: งานดูแลวันนี้แยกสาขาและกะ · due = ถึงเวลาแล้ว · dueDone = ส่งแล้วในงานที่ถึงเวลา */
+  taskDay?: { branch: string; shift: string; total: number; done: number; due: number; dueDone: number }[];
+  /** หน้างานวันนี้: คนเข้าเวรวันนี้ · started = ถึงเวลาเข้างานแล้ว · in = เช็คชื่อแล้ว · late = สายกี่นาที */
+  onShift?: { name: string; shift: string; branch: string; started: boolean; in: boolean; late: number | null }[];
+  /** ผู้บริหาร: ค่าผิดปกติและใบค้างชำระแยกสาขา */
+  alertsBy?: { branch: string; n: number }[];
+  billsBy?: { branch: string; n: number; sum: number }[];
 };
 /** urgent = ด่วน (แดง) · top = ขึ้นก่อนทุกเรื่องเมื่อมีค้าง · open = ทำก่อนไปหน้านั้น (เปิดตัวกรอง/หน้าต่าง) */
 /** short / meta = ชื่อสั้นและตัวเลขสำคัญ 1 อย่าง สำหรับแถบ "ต้องจัดการ" (การ์ดหน้าแรกใช้ title / detail เต็ม) */

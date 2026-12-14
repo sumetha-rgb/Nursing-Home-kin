@@ -22,8 +22,8 @@ type FRate = { unit: RateUnit; price: string; label: string; from?: number; room
 const isPromoL = (l: string) => /โปรโมชัน/.test(l);
 const ROOM_ROWS: { k: string; t: string; sub?: string; unit: RateUnit; label: string; find: (r: FRate) => boolean }[] = [
   { k: "day", t: "รายวัน", unit: "วัน", label: "", find: (r) => r.unit === "วัน" },
-  // รายสัปดาห์ = รายวัน × 7 (คำนวณให้ ไม่ตั้งแยก)
-  { k: "week", t: "รายสัปดาห์", sub: "รายวัน × 7 วัน · คำนวณให้", unit: "สัปดาห์", label: "", find: () => false },
+  // รายสัปดาห์: ตั้งราคาเองได้ · ไม่ได้ตั้ง = รายวัน × 7 (คำนวณให้)
+  { k: "week", t: "รายสัปดาห์", sub: "กดลบ = กลับไปใช้รายวัน × 7", unit: "สัปดาห์", label: "", find: (r) => r.unit === "สัปดาห์" },
   { k: "month", t: "รายเดือน · ราคาปกติ", unit: "เดือน", label: "", find: (r) => r.unit === "เดือน" && !isPromoL(r.label) },
   { k: "promo", t: "รายเดือน · โปรโมชัน", sub: "ใช้ตอนเปิดสัญญา", unit: "เดือน", label: "โปรโมชัน", find: (r) => r.unit === "เดือน" && isPromoL(r.label) },
 ];
@@ -486,17 +486,17 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
               {ROOM_ROWS.map((row) => {
                 const i = f.rates.findIndex(row.find);
                 const dayR = f.rates.find((r) => r.unit === "วัน"), day = Number(dayR?.price) || 0;
-                if (row.k === "week") {
-                  // รายสัปดาห์: ราคาห้องและค่าห้องรายวัน × 7 ตามแถวรายวันด้านบน (แก้ที่รายวัน)
+                if (row.k === "week" && i < 0) {
+                  // รายสัปดาห์ที่ยังไม่ได้ตั้ง: ราคาห้องและค่าห้องรายวัน × 7 ตามแถวรายวันด้านบน · กด "ตั้งราคาเอง" เพื่อกำหนดราคาของสัปดาห์
                   const dPart = Math.min(day, dayR?.room !== undefined && dayR.room !== "" ? Number(dayR.room) || 0 : roomShareOf(day));
                   const wp = day * 7, wPart = dPart * 7, wBase = baseOfIncl(wPart, DEFAULT_VAT);
                   return (
                     <div key={row.k} className="rm-row is-calc">
-                      <span className="rm-k"><b>{row.t}</b><small>{row.sub}</small></span>
+                      <span className="rm-k"><b>{row.t}</b><small>รายวัน × 7 วัน · คำนวณให้</small></span>
                       <span className="rm-f"><span className="rm-lab">ราคาห้องทั้งหมด</span><span className="rm-val">{money(wp)}</span><small>{money(day)} × 7 วัน</small></span>
                       <span className="rm-f"><span className="rm-lab">ค่าบริการห้องพัก</span><span className="rm-val">{money(wPart)}</span><small>ก่อน VAT {money(wBase)} + VAT {money(Math.round((wPart - wBase) * 100) / 100)}</small></span>
                       <span className="rm-med"><span className="rm-lab">ค่าบริการทางการแพทย์</span><b>{money(Math.max(0, wp - wPart))}</b></span>
-                      <span />
+                      {lock || !day ? <span /> : <button type="button" className="row-action is-primary" onClick={() => set({ rates: [...f.rates, { unit: "สัปดาห์", price: String(wp), label: "", room: "" }] })}>ตั้งราคาเอง</button>}
                     </div>
                   );
                 }

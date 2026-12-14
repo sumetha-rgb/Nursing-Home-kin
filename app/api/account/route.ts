@@ -5,7 +5,7 @@ import { can } from "@/lib/perms";
 import { audit } from "@/lib/audit";
 import { validTaxId } from "@/lib/billing";
 import { AccType, CompanyCode, Rules, companyOfLegal, daysBetween, lastDayOf, mergeRules, nextPeriod, periodTh, r2, todayTh } from "@/lib/account";
-import { balances, ensureCompany, lockedSet, postJournal, reverseJournal, rulesOf, saleTaxRows, syncKinCare } from "@/lib/accountServer";
+import { NOT_CLOSE, balances, closeKey, closedOf, ensureCompany, lockedSet, postJournal, reverseJournal, rulesOf, saleTaxRows, syncKinCare, yearCloseState, yearMonths } from "@/lib/accountServer";
 import { FrontResult, changed, editChannel, editPayer, voidInvoice } from "@/lib/accountFront";
 import { buyRows, cardSave, cardState } from "@/lib/accountCard";
 import { EMPTY_PROFILE, Place, Profile, splitAddress } from "@/lib/rdForms";
@@ -96,7 +96,7 @@ export async function GET(req: NextRequest) {
 
   if (op === "dash") {
     const R = await rulesOf(c), accs = await accountsOf(c);
-    const bal = await balances(c, to), pl = await balances(c, to, from);
+    const bal = await balances(c, to), pl = await balances(c, to, from, undefined, true);
     const cashAccs = accs.filter((a) => a.type === "A" && /^11[12]/.test(a.code) && a.code !== R.card);
     const typeOf = (code: string) => accs.find((a) => a.code === code)?.type;
     const sum = (b: typeof pl, t: AccType) => r2(Object.entries(b).filter(([k]) => typeOf(k) === t).reduce((n, [, v]) => n + (t === "R" ? -v.bal : v.bal), 0));
@@ -106,7 +106,7 @@ export async function GET(req: NextRequest) {
     const [bankOpen] = (await sql`SELECT count(*)::int AS n FROM acc_bank_lines WHERE company = ${c} AND line_id IS NULL`) as { n: number }[];
     const recent = (await sql`SELECT j.id, j.no, j.doc_date::text AS date, j.src, j.ref, j.descr, (SELECT sum(dr)::float FROM acc_lines WHERE journal_id = j.id) AS amt FROM acc_journals j WHERE j.company = ${c} ORDER BY j.created_at DESC LIMIT 8`);
     const months = (await sql(`SELECT to_char(j.doc_date, 'YYYY-MM') AS m, a.type, sum(l.cr - l.dr)::float AS v FROM acc_lines l JOIN acc_journals j ON j.id = l.journal_id JOIN acc_accounts a ON a.company = j.company AND a.code = l.account
-      WHERE j.company = $1 AND a.type IN ('R','X') AND j.doc_date > ($2::date - interval '6 months') AND j.doc_date <= $2 GROUP BY 1, 2 ORDER BY 1`, [c, to])) as { m: string; type: string; v: number }[];
+      WHERE j.company = $1 AND a.type IN ('R','X') AND j.doc_date > ($2::date - interval '6 months') AND j.doc_date <= $2 AND ${NOT_CLOSE} GROUP BY 1, 2 ORDER BY 1`, [c, to])) as { m: string; type: string; v: number }[];
     const locked = await lockedSet(c), cw = (await cardState(c, await companyBranches(c))).wait;
     return NextResponse.json({
       cash: cashAccs.map((a) => ({ code: a.code, name: a.name, bal: bal[a.code]?.bal ?? 0 })),
@@ -145,7 +145,7 @@ export async function GET(req: NextRequest) {
   }
   if (op === "pl") {
     const branch = str(q.get("branch"), 80);
-    const accs = await accountsOf(c), cur = await balances(c, to, from, branch || undefined);
+    const accs = await accountsOf(c), cur = await balances(c, to, from, branch || undefined, true);
     return NextResponse.json({ accounts: accs, bal: cur });
   }
 
@@ -278,10 +278,25 @@ export async function GET(req: NextRequest) {
     const np = nextPeriod(p);
     return NextResponse.json({ rows, due: [`${np}-07`, `${np}-15`], company: (await companyInfo()).find((x) => x.code === c) });
   }
+  if (op === "years") {
+    // ปีที่มีรายการ + ปีนี้ · สถานะปิดบัญชีสิ้นปี
+    const ys = new Set(((await sql`SELECT DISTINCT extract(year FROM doc_date)::int AS y FROM acc_journals WHERE company = ${c}`) as { y: number }[]).map((r) => r.y));
+    ys.add(Number(today.slice(0, 4)));
+    const cl = (await sql`SELECT src_id, id, no, created_by AS by, to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI') AS at, (meta->>'profit')::float AS profit
+      FROM acc_journals WHERE company = ${c} AND src = 'close' AND reversed_by IS NULL`) as { src_id: string; id: string; no: string; by: string | null; at: string; profit: number | null }[];
+    const rows = [...ys].sort((a, b) => b - a).map((y) => { const x = cl.find((r) => r.src_id === closeKey(c, y)); return { year: y, ended: today > `${y}-12-31`, closed: x ? { id: x.id, no: x.no, by: x.by, at: x.at, profit: x.profit ?? 0 } : null }; });
+    return NextResponse.json({ rows });
+  }
+  if (op === "yearclose") {
+    const y = Number(q.get("y"));
+    if (!Number.isInteger(y) || y < 2000 || y > 2200) return bad("ปีไม่ถูกต้อง");
+    return NextResponse.json(await yearCloseState(c, y));
+  }
   if (op === "periods") {
     const rows = (await sql`SELECT to_char(doc_date, 'YYYY-MM') AS p, count(*)::int AS n FROM acc_journals WHERE company = ${c} GROUP BY 1 ORDER BY 1`) as { p: string; n: number }[];
     const lk = (await sql`SELECT period, locked, locked_by, to_char(locked_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI') AS at FROM acc_periods WHERE company = ${c}`) as { period: string; locked: boolean; locked_by: string | null; at: string | null }[];
     const list = new Set([...rows.map((r) => r.p), today.slice(0, 7)]);
+    const closedYears = new Set(((await sql`SELECT src_id FROM acc_journals WHERE company = ${c} AND src = 'close' AND reversed_by IS NULL`) as { src_id: string }[]).map((r) => r.src_id.slice(c.length + 1)));
     const out = [];
     for (const per of [...list].sort().reverse()) {
       const b = await balances(c, lastDayOf(per), `${per}-01`);
@@ -291,7 +306,7 @@ export async function GET(req: NextRequest) {
       const [bank] = (await sql`SELECT count(*) FILTER (WHERE line_id IS NULL)::int AS n, count(*)::int AS total FROM acc_bank_lines WHERE company = ${c} AND to_char(stmt_date, 'YYYY-MM') = ${per}`) as { n: number; total: number }[];
       const [reqs] = (await sql`SELECT count(*)::int AS n FROM acc_requests WHERE company = ${c} AND status IN ('รออนุมัติ','อนุมัติแล้ว') AND to_char(req_date, 'YYYY-MM') = ${per}`) as { n: number }[];
       const [assets] = (await sql`SELECT count(*)::int AS n FROM acc_assets WHERE company = ${c} AND status = 'ใช้งาน' AND acquire_date <= ${lastDayOf(per)}`) as { n: number }[];
-      out.push({ period: per, n: rows.find((r) => r.p === per)?.n ?? 0, dr, cr, locked: !!l?.locked, by: l?.locked_by ?? null, at: l?.at ?? null, dep: dep.n > 0, needDep: assets.n > 0, bankOpen: bank.n, bankAll: bank.total, reqOpen: reqs.n });
+      out.push({ period: per, n: rows.find((r) => r.p === per)?.n ?? 0, dr, cr, locked: !!l?.locked, by: l?.locked_by ?? null, at: l?.at ?? null, dep: dep.n > 0, needDep: assets.n > 0, bankOpen: bank.n, bankAll: bank.total, reqOpen: reqs.n, yearClosed: closedYears.has(per.slice(0, 4)) });
     }
     return NextResponse.json({ rows: out });
   }
@@ -378,6 +393,10 @@ export async function POST(req: NextRequest) {
       if (locked && period >= todayTh().slice(0, 7)) return bad("ปิดได้เมื่อจบเดือนแล้วเท่านั้น");
       if (!locked && !why) return bad("กรุณาใส่เหตุผลที่เปิดงวด");
       if (!locked && !boss) return forbidden("เปิดงวดที่ปิดแล้วได้เฉพาะผู้บริหาร");
+      if (!locked) {
+        const cl = await closedOf(c, Number(period.slice(0, 4)));
+        if (cl) return bad(`ปี ${Number(period.slice(0, 4)) + 543} ปิดบัญชีสิ้นปีแล้ว (${cl.no}) ยกเลิกการปิดบัญชีปีนั้นก่อน (ท้ายหน้านี้) แล้วจึงเปิดงวด`);
+      }
       if (locked) {
         const bl = await balances(c, lastDayOf(period));
         const d = Object.values(bl).reduce((n, v) => n + v.dr, 0), cr = Object.values(bl).reduce((n, v) => n + v.cr, 0);
@@ -387,6 +406,37 @@ export async function POST(req: NextRequest) {
         ON CONFLICT (company, period) DO UPDATE SET locked = EXCLUDED.locked, locked_by = EXCLUDED.locked_by, locked_at = now()`;
       await log("update", `${locked ? "ปิด" : "เปิด"}งวด ${periodTh(period)} (${period})${why ? ` · ${why}` : ""}`, period);
       return NextResponse.json({ ok: true });
+    }
+    if (op === "year_close") {
+      const y = Math.floor(Number(b.year));
+      if (!(y >= 2000 && y <= 2200)) return bad("ปีไม่ถูกต้อง");
+      const st = await yearCloseState(c, y);
+      if (st.closed) return bad(`ปี ${y + 543} ปิดบัญชีไปแล้ว (${st.closed.no})`, 409);
+      const fail = st.checks.filter((k) => k.must && !k.ok);
+      if (fail.length) return bad(`ยังปิดบัญชีไม่ได้: ${fail.map((k) => `${k.label} (${k.value})`).join(" · ")}`);
+      if (!st.lines.length) return bad("ปีนี้ไม่มียอดรายได้หรือค่าใช้จ่าย ไม่ต้องปิดบัญชี");
+      // ล็อกทั้ง 12 เดือน: เอกสาร KIN Care ของปีนี้ที่เข้ามาทีหลังจะลงในเดือนปัจจุบันแทน
+      for (const m of yearMonths(y)) await sql`INSERT INTO acc_periods (company, period, locked, locked_by, locked_at) VALUES (${c}, ${m}, true, ${me.name}, now())
+        ON CONFLICT (company, period) DO UPDATE SET locked = true, locked_by = EXCLUDED.locked_by, locked_at = now() WHERE NOT acc_periods.locked`;
+      const amt = Math.abs(st.profit).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const r = await postJournal({ company: c, date: `${y}-12-31`, src: "close", srcId: closeKey(c, y), ref: `ปิดบัญชีปี ${y + 543}`, by: me.name, allowLocked: true, meta: { year: y, rev: st.rev, exp: st.exp, profit: st.profit },
+        descr: `ปิดบัญชีสิ้นปี ${y + 543} · ${st.profit >= 0 ? "กำไร" : "ขาดทุน"}สุทธิ ${amt} บาท โอนเข้า ${st.retained}`, lines: st.lines.map((l) => ({ account: l.account, dr: l.dr, cr: l.cr })) });
+      if (!r) return bad(`ปี ${y + 543} ปิดบัญชีไปแล้ว`, 409);
+      await log("create", `ปิดบัญชีสิ้นปี ${y + 543} · ${r.no} · รายได้ ${st.rev.toFixed(2)} ค่าใช้จ่าย ${st.exp.toFixed(2)} ${st.profit >= 0 ? "กำไร" : "ขาดทุน"} ${amt} บาท เข้า ${st.retained} · ล็อกงวดทั้งปี`, r.id);
+      return NextResponse.json({ ok: true, ...r });
+    }
+    if (op === "year_reopen") {
+      if (!boss) return forbidden("ยกเลิกการปิดบัญชีสิ้นปีได้เฉพาะผู้บริหาร");
+      const y = Math.floor(Number(b.year)), why = str(b.reason, 200);
+      if (!(y >= 2000 && y <= 2200)) return bad("ปีไม่ถูกต้อง");
+      if (!why) return bad("กรุณาใส่เหตุผลที่ยกเลิกการปิดบัญชี");
+      const cl = await closedOf(c, y);
+      if (!cl) return bad(`ปี ${y + 543} ยังไม่ได้ปิดบัญชี`);
+      if (await closedOf(c, y + 1)) return bad(`ปี ${y + 544} ปิดบัญชีแล้ว ยกเลิกปีนั้นก่อน`);
+      // กลับรายการวันที่ 31 ธ.ค. เดิม งวดยังปิดอยู่ เปิดเฉพาะเดือนที่ต้องแก้เอง
+      const r = await reverseJournal(cl.id, me.name, `ยกเลิกการปิดบัญชีสิ้นปี · ${why}`, true, `${y}-12-31`, true);
+      await log("update", `ยกเลิกการปิดบัญชีสิ้นปี ${y + 543} (${cl.no}) · ${why}`, cl.id);
+      return NextResponse.json({ ok: true, ...r });
     }
     if (op === "jv") {
       const date = str(b.date, 10), descr = str(b.descr, 200), lines = Array.isArray(b.lines) ? (b.lines as Record<string, unknown>[]) : [];

@@ -142,7 +142,7 @@ export function JournalModal({ id, onClose }: { id: string | null; onClose: () =
         <LinesTable lines={d.lines} accs={boot.accounts} />
         <Signs />
         {rev !== null && <label className="ac-field"><span>เหตุผลที่กลับรายการ</span><input value={rev} onChange={(e) => setRev(e.target.value)} placeholder="เช่น ลงบัญชีผิด" autoFocus /></label>}
-        {!canRev && !j!.reversed_by && j!.src !== "rev" && <p className="ac-note">รายการนี้มาจากเอกสาร แก้หรือยกเลิกที่เอกสารต้นทาง ระบบจะกลับรายการให้เอง</p>}
+        {!canRev && !j!.reversed_by && j!.src !== "rev" && <p className="ac-note">{j!.src === "close" ? "รายการปิดบัญชีสิ้นปี ผู้บริหารยกเลิกได้ที่เมนู 1.2 งวดบัญชี (ท้ายหน้า)" : "รายการนี้มาจากเอกสาร แก้หรือยกเลิกที่เอกสารต้นทาง ระบบจะกลับรายการให้เอง"}</p>}
       </div>}
     </Modal>
   );

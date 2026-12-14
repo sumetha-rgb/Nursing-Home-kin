@@ -59,7 +59,12 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
   if (tasks) {
     job(() => q(`SELECT shift, count(*)::int AS n FROM daily_tasks WHERE work_date = ${TODAY} AND status = 'เสร็จแล้ว' ${w("branch_name")} GROUP BY shift`), (v) => { out.review = v; });
     // งานวันนี้ที่เลยเวลาเกิน 30 นาทีแล้วยังไม่ส่ง (งานกะดึกก่อนเวลาเริ่มกะเช้าของสาขา เช่น 07:00 เป็นเวลาของเช้าวันถัดไป · lib/shifts) · เกณฑ์เดียวกับหน้ามอบหมายงาน
-    job(() => q(`SELECT task_name AS task, resident_name AS name FROM daily_tasks
+    // ความคืบหน้างานดูแลวันนี้ แยกสาขาและกะ (หน้างานวันนี้): ทั้งหมด · ส่งแล้ว · ถึงเวลาแล้ว (เวลาเริ่มผ่านไปแล้ว · ไม่มีเวลา = ถึงแล้ว) · ส่งแล้วในงานที่ถึงเวลา
+    const DUE = `(scheduled_time IS NULL OR work_date + scheduled_time + (CASE WHEN shift = 'กะดึก' AND scheduled_time < (time '00:00' + make_interval(mins => ${SHIFT_DAY_MIN_SQL("daily_tasks.branch_name")})) THEN interval '1 day' ELSE interval '0' END) <= (now() AT TIME ZONE 'Asia/Bangkok'))`;
+    job(() => q(`SELECT coalesce(branch_name, '') AS branch, coalesce(shift, '') AS shift, count(*)::int AS total, count(*) FILTER (WHERE status <> 'รอทำ')::int AS done,
+        count(*) FILTER (WHERE ${DUE})::int AS due, count(*) FILTER (WHERE status <> 'รอทำ' AND ${DUE})::int AS "dueDone"
+      FROM daily_tasks WHERE work_date = ${TODAY} ${w("branch_name")} GROUP BY 1, 2`).catch(() => undefined), (v) => { if (v) out.taskDay = v; });
+    job(() => q(`SELECT task_name AS task, resident_name AS name, branch_name AS branch FROM daily_tasks
         WHERE work_date = ${TODAY} AND status = 'รอทำ' AND scheduled_time IS NOT NULL ${w("branch_name")}
           -- มีเวลาสิ้นสุด (ช่วงเวลาทำ เช่น 07:00–08:00) = เลยเวลาเมื่อเลยเวลาสิ้นสุด · ไม่มี = เวลาเริ่ม + 30 นาที
           AND work_date + coalesce(end_time, scheduled_time) + (CASE WHEN end_time IS NULL THEN interval '30 minutes' ELSE interval '0' END)
@@ -71,6 +76,8 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
     // ค่าสัญญาณชีพผิดปกติที่ยังไม่มีพยาบาลกดรับทราบ (นานสุดกี่นาที)
     job(() => q(`SELECT count(*)::int AS n, coalesce(max(extract(epoch FROM now() - created_at) / 60), 0)::int AS oldest
         FROM care_alerts WHERE status = 'open' ${w("branch_name")}`), (v) => { out.alerts = v[0]; });
+    // ผู้บริหาร: แยกสาขา (การ์ดสาขาในหน้างานวันนี้)
+    if (!br) job(() => q(`SELECT branch_name AS branch, count(*)::int AS n FROM care_alerts WHERE status = 'open' GROUP BY 1`), (v) => { out.alertsBy = v; });
   }
   if (health) {
     // คนที่ถึงรอบวัดสัญญาณชีพตอนนี้ (ตามรอบที่ตั้งให้แต่ละคน · lib/vitalDue)
@@ -89,6 +96,8 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
   if (billing) {
     job(() => q(`SELECT count(*)::int AS n, coalesce(sum(net - coalesce(paid_total, 0)), 0)::float AS sum, to_char(min(doc_date), 'YYYY-MM-DD') AS oldest
       FROM invoices WHERE status IN ('ค้างชำระ', 'ชำระบางส่วน') ${w("branch_name")}`), (v) => { out.bills = v[0]; });
+    if (!br) job(() => q(`SELECT branch_name AS branch, count(*)::int AS n, coalesce(sum(net - coalesce(paid_total, 0)), 0)::float AS sum
+      FROM invoices WHERE status IN ('ค้างชำระ', 'ชำระบางส่วน') GROUP BY 1`), (v) => { out.billsBy = v; });
     job(() => q(`SELECT count(*)::int AS n, coalesce(sum(net - coalesce(paid_total, 0)), 0)::float AS sum
       FROM invoices WHERE status IN ('ค้างชำระ', 'ชำระบางส่วน') AND doc_date < ${TODAY} - 60 ${w("branch_name")}`), (v) => { out.debt60 = v[0]; });
     job(() => q(`SELECT count(*)::int AS n FROM clinical_notes WHERE kind = 'physio' AND data->>'nocourse' = 'true' AND invoice_id IS NULL ${w("branch_name")}`), (v) => { out.physio = n(v); });
@@ -99,7 +108,7 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
   }
   if (health) {
     // เหตุการณ์ไม่พึงประสงค์ที่หัวหน้ายังไม่รับทราบ (30 วันล่าสุด) · ตารางยังไม่ถูกสร้าง = ไม่แสดง
-    job(() => q(`SELECT resident_name AS name, kind, severity, floor(extract(epoch FROM now() - created_at) / 60)::int AS mins FROM incidents
+    job(() => q(`SELECT resident_name AS name, branch_name AS branch, kind, severity, floor(extract(epoch FROM now() - created_at) / 60)::int AS mins FROM incidents
         WHERE ack_by IS NULL AND created_at > now() - interval '30 days' ${w("branch_name")} ORDER BY created_at LIMIT 30`).catch(() => undefined), (v) => { if (v) out.incidents = v; });
   }
   if (contracts) {
@@ -132,7 +141,13 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
   }
   if (roster) {
     // เวรวันนี้ที่เลยเวลาเข้างาน + ผ่อนผัน 15 นาทีแล้วยังไม่เช็คชื่อ (เกณฑ์เดียวกับ KPI)
-    job(() => q(`SELECT s.staff_name AS name, s.shift FROM staff_shifts s WHERE s.shift_date = ${TODAY} ${w("s.branch_name")}
+    // ใครอยู่เวรวันนี้ (หน้างานวันนี้): started = ถึงเวลาเข้างานแล้ว · in = เช็คชื่อแล้ว · late = สายกี่นาที
+    job(() => q(`SELECT s.staff_name AS name, s.shift, s.branch_name AS branch,
+        (now() AT TIME ZONE 'Asia/Bangkok')::time >= (time '00:00' + make_interval(mins => CASE WHEN s.shift = 'ดึก' THEN ${SHIFT_NIGHT_MIN_SQL("s.branch_name")} ELSE ${SHIFT_DAY_MIN_SQL("s.branch_name")} END)) AS started,
+        a.at IS NOT NULL AS "in", a.late_min AS late
+      FROM staff_shifts s LEFT JOIN LATERAL (SELECT x.at, x.late_min FROM attendance x WHERE x.staff_id = s.staff_id AND x.work_date = s.shift_date AND x.shift = s.shift AND x.kind = 'in' ORDER BY x.at LIMIT 1) a ON true
+      WHERE s.shift_date = ${TODAY} ${w("s.branch_name")} ORDER BY s.branch_name, s.shift, s.staff_name LIMIT 400`).catch(() => undefined), (v) => { if (v) out.onShift = v; });
+    job(() => q(`SELECT s.staff_name AS name, s.shift, s.branch_name AS branch FROM staff_shifts s WHERE s.shift_date = ${TODAY} ${w("s.branch_name")}
         AND (now() AT TIME ZONE 'Asia/Bangkok')::time >= (time '00:00' + make_interval(mins => (CASE WHEN s.shift = 'ดึก' THEN ${SHIFT_NIGHT_MIN_SQL("s.branch_name")} ELSE ${SHIFT_DAY_MIN_SQL("s.branch_name")} END) + 15))
         AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.staff_id = s.staff_id AND a.work_date = s.shift_date AND a.shift = s.shift AND a.kind = 'in')
       ORDER BY s.shift, s.staff_name`), (v) => { out.checkin = v; });

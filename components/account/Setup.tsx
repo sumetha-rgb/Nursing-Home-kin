@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ACC_TYPE_TH, AccType, REV_CATS, RULE_LABEL, Rules, SRC_TH, fmt, lastDayOf, periodTh, thDate } from "@/lib/account";
 import { Modal } from "@/components/ui";
-import { DayField, AccSelect, Err, Head, Loading, SrcTag, Tools, accPost, useAcc, useData } from "./kit";
+import { DayField, AccSelect, Err, Head, Loading, SrcTag, Tools, accGet, accPost, useAcc, useData } from "./kit";
 import { Pick } from "./Pick";
 
 type Dash = { cash: { code: string; name: string; bal: number }[]; ar: number; ap: number; rev: number; exp: number; vatDue: number; whtDue: number;
@@ -48,14 +48,14 @@ export function Dashboard() {
         <section className="ac-card"><h3>งานที่รอทำ</h3><div className="ac-todo">{todo.map((x) => <button key={x.t} className={`is-${x.tone}`} onClick={() => open(x.go)}><b>{x.t}</b><span>{x.s}</span></button>)}</div></section>
       </div>
       <section className="ac-card"><h3>รายการบัญชีล่าสุด</h3>
-        <table className="ac-table"><thead><tr><th>วันที่</th><th>เลขที่</th><th>รายการ</th><th>ที่มา</th><th className="r">จำนวนเงิน</th></tr></thead>
-          <tbody>{d.recent.map((j) => <tr key={j.id} className="is-click" onClick={() => showJournal(j.id)}><td>{thDate(j.date)}</td><td className="ac-mono">{j.no}</td><td>{j.descr}</td><td><SrcTag src={j.src} /></td><td className="r">{fmt(j.amt)}</td></tr>)}</tbody></table>
+        <div className="ac-scroll"><table className="ac-table"><thead><tr><th>วันที่</th><th>เลขที่</th><th>รายการ</th><th>ที่มา</th><th className="r">จำนวนเงิน</th></tr></thead>
+          <tbody>{d.recent.map((j) => <tr key={j.id} className="is-click" onClick={() => showJournal(j.id)}><td>{thDate(j.date)}</td><td className="ac-mono">{j.no}</td><td>{j.descr}</td><td><SrcTag src={j.src} /></td><td className="r">{fmt(j.amt)}</td></tr>)}</tbody></table></div>
       </section>
     </div>
   );
 }
 
-type PeriodRow = { period: string; n: number; dr: number; cr: number; locked: boolean; by: string | null; at: string | null; dep: boolean; needDep: boolean; bankOpen: number; bankAll: number; reqOpen: number };
+type PeriodRow = { period: string; n: number; dr: number; cr: number; locked: boolean; by: string | null; at: string | null; dep: boolean; needDep: boolean; bankOpen: number; bankAll: number; reqOpen: number; yearClosed: boolean };
 export function Periods() {
   const { c, boot, toast, reloadBoot, open } = useAcc();
   const { data, err, reload } = useData<{ rows: PeriodRow[] }>("periods", { c });
@@ -72,7 +72,7 @@ export function Periods() {
   const go = (id: string, p?: Record<string, string>) => { setSee(null); open(id, p); };
   return (
     <div className="ac-stack">
-      <Head n="1.2" title="งวดบัญชี / ปิดงวด" help="ปิดงวดแล้ว ลงหรือกลับรายการวันที่ในงวดนั้นไม่ได้ แต่ดูและพิมพ์ได้ตามปกติ · เอกสารจาก KIN Care ที่ลงไม่ทันจะลงในเดือนปัจจุบันแทน · เปิดงวดคืนได้เฉพาะผู้บริหาร" />
+      <Head n="1.2" title="งวดบัญชี / ปิดงวด" help="ปิดงวดแล้ว ลงหรือกลับรายการวันที่ในงวดนั้นไม่ได้ แต่ดูและพิมพ์ได้ตามปกติ · เอกสารจาก KIN Care ที่ลงไม่ทันจะลงในเดือนปัจจุบันแทน · เปิดงวดคืนได้เฉพาะผู้บริหาร · ปิดบัญชีสิ้นปีอยู่ท้ายหน้า" />
       <Err msg={err} />
       {!data ? <Loading /> : <table className="ac-table">
         <thead><tr><th>งวด</th><th className="r">รายการ</th><th>งบทดลอง</th><th>ค่าเสื่อมราคา</th><th>กระทบยอดธนาคาร</th><th>ขอเบิกค้าง</th><th>สถานะ</th><th className="no-print" /></tr></thead>
@@ -83,7 +83,7 @@ export function Periods() {
           <td>{r.bankAll && !r.bankOpen ? <span className="ac-ok">{bankText(r)}</span> : <button type="button" className="ac-link" onClick={() => open("recon")}>{bankText(r)}</button>}</td>
           <td>{r.reqOpen ? <button type="button" className="ac-link" onClick={() => open("reqs")}>{r.reqOpen} รายการ</button> : "–"}</td>
           <td>{r.locked ? <><span className="ac-tag is-lock">ปิดแล้ว</span><span className="ac-s">{r.by}{r.at && ` · ${thDate(r.at)} ${r.at.slice(11)} น.`}</span></> : <span className="ac-tag is-open">เปิดอยู่</span>}</td>
-          <td className="r no-print"><button type="button" className="ac-btn" onClick={() => setSee(r)}>ดูรายละเอียด</button> {r.locked ? boss ? <button type="button" className="ac-btn" onClick={() => { setMsg(""); setAsk({ r, lock: false, why: "" }); }}>เปิดงวด</button> : <span className="ac-s">เปิดคืนได้เฉพาะผู้บริหาร</span> : r.period >= now ? <span className="ac-s">ปิดได้เมื่อจบเดือน</span> : <button type="button" className="ac-btn is-pri" disabled={!balanced(r)} onClick={() => { setMsg(""); setAsk({ r, lock: true, why: "" }); }}>ปิดงวด</button>}</td>
+          <td className="r no-print"><button type="button" className="ac-btn" onClick={() => setSee(r)}>ดูรายละเอียด</button> {r.locked ? r.yearClosed ? <span className="ac-s">ปิดบัญชีปีแล้ว</span> : boss ? <button type="button" className="ac-btn" onClick={() => { setMsg(""); setAsk({ r, lock: false, why: "" }); }}>เปิดงวด</button> : <span className="ac-s">เปิดคืนได้เฉพาะผู้บริหาร</span> : r.period >= now ? <span className="ac-s">ปิดได้เมื่อจบเดือน</span> : <button type="button" className="ac-btn is-pri" disabled={!balanced(r)} onClick={() => { setMsg(""); setAsk({ r, lock: true, why: "" }); }}>ปิดงวด</button>}</td>
         </tr>)}</tbody></table>}
 
       {see && !ask && <Modal open title={`งวด ${periodTh(see.period)}`} onClose={() => setSee(null)} footer={<button type="button" className="btn-soft" onClick={() => setSee(null)}>ปิดหน้าต่าง</button>}>
@@ -100,7 +100,76 @@ export function Periods() {
             : <><p>เปิดแล้วทุกคนที่ใช้แอปบัญชีจะลงและกลับรายการของเดือนนี้ได้อีกครั้ง งบและภาษีที่พิมพ์หรือยื่นไปแล้วอาจไม่ตรงกับระบบ</p><label className="ac-field"><span>เหตุผลที่เปิดงวด (เก็บในประวัติ)</span><input value={ask.why} onChange={(e) => setAsk({ ...ask, why: e.target.value })} placeholder="เช่น ลืมลงค่าไฟเดือน พ.ย." /></label><p className="ac-s">แก้เสร็จแล้วอย่าลืมกดปิดงวดอีกครั้ง</p></>}
           {msg && <p className="ac-err" role="alert">{msg}</p>}
         </div></Modal>}
+
+      <YearClose onDone={() => { reload(); reloadBoot(); }} />
     </div>
+  );
+}
+
+type YearRow = { year: number; ended: boolean; closed: { id: string; no: string; by: string | null; at: string; profit: number } | null };
+type YearState = { year: number; closed: { id: string; no: string; by: string | null; at: string } | null; nextClosed: boolean; can: boolean; retained: string; rev: number; exp: number; profit: number;
+  checks: { label: string; value: string; ok: boolean; must: boolean; go?: string }[]; lines: { account: string; name: string; dr: number; cr: number }[] };
+const be = (y: number) => y + 543;
+/** ปิดบัญชีสิ้นปี (ท้ายเมนู 1.2): ตรวจความพร้อม · ดูรายการที่จะลง · ปิด · ผู้บริหารยกเลิกได้ */
+function YearClose({ onDone }: { onDone: () => void }) {
+  const { c, boot, toast, open, showJournal } = useAcc();
+  const { data, err, reload } = useData<{ rows: YearRow[] }>("years", { c });
+  const boss = boot.me.role === "Global Admin";
+  const [y, setY] = useState<number | null>(null);
+  const [st, setSt] = useState<YearState | null>(null);
+  const [stErr, setStErr] = useState("");
+  const [undo, setUndo] = useState<{ year: number; no: string; why: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { if (y === null) return; setSt(null); setStErr(""); setMsg(""); accGet<YearState>("yearclose", { c, y: String(y) }).then(setSt).catch((e) => setStErr((e as Error).message)); }, [y, c]);
+  const done = () => { reload(); onDone(); };
+  const doClose = async () => { if (!st || busy) return; setBusy(true); setMsg(""); try { const r = await accPost<{ no?: string }>("year_close", { c, year: st.year }); toast(`ปิดบัญชีปี ${be(st.year)} แล้ว · ${r.no ?? ""}`); setY(null); done(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); } };
+  const doUndo = async () => { if (!undo || busy || !undo.why.trim()) return; setBusy(true); setMsg(""); try { await accPost("year_reopen", { c, year: undo.year, reason: undo.why }); toast(`ยกเลิกการปิดบัญชีปี ${be(undo.year)} แล้ว`); setUndo(null); done(); } catch (e) { setMsg((e as Error).message); } finally { setBusy(false); } };
+  const go = (id: string) => { setY(null); open(id); };
+  const tot = (k: "dr" | "cr") => (st ? st.lines.reduce((n, l) => n + l[k], 0) : 0);
+  return (
+    <section className="ac-card"><h3>ปิดบัญชีสิ้นปี</h3>
+      <p className="ac-note">โอนรายได้และค่าใช้จ่ายทั้งปีเข้าบัญชีกำไรสะสม ลงวันที่ 31 ธ.ค. แล้วล็อกทั้งปี · สินทรัพย์ หนี้สิน ทุน ยกไปปีใหม่เอง ไม่ต้องลงยอดยกมา · งบกำไรขาดทุนของปีที่ปิดแล้วยังดูได้ตามปกติ</p>
+      <Err msg={err} />
+      {!data ? <Loading /> : <div className="ac-scroll"><table className="ac-table">
+        <thead><tr><th>ปี</th><th>สถานะ</th><th className="r">กำไร (ขาดทุน) ที่โอน</th><th className="no-print" /></tr></thead>
+        <tbody>{data.rows.map((r) => <tr key={r.year}>
+          <td>{be(r.year)}</td>
+          <td>{r.closed ? <><span className="ac-tag is-lock">ปิดบัญชีแล้ว</span><span className="ac-s">{r.closed.by} · {thDate(r.closed.at)} {r.closed.at.slice(11)} น.</span></> : r.ended ? <span className="ac-tag is-warn">ยังไม่ปิดบัญชี</span> : <span className="ac-tag is-open">ปีปัจจุบัน</span>}</td>
+          <td className="r">{r.closed ? <button type="button" className="ac-link" onClick={() => showJournal(r.closed!.id)}>{fmt(r.closed.profit)} · {r.closed.no}</button> : "–"}</td>
+          <td className="r no-print">{r.closed ? <><button type="button" className="ac-btn" onClick={() => setY(r.year)}>ดูรายการ</button>{boss && <> <button type="button" className="ac-btn" onClick={() => { setMsg(""); setUndo({ year: r.year, no: r.closed!.no, why: "" }); }}>ยกเลิกการปิด</button></>}</>
+            : r.ended ? <button type="button" className="ac-btn is-pri" onClick={() => setY(r.year)}>ตรวจและปิดบัญชี</button> : <span className="ac-s">ปิดได้ตั้งแต่ 1 ม.ค. {be(r.year + 1)}</span>}</td>
+        </tr>)}</tbody></table></div>}
+
+      {y !== null && <Modal open title={`ปิดบัญชีสิ้นปี ${be(y)}`} onClose={() => setY(null)} footer={<><button type="button" className="btn-soft" onClick={() => setY(null)}>{st?.closed ? "ปิดหน้าต่าง" : "ยกเลิก"}</button>{st && !st.closed && <button type="button" className="btn-primary" disabled={!st.can || busy} onClick={doClose}>{busy ? "กำลังปิดบัญชี…" : `ยืนยันปิดบัญชีปี ${be(y)}`}</button>}</>}>
+        <div className="ac-stack">
+          <Err msg={stErr} />
+          {!st ? (!stErr && <Loading />) : <>
+            {st.closed && <p className="ac-note">ปิดแล้วโดย {st.closed.by} · {thDate(st.closed.at)} {st.closed.at.slice(11)} น. · <button type="button" className="ac-link" onClick={() => { setY(null); showJournal(st.closed!.id); }}>{st.closed.no}</button></p>}
+            {!st.closed && <table className="ac-table"><tbody>{st.checks.map((k) => <tr key={k.label}>
+              <td>{k.label}{!k.must && <span className="ac-s">ไม่บังคับ แต่ควรทำก่อนปิด</span>}</td>
+              <td className={k.ok ? "ac-ok" : k.must ? "ac-bad" : ""}>{k.value}</td>
+              <td className="r">{!k.ok && k.go && <button type="button" className="ac-link" onClick={() => go(k.go!)}>ไปแก้</button>}</td>
+            </tr>)}</tbody></table>}
+            <div className="ac-sum"><div><span>รายได้ทั้งปี</span><b>{fmt(st.rev)}</b></div><div><span>ค่าใช้จ่ายทั้งปี</span><b>{fmt(st.exp)}</b></div>
+              <div className="t"><span>{st.profit >= 0 ? "กำไร" : "ขาดทุน"}สุทธิ โอนเข้า {st.retained}</span><b className={st.profit >= 0 ? "ac-ok" : "ac-bad"}>{fmt(Math.abs(st.profit))}</b></div></div>
+            {st.lines.length ? <div className="ac-scroll"><table className="ac-table">
+              <thead><tr><th>บัญชี</th><th className="r">เดบิต</th><th className="r">เครดิต</th></tr></thead>
+              <tbody>{st.lines.map((l) => <tr key={l.account} className={l.account === st.retained ? "tot" : ""}><td><span className="ac-mono">{l.account}</span> {l.name}</td><td className="r">{l.dr ? fmt(l.dr) : ""}</td><td className="r">{l.cr ? fmt(l.cr) : ""}</td></tr>)}
+                <tr className="tot"><td>รวม</td><td className="r">{fmt(tot("dr"))}</td><td className="r">{fmt(tot("cr"))}</td></tr></tbody></table></div>
+              : <p className="ac-empty">ปีนี้ไม่มียอดรายได้หรือค่าใช้จ่าย ไม่ต้องปิดบัญชี</p>}
+            {!st.closed && st.lines.length > 0 && <p className="ac-s">ลงเป็นรายการ "ปิดบัญชีสิ้นปี" วันที่ {thDate(`${y}-12-31`)} · ทุกเดือนของปี {be(y)} จะถูกล็อก เอกสาร KIN Care ของปีนี้ที่เข้ามาทีหลังจะลงในเดือนปัจจุบัน · ยกเลิกได้เฉพาะผู้บริหาร</p>}
+            {msg && <p className="ac-err" role="alert">{msg}</p>}
+          </>}
+        </div></Modal>}
+
+      {undo && <Modal open title={`ยกเลิกการปิดบัญชีปี ${be(undo.year)}`} onClose={() => setUndo(null)} footer={<><button type="button" className="btn-soft" onClick={() => setUndo(null)}>ไม่ยกเลิก</button><button type="button" className="btn-primary" disabled={busy || !undo.why.trim()} onClick={doUndo}>ยืนยันยกเลิกการปิดบัญชี</button></>}>
+        <div className="ac-stack">
+          <p>ระบบกลับรายการ {undo.no} ลงวันที่ {thDate(`${undo.year}-12-31`)} รายได้และค่าใช้จ่ายของปีกลับมาเหมือนก่อนปิด · งวดทุกเดือนยังปิดอยู่ ให้เปิดเฉพาะเดือนที่ต้องแก้ที่ตารางด้านบน แก้เสร็จแล้วปิดงวดและปิดบัญชีปีอีกครั้ง</p>
+          <label className="ac-field"><span>เหตุผล (เก็บในประวัติ)</span><input value={undo.why} onChange={(e) => setUndo({ ...undo, why: e.target.value })} placeholder="เช่น ผู้สอบบัญชีให้ปรับค่าเสื่อมราคา ธ.ค." /></label>
+          {msg && <p className="ac-err" role="alert">{msg}</p>}
+        </div></Modal>}
+    </section>
   );
 }
 

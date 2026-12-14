@@ -90,14 +90,15 @@ const [NS0, NS1, NS2, NS3, NS4] = CATS.NS.subs.map((s) => s[0]);
 const [CR0, CR1, CR2] = CATS.CR.subs.map((s) => s[0]);
 const [PT0, PT1, PT2] = CATS.PT.subs.map((s) => s[0]);
 const EQ0 = CATS.EQ.subs[0][0];
-const room = (code: string, sub: string, name: string, day: number, month: number, promo: number, old: string) =>
-  item(code, sub, name, [R("วัน", day), R("เดือน", month), R("เดือน", promo, "โปรโมชัน")], old);
+/** week = ราคารายสัปดาห์ที่ตั้งเอง (ไม่ใส่ = รายวัน × 7) */
+const room = (code: string, sub: string, name: string, day: number, month: number, promo: number, old: string, week?: number) =>
+  item(code, sub, name, [R("วัน", day), R("เดือน", month), R("เดือน", promo, "โปรโมชัน"), ...(week ? [R("สัปดาห์", week)] : [])], old);
 
 /** ใบราคาเดิม (ใบอัตราค่าบริการ / ค่าบริการเพิ่มเติม / แพ็กเกจฟื้นฟู) พร้อมรหัสใหม่ · รหัสเดิม R1–R5, X01–X29, P01–P06 */
 export const DEFAULT_ITEMS: PriceItem[] = [
   room("RM-01", RM1, "ห้องรวม 6 ท่าน (Shared Room)", 2500, 43000, 35000, "R1"),
   room("RM-02", RM1, "ห้องคู่ (Twin Room)", 3000, 50000, 40000, "R2"),
-  room("RM-03", RM2, "ห้องเดี่ยว (Deluxe Room)", 3500, 57000, 47000, "R3"),
+  room("RM-03", RM2, "ห้องเดี่ยว (Deluxe Room)", 3500, 57000, 47000, "R3", 24000),
   room("RM-04", RM2, "ห้องเดี่ยว (Superior Room)", 4000, 71000, 58000, "R4"),
   room("RM-05", RM2, "ห้องเดี่ยว (Grand Suite Room)", 5000, 90000, 70000, "R5"),
   item("NS-01", NS0, "ค่าบริการอาหารทางสายยางสูตรมาตรฐาน พร้อมอุปกรณ์", [R("วัน", 500), R("เดือน", 12000), R("เดือน", 8000, "ยังไม่รวมอุปกรณ์")], "X01"),
@@ -154,7 +155,7 @@ export function setPrices(list: Omit<PriceItem, "group">[]) { current = sortItem
 export const priceList = () => current.filter((x) => x.active !== false);
 /**
  * ราคาห้องจากรหัสราคา (เช่น RM-02-D): ส่วนค่าห้อง (รวม VAT) ต่อหน่วย · ไม่ใช่ราคาห้อง = null
- *  รายสัปดาห์ = ค่าห้องรายวัน × 7 (ตามกติกาห้องพัก)
+ *  รายสัปดาห์ที่ตั้งราคาเอง = ส่วนค่าห้องของราคานั้น (ตั้งเอง หรือ 40%) ไม่เกินค่าห้องรายวัน × 7
  */
 export function roomPartByCode(code?: string): { part: number; unit: RateUnit; name: string } | null {
   if (!code || !/^RM-\d{2}-/.test(code)) return null;
@@ -163,24 +164,26 @@ export function roomPartByCode(code?: string): { part: number; unit: RateUnit; n
   const i = x.rates.findIndex((_, k) => rateCode(x, k) === code);
   if (i < 0) return null;
   const r = x.rates[i];
-  if (r.unit === "สัปดาห์") { const d = x.rates.find((y) => y.unit === "วัน"); return { part: Math.min(r.price, (d ? roomPartOf(d) * 7 : roomShareOf(r.price))), unit: r.unit, name: x.name }; }
   return { part: roomPartOf(r), unit: r.unit, name: x.name };
 }
 /** ชื่อที่ลงเอกสารเมื่อเลือกจากใบราคา */
 export const pickName = (x: PriceItem) => (x.cat === "RM" ? `บริการ${x.name}` : x.name);
 
-/** week = รายวัน × 7 เสมอ (ไม่ตั้งแยก กันสับสน · weekSet = false) · part = ส่วนค่าห้อง (มี VAT) ต่อหน่วย = 40% ของราคา หรือที่ตั้งเอง (สัปดาห์ = ค่าห้องรายวัน × 7 · เดือน = ของราคารายเดือนที่ใช้) */
+/**
+ * week = ราคารายสัปดาห์ที่ตั้งในใบราคา (weekSet) · ไม่ได้ตั้ง = รายวัน × 7 (14 ธ.ค. 2569 กลับมาให้ตั้งเองได้ เช่น Deluxe 24,000 แทน 24,500)
+ *  part = ส่วนค่าห้อง (มี VAT) ต่อหน่วย = 40% ของราคา หรือที่ตั้งเอง (สัปดาห์ไม่ได้ตั้ง = ค่าห้องรายวัน × 7 · เดือน = ของราคารายเดือนที่ใช้)
+ */
 type Room = { code: string; name: string; day: number; week: number; weekSet: boolean; month: number; promo: number; part: { วัน: number; สัปดาห์: number; เดือน: number } };
 const roomOf = (x: PriceItem): Room => {
   const p = (f: (r: Rate) => boolean) => x.rates.find(f)?.price ?? 0;
   const month = p((r) => r.unit === "เดือน" && !isPromo(r));
-  const day = p((r) => r.unit === "วัน"), week = p((r) => r.unit === "สัปดาห์");
+  const day = p((r) => r.unit === "วัน"), weekR = x.rates.find((r) => r.unit === "สัปดาห์");
   const promoR = x.rates.find((r) => r.unit === "เดือน" && isPromo(r)) ?? x.rates.find((r) => r.unit === "เดือน" && !isPromo(r));
   const partOf = (u: RateUnit, price: number) => { const r = x.rates.find((y) => y.unit === u); return Math.min(price, r?.room ?? roomShareOf(price)); };
   const promo = p((r) => r.unit === "เดือน" && isPromo(r)) || month;
-  void week; // ราคารายสัปดาห์ที่เคยตั้งในใบราคาไม่ใช้แล้ว: รายสัปดาห์ = รายวัน × 7
-  return { code: x.code, name: x.name, day, week: day * 7, weekSet: false, month, promo,
-    part: { วัน: partOf("วัน", day), สัปดาห์: partOf("วัน", day) * 7, เดือน: Math.min(promo, promoR?.room ?? roomShareOf(promo)) } };
+  const week = weekR?.price || day * 7;
+  return { code: x.code, name: x.name, day, week, weekSet: !!weekR?.price, month, promo,
+    part: { วัน: partOf("วัน", day), สัปดาห์: weekR?.price ? partOf("สัปดาห์", week) : partOf("วัน", day) * 7, เดือน: Math.min(promo, promoR?.room ?? roomShareOf(promo)) } };
 };
 /** ห้องพัก: ราคาปกติรายวัน/รายเดือน และราคาโปรโมชันรายเดือน */
 export const rooms = (): Room[] => priceList().filter((x) => x.cat === "RM").map(roomOf);
