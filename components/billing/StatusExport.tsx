@@ -4,6 +4,7 @@ import CsvIcon from "@/components/CsvIcon";
 import { Field, Modal, DateField } from "../ui";
 import { docDate, Invoice, isCN, isOpen, money, PAID, todayIso } from "@/lib/billing";
 import { serviceLinesCsv, serviceLinesRows } from "@/lib/exportsCsv";
+import { loadBranchCompany } from "@/lib/branches";
 import { useApp } from "@/lib/app";
 
 type Status = "open" | "paid" | "all";
@@ -42,11 +43,11 @@ export default function StatusExport({ open, onClose, list, contracts = [], bran
   }, [list, contracts, status, range, from, to, t]);
   const sumOf = (pick: (x: Invoice) => boolean) => out.lines.filter((l) => pick(l.x)).reduce((n, l) => n + l.alloc, 0);
   const people = (pick: (x: Invoice) => boolean) => new Set(out.lines.filter((l) => pick(l.x)).map((l) => l.x.who)).size;
-  const run = () => {
+  const run = async () => {
     if (!out.lines.length) return;
     const st = status === "open" ? "ค้างชำระ" : status === "paid" ? "ชำระครบแล้ว" : "ค้างชำระและชำระครบ";
     const when = out.from ? (out.from === out.to ? out.from : `${out.from}-ถึง-${out.to}`) : "ทุกวันที่";
-    const n = serviceLinesCsv(out.inv, contracts, branchOf, `การเงิน-${st}-${when}${scope ? `-${scope}` : ""}`, out.from, out.to);
+    const n = serviceLinesCsv(out.inv, contracts, branchOf, `การเงิน-${st}-${when}${scope ? `-${scope}` : ""}`, out.from, out.to, await loadBranchCompany());
     onClose(); toast(`ส่งออก${st}แล้ว ${n} รายการ`);
   };
   return (

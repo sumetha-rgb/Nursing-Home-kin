@@ -76,8 +76,9 @@ export const DocH = ({ children }: { children: ReactNode }) => <h3 className="do
 export const KV = ({ items }: { items: [string, ReactNode, boolean?][] }) => (
   <dl className="doc-kv">{items.map(([k, v, wide]) => <div key={k} className={wide ? "is-wide" : ""}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
 );
-export const Signs = ({ people }: { people: [string, string?][] }) => (
-  <div className="doc-sign">{people.map(([role, name], i) => <div key={i}><span className="line" /><b>( {name || "...................................."} )</b><small>{role}</small></div>)}</div>
+/** two = แถวละ 2 ช่อง (คู่สัญญาบน · พยานล่าง) */
+export const Signs = ({ people, two }: { people: [string, string?][]; two?: boolean }) => (
+  <div className={`doc-sign${two ? " is-two" : ""}`}>{people.map(([role, name], i) => <div key={i}><span className="line" /><b>( {name || "...................................."} )</b><small>{role}</small></div>)}</div>
 );
 export const DocFoot = ({ left, by }: { left: string; by?: string }) => (
   <footer className="doc-foot"><span>{left}</span><span>พิมพ์เมื่อ {nowTh()}{by ? ` โดย ${by}` : ""}</span></footer>
@@ -145,7 +146,8 @@ const Num = ({ n, children }: { n: string; children: ReactNode }) => <div classN
 const Fill = ({ v, w }: { v?: string | null; w?: string }) => <span className="doc-fill" style={w ? { minWidth: w } : undefined}>{blank(v) || " "}</span>;
 const Break = () => <div className="doc-break" aria-hidden="true" />;
 
-export function ContractDoc({ r, hn, bed, branch, terms, by, copy, chronic }: { r: string[]; hn?: string; bed?: string; branch?: DocBranch; terms?: string; by?: string; copy?: boolean; chronic?: string }) {
+/** seller = ชื่อคนที่ทำสัญญา (เซลล์/แคชเชียร์) · พิมพ์เป็นพยานคนที่สอง */
+export function ContractDoc({ r, hn, bed, branch, terms, by, copy, chronic, seller }: { r: string[]; hn?: string; bed?: string; branch?: DocBranch; terms?: string; by?: string; copy?: boolean; chronic?: string; seller?: string }) {
   usePriceList();
   const lines = contractLines(r);
   // ยอดต่อเดือนคิดแบบเดียวกับใบแจ้งหนี้ (รวม VAT ค่าห้อง) ให้สัญญาที่ลงนามตรงกับใบแจ้งหนี้และทะเบียนสัญญา
@@ -167,6 +169,8 @@ export function ContractDoc({ r, hn, bed, branch, terms, by, copy, chronic }: { 
   const extra = (terms ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
   const head = (title: string) => <><DocHead branch={branch} refs={[["เลขที่สัญญา", val(r[0])], ["HN", val(hn)]]} /><DocTitle title={title} /></>;
   const sign = (people: [string, string?][]) => <Signs people={people} />;
+  /** ลงนามท้ายสัญญา: บน = ผู้ว่าจ้าง + ผู้รับจ้าง · ล่าง = พยาน 2 คน (ซ้าย = ชื่อผู้ว่าจ้าง · ขวา = คนทำสัญญา) */
+  const signAll = <Signs two people={[["ผู้ว่าจ้าง ผู้รับบริการ ญาติ หรือผู้สนับสนุน", blank(r[3])], ["ผู้รับจ้าง หรือผู้แทนบริษัท"], ["พยาน", blank(r[3])], ["พยาน", blank(seller)]]} />;
   return (
     <Paper>
       {/* หน้า 1: คู่สัญญา ผู้รับบริการ ระยะเวลา และค่าบริการ */}
@@ -277,14 +281,14 @@ export function ContractDoc({ r, hn, bed, branch, terms, by, copy, chronic }: { 
       <Num n="5.3"><p>ทรัพย์สินแรกรับ</p><div className="doc-lines">{[0, 1, 2].map((k) => <span key={k} />)}</div></Num>
       <Num n="5.4"><p>เงื่อนไขอื่น ๆ เพิ่มเติม</p>{extra.length ? <ul className="doc-dash">{extra.map((x, i) => <li key={i}>{x}</li>)}</ul> : <div className="doc-lines">{[0, 1, 2].map((k) => <span key={k} />)}</div>}</Num>
       <p className="doc-indent">{ACCEPT}</p>
-      {sign([["ผู้ว่าจ้าง ผู้รับบริการ ญาติ หรือผู้สนับสนุน", blank(r[3])], ["ผู้รับจ้าง หรือผู้แทนบริษัท"], ["พยาน"], ["พยาน"]])}
+      {signAll}
 
       {/* หน้า 9: หนังสือยินยอมเปิดเผยข้อมูล */}
       <Break />
       {head("หนังสือแสดงความยินยอมให้เปิดเผยข้อมูลทางการพยาบาล")}
       <Num n="1."><p>ข้าพเจ้า <Fill v={r[3]} w="12em" /> เลขประจำตัวประชาชน <Fill v={idFmt(r[8]) === "-" ? "" : idFmt(r[8])} w="10em" /> ในฐานะผู้ว่าจ้าง ญาติ ผู้สนับสนุน หรือผู้มีอำนาจกระทำแทน เป็นผู้มีอำนาจกระทำแทนผู้รับบริการ เกี่ยวข้องเป็น <Fill v={r[11]} w="5em" /> ของผู้รับบริการ ชื่อ - นามสกุล <Fill v={r[2]} w="12em" /> เลขประจำตัวประชาชน <Fill v={idFmt(r[12]) === "-" ? "" : idFmt(r[12])} w="10em" /></p></Num>
       {CONSENT.map((x, i) => <Num key={i} n={`${i + 2}.`}>{x === "MARKETING" ? <p>ข้าพเจ้า ☐ ไม่ยินยอม ☐ ยินยอม {CONSENT_MARKETING.replace("ให้บริษัท", `ให้${legal}`)}</p> : <p>{x.replace(/บริษัท(?!ฯ)/, legal)}</p>}</Num>)}
-      {sign([["ผู้ว่าจ้าง ผู้รับบริการ ญาติ หรือผู้สนับสนุน", blank(r[3])], ["ผู้รับจ้าง หรือผู้แทนบริษัท"], ["พยาน"], ["พยาน"]])}
+      {signAll}
 
       {/* หน้า 10: ขั้นตอนไปโรงพยาบาลตามนัด และมาตรการเข้าเยี่ยม */}
       <Break />

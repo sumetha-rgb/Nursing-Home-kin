@@ -19,7 +19,7 @@ import PhysioCloseCourse, { CloseTarget } from "./PhysioCloseCourse";
 import { courseOpt, fillFromCourse, physioCourses } from "@/lib/priceList";
 import PickList from "../PickList";
 import { usePriceList } from "@/lib/usePrices";
-import { closedInfo, PhysioBoard, PhysioCase, PhysioHistory, schedText, teamText } from "@/lib/physio";
+import { closedInfo, courseExpired, courseLifeMonths, courseLifeText, PhysioBoard, PhysioCase, PhysioHistory, schedText, teamText } from "@/lib/physio";
 import { useShiftCfg } from "@/lib/shiftsClient";
 import { shiftOfHour } from "@/lib/shifts";
 import { fetchVitalDue, notifyIntake, notifyVitalDue, PresetKey, saveVitalPlan, suggestPlan, VITAL_ITEMS, VITAL_PRESETS, VitalKey, VitalPlan } from "@/lib/vitalPlan";
@@ -377,6 +377,19 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
     const s = (v: unknown) => (typeof v === "string" ? v : null);
     setRecT({ courseId: k.id, courseName: k.name, used: k.used, total: k.total, residentName: name, last: { cc: s(last.cc), dx: s(last.dx), pain: s(last.pain), mobility: s(last.mobility) } });
   };
+  /** ต่ออายุคอร์ส (ผู้จัดการสาขา/ผู้บริหาร) · เลือกวันที่ใช้ได้ถึงใหม่ + เหตุผล */
+  const canExtend = user?.role === "Branch Admin" || user?.role === "Global Admin";
+  const [extT, setExtT] = useState<{ id: string; name: string; from: string; until: string; why: string; busy?: boolean } | null>(null);
+  const plusMonths = (iso: string, m: number) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() + m); return d.toISOString().slice(0, 10); };
+  const todayIso = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+  const extend = async () => {
+    if (!extT || extT.busy) return;
+    if (!extT.why.trim()) return toast("กรุณาใส่เหตุผลที่ต่ออายุ");
+    if (!extT.until || extT.until < todayIso) return toast("วันที่ใช้ได้ถึงต้องไม่ก่อนวันนี้");
+    setExtT({ ...extT, busy: true });
+    try { await clinic({ op: "course_extend", courseId: extT.id, until: extT.until, reason: extT.why.trim() }); toast(`ต่ออายุคอร์สแล้ว · ${extT.name}`); setExtT(null); setBoard(null); reload(); }
+    catch (e) { toast((e as Error).message); setExtT((x) => (x ? { ...x, busy: false } : x)); }
+  };
   /** ปิดคอร์สที่ใช้ไปแล้วแต่ไม่ทำต่อ (ผู้จัดการสาขา/ผู้บริหาร) */
   const [closeT, setCloseT] = useState<CloseTarget | null>(null);
   /** ยกเลิกคอร์สที่ออกใบแล้วแต่ยังไม่ใช้ พร้อมยกเลิกใบ (ไม่คิดเงิน) · ผู้มีสิทธิ์ยกเลิกใบแจ้งหนี้ */
@@ -437,11 +450,14 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
       <div className="grid gap-3 md:grid-cols-2">{c.courses.map((k) => {
         const cl = k.status === "ปิดคอร์ส" ? closedInfo(k.name) : null;
         const left = k.total - k.used, all = cl ? cl.total : k.total || 1, dn = discN(k.id, k.used);
+        const life = left > 0 && !cl ? courseLifeText(k) : null, expired = left > 0 && courseExpired(k);
         // แถบสองสี: PT + OT ตามบันทึกจริง · ครั้งที่ใช้ที่ไม่มีบันทึกในหน้านี้ (เกิน 300 รายการ) นับเป็น PT
         return (
           <section key={k.id} className="profile-box">
-            <div className="flex items-start justify-between gap-3"><h4 className="!mb-0">{cl ? cl.base : k.name}</h4><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${k.status === "ปิดคอร์ส" ? "bg-red-50 text-red-800" : left <= 0 ? "bg-cream-200 text-gold-600" : left <= 2 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{k.status === "ปิดคอร์ส" ? "ปิดคอร์สแล้ว" : left <= 0 ? "ครบแล้ว" : `เหลือ ${left} ครั้ง`}</span></div>
+            <div className="flex items-start justify-between gap-3"><h4 className="!mb-0">{cl ? cl.base : k.name}</h4><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${k.status === "ปิดคอร์ส" ? "bg-red-50 text-red-800" : left <= 0 ? "bg-cream-200 text-gold-600" : expired ? "bg-red-50 text-red-800" : left <= 2 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{k.status === "ปิดคอร์ส" ? "ปิดคอร์สแล้ว" : left <= 0 ? "ครบแล้ว" : expired ? "หมดอายุ" : `เหลือ ${left} ครั้ง`}</span></div>
             <p className="mt-1 text-xs text-gold-500">ซื้อเมื่อ {k.at} · โดย {k.created_by ?? "-"}{k.price ? ` · ${money(k.price)} บาท · ${payText(k)}` : ""}</p>
+            {life && <p className={`pc-life is-${life.tone}`}><Icon name="clock" className="h-3.5 w-3.5" />{life.text}
+              {canExtend && k.expires_on && <button type="button" className="row-action" onClick={() => setExtT({ id: k.id, name: k.name, from: k.expires_on!, until: plusMonths(k.expires_on! < todayIso ? todayIso : k.expires_on!, 1), why: "" })}>ต่ออายุ</button>}</p>}
             <div className="pc-bar" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง${dn.map(([x, n]) => ` · ${DISC_TH[x]} ${n}`).join("")}`}>{dn.map(([x, n]) => <i key={x} className={`is-${x.toLowerCase()}`} style={{ width: `${Math.round((n / all) * 100)}%` }} />)}</div>
             <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{all} ครั้ง{dn.length ? <> · {dn.map(([x, n]) => <span key={x} className={`pc-key is-${x.toLowerCase()}`} title={DISC_TH[x]}>{x} {n}</span>)}</> : null}{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
             {cl && <div className="pc-closed">
@@ -455,7 +471,8 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
             </div>}
             {nOf(k.id) > 0 && <button type="button" className="row-action mt-2 inline-flex items-center gap-1" onClick={() => viewCourse(k.id)}><Icon name="doc" className="h-3.5 w-3.5" /> ดูบันทึกของคอร์สนี้ ({nOf(k.id)} ครั้ง)</button>}
             {left > 0 && k.price > 0 && <p className={`pk-pay mt-2 is-${!k.invoice_id ? "none" : k.paid ? "paid" : "open"}`}>{k.paid ? "✓ " : ""}{payText(k)}</p>}
-            {left > 0 && (canRecord ? <button className="btn-soft mt-3 w-full !py-2" onClick={() => openRec(k)}>บันทึกการฟื้นฟู (ใช้ 1 ครั้ง)</button>
+            {left > 0 && (expired ? <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">คอร์สหมดอายุแล้ว บันทึกการฟื้นฟูไม่ได้{canExtend ? " · กด ต่ออายุ ด้านบน" : " · แจ้งผู้จัดการสาขาให้ต่ออายุคอร์ส"}</p>
+              : canRecord ? <button className="btn-soft mt-3 w-full !py-2" onClick={() => openRec(k)}>บันทึกการฟื้นฟู (ใช้ 1 ครั้ง)</button>
                 : <p className="mt-3 rounded-lg bg-cream-50 px-3 py-2 text-xs text-gold-600">บันทึกได้เฉพาะทีมฟื้นฟู (นักกายภาพบำบัด · นักกิจกรรมบำบัด){k.therapist_name ? ` · ผู้รับผิดชอบ ${k.therapist_name}` : ""}</p>)}
             {canSell && k.used > 0 && left > 0 && <button type="button" className="row-action danger mt-2" onClick={() => setCloseT({ id: k.id, name: k.name, used: k.used, total: k.total, resident: name, billed: !!k.invoice_id,
               team: k.therapist_name ? teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }) : undefined })}>ปิดคอร์ส (ไม่ทำต่อ)</button>}
@@ -503,8 +520,20 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
           <Field label="จำนวนครั้ง"><input type="number" min={1} value={buy.total} onChange={(e) => setBuy({ ...buy, total: e.target.value })} /></Field>
           <Field label="ราคาคอร์ส (บาท)" required={!buy.free}><input type="number" min={0} value={buy.free ? "" : buy.price} disabled={buy.free} onChange={(e) => setBuy({ ...buy, price: e.target.value })} placeholder="เช่น 8000" />
             <p className="field-hint">บันทึกแล้วทีมฟื้นฟูเริ่มทำได้เลย · ถ้าจะเก็บเงินตอนนี้ กด &quot;บันทึกคอร์สและออกใบแจ้งหนี้&quot;</p></Field>
+          {Number(buy.total) > 0 && <p className="md:col-span-2 pc-life is-ok"><Icon name="clock" className="h-3.5 w-3.5" />คอร์ส {buy.total} ครั้ง มีอายุ {courseLifeMonths(Number(buy.total))} เดือน นับจากวันที่ตัดครั้งแรก · หมดอายุแล้วบันทึกต่อไม่ได้ จนกว่าผู้จัดการสาขาจะต่ออายุ</p>}
           {boss && <label className="md:col-span-2 flex items-center gap-2 text-sm text-gold-700"><input type="checkbox" className="!h-4 !w-4 !min-h-0" checked={buy.free} onChange={(e) => setBuy({ ...buy, free: e.target.checked })} /> ให้คอร์สนี้ฟรี (ระบุเหตุผล)</label>}
           {buy.free && <Field label="เหตุผลที่ให้ฟรี" required className="md:col-span-2"><input value={buy.why} onChange={(e) => setBuy({ ...buy, why: e.target.value })} placeholder="เช่น โปรโมชันเปิดสาขา, ทดลองครั้งแรก" /></Field>}
+        </div>}
+      </Modal>
+      <Modal open={!!extT} title="ต่ออายุคอร์ส" onClose={() => setExtT(null)}
+        footer={<><button type="button" className="btn-soft" disabled={extT?.busy} onClick={() => setExtT(null)}>ยกเลิก</button><button type="button" className="btn-primary" disabled={extT?.busy || !extT?.why.trim() || !extT?.until} onClick={extend}>{extT?.busy ? "กำลังบันทึก…" : "ต่ออายุ"}</button></>}>
+        {extT && <div className="space-y-4">
+          <p className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-700">{extT.name} · เดิมใช้ได้ถึง <b>{courseLifeText({ expires_on: extT.from })?.text.replace(/^ใช้ได้ถึง |^หมดอายุแล้ว \(|\)$/g, "")}</b></p>
+          <Field label="ใช้ได้ถึงวันที่" required>
+            <input type="date" min={todayIso} value={extT.until} onChange={(e) => setExtT({ ...extT, until: e.target.value })} />
+            <div className="mt-2 flex flex-wrap gap-2">{[1, 2, 3].map((m) => <button key={m} type="button" className="row-action" onClick={() => setExtT({ ...extT, until: plusMonths(extT.from < todayIso ? todayIso : extT.from, m) })}>+{m} เดือน</button>)}</div>
+          </Field>
+          <Field label="เหตุผลที่ต่ออายุ" required><input value={extT.why} onChange={(e) => setExtT({ ...extT, why: e.target.value })} placeholder="เช่น ผู้รับบริการเข้าโรงพยาบาล 1 เดือน" maxLength={200} /></Field>
         </div>}
       </Modal>
       <PhysioRecordModal target={recT} onClose={() => setRecT(null)} onSaved={() => { setRecT(null); reload(); }} />

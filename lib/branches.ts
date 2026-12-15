@@ -72,3 +72,12 @@ export function useBranchInfo(name?: string | null): BranchInfo | undefined {
   const key = name === undefined ? scope : name;
   return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => (key ? info[key] : undefined), () => undefined);
 }
+
+/** บริษัท (ชื่อนิติบุคคล) ของแต่ละสาขา · โหลดใหม่จากเซิร์ฟเวอร์ (ใช้ตอนส่งออกไฟล์) · ไม่พบ = ว่าง */
+export async function loadBranchCompany(): Promise<(branch: string) => string> {
+  try {
+    const d = await fetch("/api/branches", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)) as { branches?: { name: string; legal?: string }[] } | null;
+    const m = new Map((d?.branches ?? []).map((b) => [b.name, clean(b.legal)]));
+    return (b) => m.get(b) ?? info[b]?.legal ?? "";
+  } catch { return (b) => info[b]?.legal ?? ""; }
+}

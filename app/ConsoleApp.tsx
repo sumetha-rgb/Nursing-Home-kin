@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Login from "@/components/Login";
 import Shell from "@/components/Shell";
 import PasswordDialog from "@/components/PasswordDialog";
+import CsvCompanyAsk from "@/components/CsvCompanyAsk";
 import { AppProvider } from "@/lib/app";
 import { useSession } from "@/lib/session";
 import { can, hasConsole, residentsLite } from "@/lib/perms";
@@ -114,6 +115,7 @@ export default function Home() {
         <View />
       </Shell>
       <PasswordDialog open={pw} onClose={() => setPw(false)} />
+      <CsvCompanyAsk />
     </AppProvider>
   );
 }

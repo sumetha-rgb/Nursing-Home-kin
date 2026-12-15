@@ -4,6 +4,7 @@ import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { ACTION_GROUPS } from "@/lib/auditLabels";
 import { can, seesMoney } from "@/lib/perms";
 import { audit } from "@/lib/audit";
+import { seesAllBranches } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -50,8 +51,17 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const me = await currentUser(req);
   if (!me) return unauthorized();
-  if (!can(me, "audit")) return forbidden();
   const q = req.nextUrl.searchParams;
+  // ?maker=<id สัญญา> = ชื่อคนที่สร้างสัญญา (พิมพ์เป็นชื่อพยานในสัญญา) · ใช้สิทธิ์ดูสัญญา ไม่ต้องมีสิทธิ์ดูประวัติการใช้งาน
+  const maker = q.get("maker");
+  if (maker) {
+    if (!can(me, "contracts")) return forbidden();
+    const [x] = (await sql(`SELECT a.actor_name FROM audit_logs a JOIN contracts c ON c.id = a.record_id
+      WHERE a.area = 'contracts' AND a.action = 'create' AND a.record_id = $1 AND ($2::boolean OR c.branch_name = $3)
+      ORDER BY a.id LIMIT 1`, [maker, seesAllBranches(me.role), me.branch ?? ""])) as { actor_name: string | null }[];
+    return NextResponse.json({ name: x?.actor_name ?? "" });
+  }
+  if (!can(me, "audit")) return forbidden();
 
   const parts: string[] = [];
   const params: unknown[] = [];

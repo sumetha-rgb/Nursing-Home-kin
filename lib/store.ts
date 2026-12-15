@@ -267,6 +267,13 @@ export function useCrud(key: string, initial: string[][]) {
     addMany: (rs: string[][]) => { const its = rs.map((data) => ({ id: newId(), data })); local([...its, ...items]); sync(key, { op: "upsert", items: its }); },
     /** คืน Promise ผลการบันทึก (ใช้รอให้ server รับก่อนทำขั้นถัดไป เช่น อัปโหลดรูปหลักฐานหลังส่งงานสำเร็จ) */
     update: (i: number, r: string[]) => { const it = { ...items[i], data: r }; local(items.map((x, j) => (j === i ? it : x))); return sync(key, { op: "upsert", items: [it] }); },
+    /** แก้หลายแถวในครั้งเดียว (เช่น ออกรหัสสาขาใหม่ทั้งบริษัท) · เรียก update ซ้ำในลูปจะทับกันในเครื่อง */
+    updateMany: (changes: [number, string[]][]) => {
+      const m = new Map(changes);
+      const next = items.map((x, j) => (m.has(j) ? { ...x, data: m.get(j)! } : x));
+      local(next);
+      return sync(key, { op: "upsert", items: next.filter((_, j) => m.has(j)) });
+    },
     /** คืนฟังก์ชันกู้คืน (ปุ่ม "เลิกทำ" ในแจ้งเตือน): ใส่รายการเดิมกลับที่ตำแหน่งเดิมด้วยรหัสเดิม */
     remove: (i: number) => {
       const it = items[i];
@@ -304,15 +311,27 @@ export function useRecords<T extends { id: string | number }>(key: string, initi
   return [list, setList, { loaded, error }] as const;
 }
 
+/** ตัวถามก่อนส่งออก (components/CsvCompanyAsk ติดตั้งไว้ในหน้าระบบ) · คืน null = ยกเลิก · suffix ต่อท้ายชื่อไฟล์ */
+export type CsvPick = { rows: string[][]; suffix: string };
+type CsvAsk = (name: string, columns: string[], rows: string[][]) => Promise<CsvPick | null>;
+let csvAsk: CsvAsk | null = null;
+export const setCsvAsk = (f: CsvAsk | null) => { csvAsk = f; };
+
+/** ส่งออก CSV · ไฟล์ที่มีคอลัมน์ "สาขา" และข้อมูลมากกว่าหนึ่งบริษัท จะถามก่อนว่าเอาบริษัทไหน (ถ้าหน้านั้นติดตั้งตัวถามไว้) */
 export function downloadCsv(name: string, columns: string[], rows: string[][]) {
+  if (!csvAsk || !columns.includes("สาขา") || !rows.length) return writeCsv(name, columns, rows);
+  csvAsk(name, columns, rows).then((r) => { if (r) writeCsv(name + r.suffix, columns, r.rows); }, () => writeCsv(name, columns, rows));
+}
+
+function writeCsv(name: string, columns: string[], rows: string[][]) {
   // ค่าที่ขึ้นต้นด้วย = + @ หรือ - ตามด้วยตัวอักษร Excel จะตีความเป็นสูตร (CSV injection) · ใส่ ' นำหน้า
   const safe = (v: string) => (/^[=+@\t\r]/.test(v) || /^-[^\d.]/.test(v) ? `'${v}` : v);
   // ตัวเลขล้วนที่ขึ้นต้นด้วย 0 (เบอร์โทร รหัส) หรือยาว 12 หลักขึ้นไป (เลขบัตรประชาชน) Excel จะตัด 0 หน้า / แสดงเป็น 1.1E+12
   // เขียนเป็น ="0812345678" ให้ Excel และ Google Sheets อ่านเป็นข้อความ (เป็นตัวเลขล้วน จึงไม่ใช่สูตรอันตราย)
   const esc = (v: string) => {
     const s = String(v ?? "");
-    // วันที่แบบ 06-11-2569: Excel แปลงเป็นวันที่เองเฉพาะวันที่ ≤ 12 (กลายเป็น 6/11/2569 ปนกับ 30-10-2569) · บังคับเป็นข้อความให้เหมือนกันทุกแถว
-    if (/^(0\d+|\d{12,}|\d{2}-\d{2}-\d{4})$/.test(s)) return `"=""${s}"""`;
+    // วันที่แบบ 06-11-2569 หรือ 1/1/2570: Excel แปลงเป็นวันที่เองเฉพาะวันที่ ≤ 12 (ปนกับแถวที่เป็นข้อความ) · บังคับเป็นข้อความให้เหมือนกันทุกแถว
+    if (/^(0\d+|\d{12,}|\d{2}-\d{2}-\d{4}|\d{1,2}\/\d{1,2}\/\d{4})$/.test(s)) return `"=""${s}"""`;
     return `"${safe(s).replace(/"/g, '""')}"`;
   };
   const csv = "﻿" + [columns, ...rows].map((r) => r.map(esc).join(",")).join("\r\n");

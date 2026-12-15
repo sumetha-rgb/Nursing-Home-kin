@@ -21,7 +21,34 @@ export type PhysioCase = {
   recent: PhysioNote[];
   /** รหัสในใบราคาตอนซื้อ (PT-22-P) · ใช้หาความยาวต่อครั้งที่ซื้อ (courseMinutes) */
   price_code?: string | null;
+} & CourseLife;
+
+/**
+ * อายุคอร์ส (15 ธ.ค. 2569)
+ *  เฉพาะคอร์สที่ขาย (ปุ่มขายคอร์ส/ซื้อคอร์ส) · คอร์สที่ระบบสร้างจากแพ็กเกจในสัญญา/ใบรายเดือน (created_by "จากใบ…") ไม่มีวันหมดอายุ
+ *  1–10 ครั้ง = 3 เดือน · 11–20 ครั้ง = 4 เดือน · 21 ครั้งขึ้นไป = 6 เดือน · นับจากวันที่ตัดครั้งแรก (ตั้ง expires_on ตอนตัดครั้งแรก)
+ *  ใช้ได้ถึงวันที่ expires_on (รวมวันนั้น) · หมดแล้วตัดครั้ง/เช็คอินไม่ได้ · ผู้จัดการสาขา/ผู้บริหารต่ออายุได้พร้อมเหตุผล
+ *  คอร์สที่ตัดครั้งแรกไปก่อนเริ่มใช้กติกานี้ ไม่มีวันหมดอายุ
+ */
+export type CourseLife = {
+  /** วันสุดท้ายที่ใช้ได้ (YYYY-MM-DD) · null = ไม่มีวันหมดอายุ หรือยังไม่เริ่มนับ */
+  expires_on?: string | null;
+  /** ยังไม่ตัดครั้งแรก: อายุคอร์สกี่เดือนเมื่อเริ่มใช้ · null = คอร์สนี้ไม่มีวันหมดอายุ */
+  life?: number | null;
 };
+export const courseLifeMonths = (total: number) => (total <= 10 ? 3 : total <= 20 ? 4 : 6);
+/** วันนี้ตามเวลาไทย (YYYY-MM-DD) */
+const bkkToday = () => new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+const daysLeft = (iso: string) => Math.round((Date.parse(iso) - Date.parse(bkkToday())) / 864e5);
+export const courseExpired = (c: CourseLife) => !!c.expires_on && daysLeft(c.expires_on) < 0;
+/** ข้อความอายุคอร์ส · tone: ok / warn (เหลือไม่เกิน 14 วัน) / bad (หมดอายุ) · null = ไม่มีวันหมดอายุ */
+export function courseLifeText(c: CourseLife): { text: string; tone: "ok" | "warn" | "bad" } | null {
+  if (c.expires_on) {
+    const n = daysLeft(c.expires_on), d = new Date(c.expires_on + "T00:00:00Z").toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    return n < 0 ? { text: `หมดอายุแล้ว (${d})`, tone: "bad" } : { text: `ใช้ได้ถึง ${d}${n <= 14 ? ` · เหลือ ${n} วัน` : ""}`, tone: n <= 14 ? "warn" : "ok" };
+  }
+  return c.life ? { text: `อายุ ${c.life} เดือน นับจากวันที่ตัดครั้งแรก`, tone: "ok" } : null;
+}
 
 /**
  * ความยาวต่อครั้งตามที่ซื้อ (นาที) · null = ไม่ได้ระบุ เลือกได้อิสระ

@@ -44,18 +44,19 @@ export function serviceLinesRows(list: Invoice[], contracts: string[][], from = 
   // เรียงตาม HN (ไม่มี HN ไว้ท้าย) → ชื่อ → วันที่ออกใบ → เลขที่เอกสาร → ลำดับบรรทัด
   return out.sort((a, b) => (a.hn ? 0 : 1) - (b.hn ? 0 : 1) || a.hn.localeCompare(b.hn) || a.who.localeCompare(b.who, "th") || a.date.localeCompare(b.date) || a.no.localeCompare(b.no) || a.k - b.k);
 }
-export function serviceLinesCsv(list: Invoice[], contracts: string[][], branchOf: (x: Invoice) => string, name: string, from = "", to = "") {
+/** companyOf = บริษัท (ชื่อนิติบุคคล) ของสาขา · คอลัมน์ท้ายสุด = สาขา และบริษัท (15 ธ.ค. 2569) */
+export function serviceLinesCsv(list: Invoice[], contracts: string[][], branchOf: (x: Invoice) => string, name: string, from = "", to = "", companyOf: (branch: string) => string = () => "") {
   const today = todayIso();
-  // ลำดับคอลัมน์: วันที่ เลขที่เอกสาร สัญญา HN ผู้รับบริการ สาขา → ประเภทใบ → รายการ → ยอดในใบ → ช่วงบริการ → ยอดแยกภาษี → การชำระ
+  // ลำดับคอลัมน์: วันที่ เลขที่เอกสาร สัญญา HN ผู้รับบริการ → ประเภทใบ → รายการ → ยอดในใบ → ช่วงบริการ → ยอดแยกภาษี → การชำระ
   // เรียงตามวันที่ออกใบ → เลขที่ → ในใบเดียวกัน บรรทัดมี VAT ก่อน ไม่มี VAT ตามมา หักเงินที่รับไว้แล้วท้ายใบ
   const rows = serviceLinesRows(list, contracts, from, to)
     .sort((a, b) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no) || a.t - b.t || a.k - b.k)
     // ท้ายสุด: ใบที่ยังค้าง = ค้างมากี่วันนับจากวันที่ออกใบถึงวันนี้ (เหมือนป้าย "ค้างชำระ · N วัน" ในหน้าใบแจ้งหนี้) · ชำระครบแล้ว = ว่าง
-    .map(({ x, cells }) => [csvDate(x.date), x.no ?? "", x.contract || "", x.hn || "", x.who, branchOf(x), x.kind, ...cells, x.status, x.paidDate ? csvDate(x.paidDate) : "", payMethodOf(x), isOpen(x) ? String(ageOf(x, today)) : ""]);
-  downloadCsv(name, ["วันที่", "เลขที่เอกสาร", "สัญญา", "HN", "ชื่อผู้รับบริการ", "สาขา", "ประเภทใบ",
+    .map(({ x, cells }) => [csvDate(x.date), x.no ?? "", x.contract || "", x.hn || "", x.who, x.kind, ...cells, x.status, x.paidDate ? csvDate(x.paidDate) : "", payMethodOf(x), isOpen(x) ? String(ageOf(x, today)) : "", branchOf(x), companyOf(branchOf(x))]);
+  downloadCsv(name, ["วันที่", "เลขที่เอกสาร", "สัญญา", "HN", "ชื่อผู้รับบริการ", "ประเภทใบ",
     "รหัสสินค้า", "รายการ", "หมวดในใบเสร็จ", "จำนวน", "ยอดในใบ (รวม VAT)", "ประเภทภาษี", "ช่วงบริการ เริ่ม", "ช่วงบริการ สิ้นสุด", "วันทั้งหมดของช่วงบริการ", "วันที่อยู่ในช่วงที่เลือก",
     ...["มูลค่าที่มี VAT (ก่อน VAT)", "VAT 7%", "มูลค่าที่ไม่มี VAT", "รวม (รวม VAT)"].map((h) => (from ? `${h} ในช่วงที่เลือก` : h)),
-    "ชำระแล้วของรายการ (รวม VAT)", "ค้างชำระของรายการ (รวม VAT)", "สถานะ", "วันที่รับชำระ", "ชำระด้วย", "ค้างชำระ (วัน)"], rows);
+    "ชำระแล้วของรายการ (รวม VAT)", "ค้างชำระของรายการ (รวม VAT)", "สถานะ", "วันที่รับชำระ", "ชำระด้วย", "ค้างชำระ (วัน)", "สาขา", "บริษัท"], rows);
   return rows.length;
 }
 
@@ -107,9 +108,11 @@ export function debtorsOf(list: Invoice[], branchOf: (x: Invoice) => string, tod
   }
   return { open, debtors: [...map.values()].sort((a, b) => b.oldest - a.oldest || b.total - a.total) };
 }
-export function debtorsCsv(debtors: Debtor[], name: string) {
-  downloadCsv(name, ["ผู้รับบริการ", "HN", "สาขา", "ผู้ชำระ", "ใบค้าง", ...AGE_BUCKETS.map((b) => b.t), "รวมค้าง", "ค้างนานสุด (วัน)"],
-    debtors.map((d) => [d.who, d.hn || "", d.branch, d.payer, String(d.docs.length), ...AGE_BUCKETS.map((b) => money(d.by[b.k])), money(d.total), String(d.oldest)]));
+/** วันที่ออกใบที่ค้างนานสุดเป็นคอลัมน์แรก · ท้ายสุด = สาขา และบริษัท (15 ธ.ค. 2569) */
+export function debtorsCsv(debtors: Debtor[], name: string, companyOf: (branch: string) => string = () => "") {
+  const first = (d: Debtor) => d.docs.map((x) => x.x.date.slice(0, 10)).sort()[0] ?? "";
+  downloadCsv(name, ["วันที่ออกใบที่ค้างนานสุด", "ผู้รับบริการ", "HN", "ผู้ชำระ", "ใบค้าง", ...AGE_BUCKETS.map((b) => b.t), "รวมค้าง", "ค้างนานสุด (วัน)", "สาขา", "บริษัท"],
+    debtors.map((d) => [first(d) ? csvDate(first(d)) : "", d.who, d.hn || "", d.payer, String(d.docs.length), ...AGE_BUCKETS.map((b) => money(d.by[b.k])), money(d.total), String(d.oldest), d.branch, companyOf(d.branch)]));
   return debtors.length;
 }
 

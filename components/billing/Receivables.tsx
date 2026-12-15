@@ -5,6 +5,7 @@ import Icon from "../Icon";
 import { DataTable, Section } from "../ui";
 import { balanceOf, bahtText, docDate, Invoice, money, todayIso } from "@/lib/billing";
 import { AGE_BUCKETS, BucketKey, bucketOf, Debtor, debtorsCsv, debtorsOf } from "@/lib/exportsCsv";
+import { loadBranchCompany } from "@/lib/branches";
 import { payChannels } from "@/lib/contractText";
 import { DocBranch, DocFoot, DocHead, DocTitle, KV, longDate, Paper, PrintModal, Signs } from "../print/Docs";
 
@@ -27,7 +28,7 @@ export default function Receivables({ list, branchOf, branchInfo, by }: { list: 
   const multi = new Set(debtors.map((d) => d.branch)).size > 1;
   const r2 = (n: number) => (n ? money(n) : "-");
 
-  const exportCsv = () => debtorsCsv(debtors, `ลูกหนี้ตามอายุหนี้-${today}`);
+  const exportCsv = async () => debtorsCsv(debtors, `ลูกหนี้ตามอายุหนี้-${today}`, await loadBranchCompany());
 
   if (!open.length) return null;
   return (

@@ -10,7 +10,7 @@ import RehabEval from "./RehabEval";
 import PhotoPicker from "../PhotoPicker";
 import PhysioRecordModal, { RecordTarget, stampFor, testPhoto } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
-import { addDays, inCase, timeOn, whoOn } from "@/lib/physio";
+import { addDays, courseExpired, courseLifeText, inCase, timeOn, whoOn } from "@/lib/physio";
 import { addMonth, DAY_FULL, DAY_TH, dayLabel, dowOf, monthCells, monthLabel, projectDates, WEEK, leftOf, loadOf, onDate, PAY_TEXT, payOf, PhysioBoard, PhysioCase, PhysioHistory, PhysioVisit, photoUrl, schedOf, vitalsText, weekDates } from "@/lib/physio";
 
 export type PhysioView = "ptoday" | "pweek" | "pcases";
@@ -151,12 +151,14 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
     const step = dn && !v ? 3 : v ? 2 : 1;
     // เช็คอินได้เฉพาะนัดวันนี้ที่ตัวเองเป็นคนทำ · ไม่ใช่ = บอกนัดถัดไปของตัวเองแทนปุ่ม
     const todayMine = onDate(schedOf(c), tIso) && myDay(c, tIso);
+    // อายุคอร์ส: หมดอายุแล้วเช็คอิน/บันทึกไม่ได้ (ผู้จัดการสาขาต่ออายุได้ที่ระบบจัดการ)
+    const life = left > 0 ? courseLifeText(c) : null, expired = left > 0 && courseExpired(c);
     return (
       <li key={c.id} className={`pk-card ${dn && !v ? "is-done" : ""} ${v ? "is-live" : ""}`}>
         <div className="pk-top">
           {opts.time && <span className="pk-time">{timeOn(c, tIso) || "--:--"}</span>}
           <div className="pk-who"><b>{c.resident_name}{cover && <em className="pk-cover">ทำแทน</em>}</b><small>{c.branch_name !== user.branch && <em className="pk-away">📍 {c.branch_name}</em>}{c.room ? `ห้อง ${c.room}${c.bed ? ` · เตียง ${c.bed}` : ""}` : "ยังไม่มีห้อง"}{opts.who ? ` · ${c.therapist_name ?? "ยังไม่มีผู้รับผิดชอบ"}` : ""}</small></div>
-          {dn ? <span className="pk-st is-done">✓ {dn.at}</span> : left <= 2 ? <span className="pk-st is-warn">เหลือ {left}</span> : null}
+          {dn ? <span className="pk-st is-done">✓ {dn.at}</span> : expired ? <span className="pk-st is-warn">หมดอายุ</span> : left <= 2 ? <span className="pk-st is-warn">เหลือ {left}</span> : null}
         </div>
         {dn && !v
           ? <p className="pk-meta"><b className="pk-donetxt">✓ ทำแล้ว</b> · ครั้งที่ {c.used}/{c.total} · บันทึก {dn.at} น.{dn.author && dn.author !== user.name ? ` โดย ${dn.author}` : ""}</p>
@@ -166,12 +168,13 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
         </ol>}
         {last && <p className="pk-last">ครั้งก่อน {last.at.slice(0, 5)}: {[last.pain ? `ปวด ${last.pain}` : "", last.mobility ?? ""].filter(Boolean).join(" · ") || "-"}{last.plan ? <><br />แผน: {last.plan}</> : null}</p>}
         {c.recent.length > 1 && c.recent.some((n) => n.pain) && <p className="pk-trend">ความปวด {c.recent.slice().reverse().map((n) => n.pain || "–").join(" → ")}</p>}
+        {life && life.tone !== "ok" && <p className={`pc-life is-${life.tone}`}>{life.text}{expired ? " · บันทึกไม่ได้ แจ้งผู้จัดการสาขาให้ต่ออายุคอร์ส" : ""}</p>}
         {payOf(c) !== "free" && <p className={`pk-pay is-${payOf(c)}`}>{payOf(c) === "paid" ? "✓ " : ""}{PAY_TEXT[payOf(c)]}</p>}
         {v ? <>
             <p className="pk-live"><i aria-hidden />เช็คอินแล้ว {v.at} น.<button type="button" onClick={() => setZoom(photoUrl(v.id, "checkin"))}>ดูรูป</button></p>
             <button type="button" className="btn-primary pk-go" onClick={() => open(c, v)}>บันทึกครั้งนี้ (ถ่ายรูปงาน)</button>
             <button type="button" className="pk-again" onClick={() => cancelIn(c, v)}>ยกเลิกเช็คอิน</button>
-          </> : left > 0 && !dn && todayMine && <button type="button" className="btn-primary pk-go" onClick={() => setCi({ c, photo: "" })}><Icon name="camera" className="h-5 w-5" /> เช็คอิน (ถ่ายรูปข้างเตียง)</button>}
+          </> : left > 0 && !dn && todayMine && !expired && <button type="button" className="btn-primary pk-go" onClick={() => setCi({ c, photo: "" })}><Icon name="camera" className="h-5 w-5" /> เช็คอิน (ถ่ายรูปข้างเตียง)</button>}
         {opts.time && !dn && !v && left > 0 && myDay(c, tIso) && reqBox(c, tIso)}
         {c.used > 0 && (dn && !v
           ? <button type="button" className="btn-soft pk-detail" onClick={() => openHist(c)}>ดูรายละเอียดที่บันทึก</button>

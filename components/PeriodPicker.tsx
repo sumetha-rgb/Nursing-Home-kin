@@ -2,6 +2,7 @@
 /**
  * ตัวเลือกช่วงเวลาแบบปฏิทิน (ใช้ซ้ำได้ทุกหน้า)
  *  MonthPicker = ปุ่มไอคอนปฏิทิน → ตารางเลือกเดือน 12 เดือน (เปลี่ยนปีได้ · ปี พ.ศ.)
+ *  MonthRangePicker = ปุ่มปฏิทิน → ปุ่มลัด (เดือนนี้ · 3/6 เดือน · ปีนี้ · ปีที่แล้ว) · ตาราง 12 เดือน แตะเดือนเริ่ม → เดือนสิ้นสุด → "ใช้ช่วงนี้"
  *  RangePicker = ปุ่มปฏิทิน → ปุ่มลัด (ใช้ทันที) · ปฏิทินรายวัน คลิกวันเริ่ม → วันสิ้นสุด → "ใช้ช่วงนี้" · แท็บทั้งเดือน (months)
  *  ใช้ทุกหน้าที่เลือกช่วงวันที่: ภาพรวมและรายงาน · รายได้ตาม BU · รับเงินแยกตามบัญชี
  *  ค่าทั้งหมดเป็น YYYY-MM / YYYY-MM-DD (ค.ศ.) · แสดงผลเป็นภาษาไทย ปี พ.ศ.
@@ -21,7 +22,7 @@ export const spanTh = (a: string, b: string) => (a === b ? dTh(a) : a.slice(0, 7
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1;
 
 /** กล่องลอยใต้ปุ่ม · กดนอกกล่องหรือ Esc เพื่อปิด */
-function Pop({ onClose, children, label }: { onClose: () => void; children: React.ReactNode; label: string }) {
+function Pop({ onClose, children, label, right = false }: { onClose: () => void; children: React.ReactNode; label: string; right?: boolean }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", k);
@@ -29,7 +30,7 @@ function Pop({ onClose, children, label }: { onClose: () => void; children: Reac
   }, [onClose]);
   return <>
     <button type="button" aria-label="ปิด" className="fixed inset-0 z-40 cursor-default" onClick={onClose} />
-    <div role="dialog" aria-label={label} className="pp-pop">{children}</div>
+    <div role="dialog" aria-label={label} className={`pp-pop${right ? " is-right" : ""}`}>{children}</div>
   </>;
 }
 
@@ -56,6 +57,77 @@ export function MonthPicker({ value, onChange, active = true, max = todayBkk().s
             return <button key={m} type="button" disabled={future} aria-pressed={sel} className={`${sel ? "is-sel" : ""} ${m === todayBkk().slice(0, 7) ? "is-now" : ""}`}
               onClick={() => { onChange(m); setOpen(false); }}>{t}</button>;
           })}
+        </div>
+      </Pop>}
+    </span>
+  );
+}
+
+/** ข้อความช่วงเดือน: "ธันวาคม 2569" · "ต.ค. – ธ.ค. 69" · "พ.ย. 68 – ก.พ. 69" */
+const shMon = (m: string) => TH_SH[Number(m.slice(5, 7)) - 1];
+const yy = (m: string) => String(Number(m.slice(0, 4)) + 543).slice(2);
+export const monthSpanTh = (a: string, b: string) => (a === b ? monthTh(a) : a.slice(0, 4) === b.slice(0, 4) ? `${shMon(a)} – ${shMon(b)} ${yy(b)}` : `${shMon(a)} ${yy(a)} – ${shMon(b)} ${yy(b)}`);
+const addMonths = (m: string, n: number) => iso(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1).slice(0, 7);
+const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)) + 1;
+
+/**
+ * เลือกช่วงเดือน (YYYY-MM ถึง YYYY-MM) · ปุ่มลัดกดแล้วใช้ทันที · หรือแตะเดือนเริ่มแล้วแตะเดือนสิ้นสุดในตาราง 12 เดือน
+ *  แตะเดือนเดียวกันสองครั้ง = เดือนเดียว · right = กล่องชิดขวาของปุ่ม (ปุ่มอยู่ขวาของจอ)
+ */
+export function MonthRangePicker({ from, to, onChange, max = todayBkk().slice(0, 7), right = false, ariaLabel = "ช่วงเดือน" }: {
+  from: string; to: string; onChange: (from: string, to: string) => void; max?: string; right?: boolean; ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [a, setA] = useState(from), [b, setB] = useState<string | null>(to);
+  const [hover, setHover] = useState<string | null>(null);
+  const [year, setYear] = useState(Number(to.slice(0, 4)));
+  useEffect(() => { if (open) { setA(from); setB(to); setYear(Number(to.slice(0, 4))); setHover(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const now = todayBkk().slice(0, 7), y0 = now.slice(0, 4);
+  const Q = [
+    { k: "m", t: "เดือนนี้", from: now, to: now },
+    { k: "p", t: "เดือนก่อน", from: addMonths(now, -1), to: addMonths(now, -1) },
+    { k: "3", t: "3 เดือนล่าสุด", from: addMonths(now, -2), to: now },
+    { k: "6", t: "6 เดือนล่าสุด", from: addMonths(now, -5), to: now },
+    { k: "y", t: "ปีนี้", from: `${y0}-01`, to: now },
+    { k: "ly", t: "ปีที่แล้ว", from: `${Number(y0) - 1}-01`, to: `${Number(y0) - 1}-12` },
+  ];
+  const hit = Q.find((x) => x.from === from && x.to === to);
+  const end = b ?? hover ?? a;
+  const lo = a <= end ? a : end, hi = a <= end ? end : a;
+  const click = (m: string) => {
+    if (b !== null) { setA(m); setB(null); return; }
+    if (m < a) { setB(a); setA(m); } else setB(m);
+  };
+  const apply = (f: string, e: string) => { onChange(f, e); setOpen(false); };
+  const n = monthsBetween(from, to);
+  const text = `${hit && n > 1 ? `${hit.t} · ` : ""}${monthSpanTh(from, to)}${n > 1 ? ` · ${n} เดือน` : ""}`;
+  const maxY = Number(max.slice(0, 4));
+  return (
+    <span className="ppk">
+      <button type="button" className="pp-btn is-on" aria-haspopup="dialog" aria-expanded={open} aria-label={`${ariaLabel}: ${text}`} onClick={() => setOpen(!open)}>
+        <Icon name="calendar" className="h-4 w-4 shrink-0" /><span className="pp-txt">{text}</span><i aria-hidden="true">▾</i>
+      </button>
+      {open && <Pop label="เลือกช่วงเดือน" right={right} onClose={() => setOpen(false)}>
+        <div className="pp-quick">
+          {Q.filter((x) => x.from <= max).map((x) => <button key={x.k} type="button" aria-pressed={hit?.k === x.k} onClick={() => apply(x.from, x.to > max ? max : x.to)}>{x.t}</button>)}
+        </div>
+        <div className="pp-head">
+          <button type="button" className="pp-nav" aria-label="ปีก่อน" onClick={() => setYear(year - 1)}>‹</button>
+          <b>ปี {year + 543}</b>
+          <button type="button" className="pp-nav" aria-label="ปีถัดไป" disabled={year >= maxY} onClick={() => setYear(year + 1)}>›</button>
+        </div>
+        <div className="pp-months is-range" onMouseLeave={() => setHover(null)}>
+          {TH_SH.map((t, i) => {
+            const m = `${year}-${String(i + 1).padStart(2, "0")}`, inR = m >= lo && m <= hi;
+            return <button key={m} type="button" disabled={m > max} aria-pressed={inR} onClick={() => click(m)} onMouseEnter={() => b === null && setHover(m)}
+              aria-label={`${monthTh(m)}${m === lo ? " เดือนเริ่ม" : ""}${m === hi ? " เดือนสิ้นสุด" : ""}`}
+              className={`${inR ? "in" : ""} ${m === lo || m === hi ? "is-sel" : ""} ${m === now ? "is-now" : ""}`}>{t}</button>;
+          })}
+        </div>
+        <p className="pp-sum">{b !== null ? <><b>{monthSpanTh(lo, hi)}</b> · {monthsBetween(lo, hi)} เดือน</> : <>แตะเดือนสิ้นสุด (แตะเดือนเดิมซ้ำ = เดือนเดียว) · เริ่ม <b>{monthTh(a)}</b></>}</p>
+        <div className="pp-foot">
+          <button type="button" className="btn-soft !min-h-0 !py-1.5 !text-sm" onClick={() => setOpen(false)}>ยกเลิก</button>
+          <button type="button" className="btn-primary !min-h-0 !py-1.5 !text-sm" disabled={b === null} onClick={() => apply(lo, hi)}>ใช้ช่วงนี้</button>
         </div>
       </Pop>}
     </span>

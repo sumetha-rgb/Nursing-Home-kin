@@ -1456,6 +1456,8 @@ button.room-card:hover:not(.is-full):not(.is-closed) { border-color:#c9a96a; box
 .doc-sign { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:26px 32px; margin-top:36px; text-align:center; break-inside:avoid; }
 .doc-sign .line { display:block; border-bottom:1px solid #1f1a12; height:32px; margin-bottom:6px; }
 .doc-sign b { display:block; font-weight:500; } .doc-sign small { color:#5d5241; font-size:.84em; }
+/* ท้ายสัญญา: แถวละ 2 ช่อง บน = ผู้ว่าจ้าง + ผู้รับจ้าง · ล่าง = พยาน 2 คน (15 ธ.ค. 2569) */
+.doc-sign.is-two { grid-template-columns:repeat(2,minmax(0,1fr)); gap:30px 64px; }
 /* เอกสารการมัดจำค่าห้องพัก (ตามแบบฟอร์มกระดาษ) */
 .dep-head { display:grid; grid-template-columns:auto 1fr; gap:14px; align-items:center; text-align:center; padding-bottom:10px; }
 .dep-head > div { padding-right:60px; } .dep-head b { display:block; font-size:1.22em; font-weight:700; line-height:1.4; } .dep-head span { display:block; font-size:.9em; color:#3a3226; }
@@ -6491,3 +6493,99 @@ button.tw-pill:hover { border-color:#d3bb8c; background:#fff; }
 @media (max-width:640px) {
   .ac-table td:not(.r):not(:has(input, select, button)) { min-width:8em; }
 }
+
+/* อายุคอร์สทีมฟื้นฟู (15 ธ.ค. 2569): ใช้ได้ถึง / เหลือไม่เกิน 14 วัน / หมดอายุ · ปุ่มต่ออายุอยู่ท้ายบรรทัด */
+.pc-life { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:6px; font-size:12.5px; color:#5d5241; }
+.pc-life.is-warn { color:#8a5a00; font-weight:500; }
+.pc-life.is-bad { color:#b42318; font-weight:600; }
+.pc-life .row-action { margin-left:auto; }
+
+/* คอร์สทีมฟื้นฟู (แดชบอร์ด): ช่วงเดือนของไฟล์ CSV */
+/* ช่วงเดือน (components/PeriodPicker MonthRangePicker) · เดือนในช่วงเป็นสีอ่อน หัว-ท้ายเป็นสีทึบ · กล่องชิดขวาเมื่อปุ่มอยู่ขวาของจอ */
+.pp-pop.is-right { left:auto; right:0; }
+@media (max-width:640px) { .pp-pop.is-right { left:12px; right:12px; } }
+.pp-months.is-range button.in { background:#F4EBD7; border-color:#E6D7B8; }
+.pp-months.is-range button.is-sel { background:#8B6E3E; border-color:#8B6E3E; color:#fff; font-weight:600; }
+
+/* บริษัทและสาขา (components/views/Admin Branches) · แบบ B: สีประจำบริษัท (--co) · ตัวเลขใหญ่ · กดรูปตาแล้วสาขาเป็นการ์ดย่อย */
+.cb-notice { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:16px; padding:12px 16px; border-radius:12px; background:#fbf6ea; border:1px solid #eadcbc; color:#6b5634; font-size:13.5px; }
+.cb-notice p { flex:1; min-width:220px; margin:0; }
+.cb-list { display:flex; flex-direction:column; gap:16px; }
+.cb-row { --co:#8b6e3e; background:#fff; border:1px solid #ece3d3; border-radius:20px; overflow:hidden; }
+.cb-row.is-open { border-color:color-mix(in srgb, var(--co) 35%, #fff); box-shadow:0 12px 30px -18px color-mix(in srgb, var(--co) 60%, transparent); }
+.cb-head { display:flex; }
+.cb-strip { width:150px; flex-shrink:0; box-sizing:border-box; padding:20px; background:var(--co); color:#fff; display:flex; flex-direction:column; justify-content:space-between; gap:16px; }
+.cb-strip span { display:flex; flex-direction:column; }
+.cb-strip small { font-size:11px; opacity:.85; }
+.cb-strip b { font:700 20px/1.2 ui-monospace,monospace; letter-spacing:.02em; }
+.cb-main { flex:1; min-width:0; display:flex; align-items:center; gap:24px; padding:20px 24px; }
+.cb-title { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; background:none; border:0; padding:0; cursor:pointer; }
+.cb-title b { font-size:20px; font-weight:700; color:#2f2416; }
+.cb-title small { font-size:13px; color:#9a8a6e; line-height:1.5; }
+.cb-title:hover b { color:var(--co); }
+.cb-stats { display:flex; }
+.cb-stats span { display:flex; flex-direction:column; align-items:center; padding:0 20px; min-width:56px; }
+.cb-stats span + span { border-left:1px solid #f0e8da; }
+.cb-stats b { font-size:28px; font-weight:700; line-height:1.15; color:#2f2416; }
+.cb-stats .is-good b { color:#2f6b45; }
+.cb-stats small { font-size:12px; color:#9a8a6e; white-space:nowrap; }
+.cb-tools { display:flex; align-items:center; gap:6px; }
+.cb-eye { display:grid; place-items:center; width:52px; height:52px; border-radius:50%; border:1px solid #e2d6c0; background:#fbf7ef; color:#73592f; }
+.cb-eye:hover, .cb-row.is-open .cb-eye { background:var(--co); border-color:var(--co); color:#fff; }
+.cb-edit { display:grid; place-items:center; width:44px; height:44px; border-radius:12px; border:0; background:none; color:#a3937a; }
+.cb-edit:hover { background:#f5f1ea; color:#73592f; }
+.cb-edit.is-blank { visibility:hidden; }
+.cb-body { border-top:1px solid color-mix(in srgb, var(--co) 18%, #fff); background:color-mix(in srgb, var(--co) 5%, #fff); padding:20px 24px 22px; display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; }
+.cb-card { background:#fff; border:1px solid color-mix(in srgb, var(--co) 14%, #fff); border-radius:14px; padding:16px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+.cb-card-top { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.cb-code { font:500 12.5px ui-monospace,monospace; color:var(--co); }
+.cb-card-name { font-size:16px; font-weight:700; color:#2f2416; }
+.cb-card-sub { font-size:12px; color:#9a8a6e; margin-top:-4px; }
+.cb-card-beds { font-size:13px; color:#7a6a52; }
+.cb-card-beds b { color:#2f2416; }
+.cb-bar { display:block; height:6px; border-radius:9px; background:color-mix(in srgb, var(--co) 12%, #fff); overflow:hidden; }
+.cb-bar i { display:block; height:100%; border-radius:9px; background:var(--co); }
+.cb-card-acts { display:flex; align-items:center; gap:6px; margin-top:4px; }
+.cb-view { flex:1; display:flex; align-items:center; justify-content:center; gap:6px; min-height:38px; border-radius:10px; border:1px solid color-mix(in srgb, var(--co) 25%, #fff); background:#fff; color:var(--co); font-size:13px; }
+.cb-view:hover { background:var(--co); border-color:var(--co); color:#fff; }
+.cb-add { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-height:170px; border:1.5px dashed color-mix(in srgb, var(--co) 40%, #fff); border-radius:14px; background:none; color:var(--co); font-size:14px; }
+.cb-add span { font-size:28px; line-height:1; }
+.cb-add:hover { background:#fff; }
+.cb-empty { margin:0; font-size:13px; color:#a3937a; }
+.cb-del { justify-self:start; align-self:end; }
+@media (max-width:1100px) { .cb-stats span { padding:0 12px; } .cb-stats b { font-size:22px; } }
+@media (max-width:760px) {
+  .cb-head { flex-direction:column; }
+  .cb-strip { width:auto; flex-direction:row; align-items:center; padding:12px 16px; }
+  .cb-strip span { flex-direction:row; align-items:baseline; gap:8px; }
+  .cb-main { flex-wrap:wrap; gap:14px; padding:14px 16px 16px; }
+  .cb-title { flex:1 1 0; min-width:0; }
+  .cb-eye { width:44px; height:44px; }
+  .cb-edit { width:40px; height:40px; }
+  .cb-title b { font-size:18px; }
+  .cb-tools { order:2; flex-shrink:0; }
+  .cb-main > .cb-stats { flex-basis:100%; }
+  .cb-stats { order:3; width:100%; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .cb-stats span { padding:0 4px; min-width:0; }
+  .cb-stats b { font-size:20px; }
+  .cb-stats small { font-size:11px; white-space:normal; text-align:center; }
+  .cb-body { padding:14px; grid-template-columns:1fr; }
+  .cb-add { min-height:64px; flex-direction:row; }
+}
+
+/* ถามบริษัทก่อนส่งออก CSV (components/CsvCompanyAsk) */
+.csvco-file { margin:0 0 12px; font-size:13px; color:#7a6a52; word-break:break-all; } .csvco-file b { color:#2f2416; font-weight:600; }
+.csvco-list { display:grid; gap:8px; }
+.csvco-opt { display:flex; align-items:center; gap:12px; width:100%; padding:12px 14px; border-radius:14px; border:1px solid #e6dccb; background:#fff; text-align:left; cursor:pointer; }
+.csvco-opt:hover { border-color:#c9b48a; background:#fdfaf4; }
+.csvco-opt.is-on { border-color:#8b6e3e; background:#f8f1e4; box-shadow:0 0 0 1px #8b6e3e inset; }
+.csvco-opt > i { flex:none; width:20px; height:20px; border-radius:50%; border:2px solid #c9b48a; background:#fff; }
+.csvco-opt.is-on > i { border:6px solid #8b6e3e; }
+.csvco-txt { flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.csvco-txt b { font-size:15px; font-weight:700; color:#2f2416; }
+.csvco-txt em { font-style:normal; font-family:ui-monospace,monospace; font-size:12px; font-weight:600; color:#8b6e3e; margin-right:8px; }
+.csvco-txt small { font-size:12.5px; color:#8a7a60; line-height:1.45; }
+.csvco-txt .csvco-br { color:#a3937a; }
+.csvco-n { flex:none; display:flex; flex-direction:column; align-items:flex-end; } .csvco-n b { font-size:20px; font-weight:700; color:#2f2416; line-height:1.1; } .csvco-n small { font-size:11px; color:#9a8a6e; }
+.csvco-opt.is-all { background:#fbf7ef; }
+.csvco-opt.is-all.is-on { background:#f3e8d3; }

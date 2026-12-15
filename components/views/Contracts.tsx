@@ -1050,6 +1050,19 @@ export function Contracts() {
   const [doc, setDoc] = useState<null | { kind: "contract"; i: number; copy?: boolean } | { kind: "renew"; before: string[]; after: string[] } | { kind: "dc"; d: DcData; branch: string } | { kind: "deposit"; id: string }>(null);
   const [terms, setTerms] = useState("");
   const [termsDlg, setTermsDlg] = useState<string | null>(null);
+  /** คนทำสัญญา (เซลล์/แคชเชียร์) = ผู้สร้างสัญญาในประวัติการใช้งาน · สัญญาที่เพิ่งสร้างในหน้านี้ = ผู้ใช้ปัจจุบัน · พิมพ์เป็นชื่อพยานคนที่สอง (ขวา) */
+  const madeHere = useRef(new Set<string>());
+  const [seller, setSeller] = useState("");
+  const docId = doc?.kind === "contract" ? ids[doc.i] : undefined;
+  useEffect(() => {
+    setSeller("");
+    if (!docId) return;
+    if (madeHere.current.has(docId)) { setSeller(user?.name ?? ""); return; }
+    let live = true;
+    fetch(`/api/audit?maker=${encodeURIComponent(docId)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (live && d?.name) setSeller(String(d.name)); }).catch(() => {});
+    return () => { live = false; };
+  }, [docId, user?.name]);
   const admin = user?.role === "Global Admin" || user?.role === "Branch Admin";
   useEffect(() => { fetchDocSettings().then((s) => setTerms(s.contract_terms ?? "")).catch(() => {}); }, []);
   const saveTerms = async () => {
@@ -1091,7 +1104,7 @@ export function Contracts() {
       res.update(j, [p[0], r[13] || p[1], r[6] === NO_ROOM ? p[2] : r[6], p[3], p[4], status, p[6] ?? "", bed]);
     } else res.add([r[2], r[13] || "-", r[6], r[1], "", status, "", freeBed(info)]);
     let id: string;
-    if (doneI !== null) { id = ids[doneI]; update(doneI, r); } else id = add(r);
+    if (doneI !== null) { id = ids[doneI]; update(doneI, r); } else { id = add(r); madeHere.current.add(id); }
     if (photos.employer || photos.resident || oldId) uploadIdCards(id, { ...(photos.employer ? { employer: photos.employer } : {}), ...(photos.resident ? { resident: photos.resident } : {}), ...(oldId ? { copyFrom: oldId } : {}) });
     if (renew !== null) { const old = rows[renew]; update(renew, old.map((x, k) => (k === 5 ? "สิ้นสุดสัญญา" : x))); setDoc({ kind: "renew", before: old, after: r }); }
     // ใบแจ้งหนี้จากขั้นที่ 4 (ใบแรกเข้า / ใบมัดจำค่าห้อง) · ตรวจรายการในฟอร์มแล้ว จึงออกเป็นค้างชำระได้เลย
@@ -1448,7 +1461,7 @@ export function Contracts() {
       <PrintModal open={!!doc} title={doc?.kind === "contract" ? "สัญญาจ้างดูแลผู้สูงอายุ หรือผู้มีภาวะพึ่งพิง" : doc?.kind === "renew" ? "บันทึกต่อท้ายสัญญา" : doc?.kind === "deposit" ? "เอกสารการมัดจำค่าห้องพัก" : "ใบจำหน่ายผู้รับบริการ (D/C)"} onClose={() => setDoc(null)}
         extra={doc?.kind === "contract" ? <button className="btn-soft" onClick={() => setDoc({ ...doc, copy: !doc.copy })}>{doc.copy ? "เปลี่ยนเป็นต้นฉบับ" : "เปลี่ยนเป็นสำเนา"}</button>
           : doc?.kind === "deposit" && depInv && can(user, "billing") ? <button className="btn-soft" onClick={() => { invoiceHandoff.set(depInv.id); setDoc(null); go("billing"); }}>{depInv.status === PAID ? "เปิดใบเสร็จ" : "ไปรับชำระ"}</button> : undefined}>
-        {doc?.kind === "contract" && rows[doc.i] && <ContractDoc r={rows[doc.i]} hn={resOf(rows[doc.i])?.row[6]} bed={resOf(rows[doc.i])?.row[7]} chronic={resOf(rows[doc.i])?.row[4]} branch={branchInfo(rows[doc.i][1])} terms={terms} by={user?.name} copy={doc.copy} />}
+        {doc?.kind === "contract" && rows[doc.i] && <ContractDoc r={rows[doc.i]} hn={resOf(rows[doc.i])?.row[6]} bed={resOf(rows[doc.i])?.row[7]} chronic={resOf(rows[doc.i])?.row[4]} branch={branchInfo(rows[doc.i][1])} terms={terms} by={user?.name} copy={doc.copy} seller={seller} />}
         {doc?.kind === "renew" && <RenewDoc before={doc.before} after={doc.after} hn={resOf(doc.after)?.row[6]} branch={branchInfo(doc.after[1])} by={user?.name} />}
         {doc?.kind === "dc" && <DischargeDoc d={doc.d} branch={branchInfo(doc.branch)} by={user?.name} />}
         {doc?.kind === "deposit" && (depRow ? <DepositDoc r={depRow} inv={depInv} branch={branchInfo(depRow[1])} by={user?.name} /> : <p className="py-8 text-center text-sm text-gold-500">กำลังโหลด…</p>)}

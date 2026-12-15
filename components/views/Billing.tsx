@@ -25,6 +25,7 @@ import { exportInvoiceLines, exportPayments, usePaidDays } from "@/lib/billingEx
 import { DataTable, Field, MenuButton, Modal, PageHeader, Section, StatFilter, StatusBadge, Tabs, DateField } from "../ui";
 import { ResidentPicker } from "../SearchSelect";
 import { courseOpt, fillFromCourse, physioCourses, roomPartByCode, rooms as priceRooms } from "@/lib/priceList";
+import { courseLifeMonths } from "@/lib/physio";
 import PickList from "../PickList";
 import { ServicePicker } from "../ServicePicker";
 import { refreshTaxInfo, saveTaxInfo } from "@/lib/taxInfo";
@@ -377,6 +378,9 @@ export function Billing() {
   const branchOfInv = (x: Invoice) => invBranch(x) || residentOf(x.who)?.[3] || user?.branch || "";
   const multiPay = pays.filter((p) => p.kind !== "credit").length > 1;
   const mainTab = view?.status === PAID ? (multiPay ? "สรุปการชำระ" : "ใบเสร็จรับเงิน") : "ใบแจ้งหนี้";
+  /** ใบที่ชำระครบแล้ว: ยังเปิด/พิมพ์ใบแจ้งหนี้ที่เคยออกไว้ได้ (which = -1) · แสดงแบบตอนยังไม่ชำระ (ไม่มียอดรับ/วิธีชำระ) */
+  const invTab = view && view.status === PAID && !isCN(view) ? "ใบแจ้งหนี้" : null;
+  const asIssued = (x: Invoice): Invoice => ({ ...x, status: UNPAID, paid: 0, cash: 0, credit: 0, transfer: 0, paidDate: undefined, cashier: undefined });
   // ผู้บริหารดูทุกสาขา: มีคอลัมน์สาขา · ใบยกเลิก: คงเหลือ "-" (ไม่ใช่หนี้) · วันที่แบบ "10 พ.ย. 2569"
   const allBranches = seesAllBranches(user?.role);
   const invCols = ["เลขที่เอกสาร", "วันที่", ...(allBranches ? ["สาขา"] : []), "HN", "ผู้รับบริการ", "ประเภท", "ยอดสุทธิ (บาท)", "ชำระแล้ว", "คงเหลือ", "สถานะ"];
@@ -634,6 +638,7 @@ export function Billing() {
             <Field label="จำนวนครั้ง" required><input type="number" min={1} max={500} value={course.total} onChange={(e) => setCourse({ ...course, total: e.target.value })} /></Field>
             <Field label="ราคาคอร์ส (บาท)" required><input type="number" min={0} value={course.price} onChange={(e) => setCourse({ ...course, price: e.target.value })} placeholder="เช่น 8000" /></Field>
           </div>
+          {Number(course.total) > 0 && <p className="pc-life is-ok"><Icon name="clock" className="h-3.5 w-3.5" />คอร์ส {course.total} ครั้ง มีอายุ {courseLifeMonths(Number(course.total))} เดือน นับจากวันที่ตัดครั้งแรก · หมดอายุแล้วบันทึกต่อไม่ได้ จนกว่าผู้จัดการสาขาจะต่ออายุ</p>}
           <p className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-700">กดบันทึกแล้วระบบเปิดใบแจ้งหนี้ที่ใส่คอร์สนี้ไว้ให้ เพิ่มรายการอื่นในใบเดียวกันได้ · นักกายภาพเห็นคอร์สและตัดครั้งได้ที่ประวัติผู้รับบริการ แท็บกายภาพ</p>
         </div>}
       </Modal>
@@ -720,7 +725,7 @@ export function Billing() {
       </Modal>
 
       {/* ดู / พิมพ์ */}
-      <Modal open={!!view} wide title={view ? `${view.status === PAID ? "ใบเสร็จรับเงิน" : "ใบแจ้งหนี้"} ${view.no ?? ""}${view.status === PARTIAL ? " · ชำระบางส่วน" : ""}` : ""} onClose={() => setView(null)}
+      <Modal open={!!view} wide title={view ? `${view.status === PAID && which !== -1 ? "ใบเสร็จรับเงิน" : "ใบแจ้งหนี้"} ${view.no ?? ""}${view.status === PARTIAL ? " · ชำระบางส่วน" : ""}` : ""} onClose={() => setView(null)}
         footer={<><button className="btn-soft" onClick={() => setView(null)}>ปิด</button><button className="btn-primary" disabled={!view?.no} onClick={() => window.print()}><Icon name="print" className="h-4 w-4" /> พิมพ์</button></>}>
         {view && <>
           <div className="bill-switch bill-summary">
@@ -744,12 +749,12 @@ export function Billing() {
           {!branchInfo(branchOfInv(view)).taxId && <p className="bill-switch mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             ยังไม่ได้ตั้งเลขประจำตัวผู้เสียภาษีของสาขา {branchOfInv(view)} · ใบกำกับภาษีต้องมีเลขนี้{canTax ? " · กดปุ่ม \"ข้อมูลผู้เสียภาษี\"" : " · แจ้งผู้จัดการสาขาให้ตั้ง"}
           </p>}
-          {pays.length > 0 && (
+          {(pays.length > 0 || !!invTab) && (
             <div className="mb-4 space-y-2">
               {/* รับหลายงวด: สรุปการชำระ (ไม่ใช่ใบเสร็จ) + ใบเสร็จรายงวด · รับครั้งเดียวครบ = ใบเสร็จใบเดียว ไม่มีแท็บงวด */}
-              <Tabs tabs={[mainTab, ...(view.status !== PAID || multiPay ? pays.filter((p) => p.kind !== "credit").map((p) => `ใบเสร็จ งวดที่ ${p.n}`) : [])]}
-                value={which === 0 ? mainTab : `ใบเสร็จ งวดที่ ${which}`}
-                onChange={(t) => setWhich(t.startsWith("ใบเสร็จ งวด") ? Number(t.split(" ").pop()) : 0)} />
+              <Tabs tabs={[...(invTab ? [invTab] : []), mainTab, ...(view.status !== PAID || multiPay ? pays.filter((p) => p.kind !== "credit").map((p) => `ใบเสร็จ งวดที่ ${p.n}`) : [])]}
+                value={which === -1 && invTab ? invTab : which <= 0 ? mainTab : `ใบเสร็จ งวดที่ ${which}`}
+                onChange={(t) => setWhich(invTab && t === invTab ? -1 : t.startsWith("ใบเสร็จ งวด") ? Number(t.split(" ").pop()) : 0)} />
               <ul className="pay-history">
                 {pays.map((p) => p.kind === "credit"
                   ? <li key={p.id}><b>หักด้วยใบลดหนี้</b> · {docDate(p.date)} · {money(p.amount)} บาท <small>· {p.note} · โดย {p.cashier || "-"}</small></li>
@@ -758,9 +763,11 @@ export function Billing() {
               </ul>
             </div>
           )}
-          <BillDoc inv={view} branch={branchInfo(branchOfInv(view))} format={format} copy={copy} printedBy={user?.name ?? ""} pays={pays} detail={view.id.startsWith("sample-") && sampleOf ? sampleOf : billDetail(view)}
+          {which === -1 && invTab
+            ? <BillDoc inv={asIssued(view)} branch={branchInfo(branchOfInv(view))} format={format} copy={copy} printedBy={user?.name ?? ""} pays={[]} detail={view.id.startsWith("sample-") && sampleOf ? sampleOf : billDetail(view)} />
+            : <BillDoc inv={view} branch={branchInfo(branchOfInv(view))} format={format} copy={copy} printedBy={user?.name ?? ""} pays={pays} detail={view.id.startsWith("sample-") && sampleOf ? sampleOf : billDetail(view)}
             payment={which > 0 ? pays[which - 1] : undefined}
-            slips={format === "finance" ? (which > 0 ? (pays[which - 1]?.slip ? [pays[which - 1]] : []) : pays.filter((p) => p.slip)) : []} />
+            slips={format === "finance" ? (which > 0 ? (pays[which - 1]?.slip ? [pays[which - 1]] : []) : pays.filter((p) => p.slip)) : []} />}
         </>}
       </Modal>
 

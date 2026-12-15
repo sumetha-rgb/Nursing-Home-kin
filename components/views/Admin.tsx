@@ -20,46 +20,127 @@ import { Avatar } from "../Avatar";
 import { DataTable, Field, FieldDef, FormDialog, Modal, PageHeader, Section, StatFilter, StatusBadge, Tabs } from "../ui";
 import { Group, Item } from "./ContractView";
 import BranchDialog from "./BranchDialog";
+import CompanyDialog from "./CompanyDialog";
+import { blankCompany, coLabel, type Company, isCodeOf, mergeCompanies, nextBranchCode, nextCompanyId, saveCompanies, useCompanies } from "@/lib/companies";
+import { taxIdText } from "@/lib/taxInfo";
 
-/* ---------- จัดการสาขา ---------- */
-/* ช่องของฟอร์มสาขาอยู่ที่ BranchDialog (17 ช่อง ลำดับเดียวกับ lib/schema branches) */
+/* ---------- บริษัทและสาขา ---------- */
+/* ช่องของฟอร์มสาขาอยู่ที่ BranchDialog (17 ช่อง ลำดับเดียวกับ lib/schema branches) · บริษัทอยู่ที่ lib/companies + CompanyDialog */
 export const BRANCH_COLS = ["รหัสสาขา", "ชื่อสาขา", "นิติบุคคล", "เบอร์ติดต่อ", "ประเภทกิจการ", "บัญชีรับโอนหลัก", "บัญชีรับโอนสำรอง/ย่อย", "สถานะ"];
 export const BRANCH_IDX = [0, 1, 2, 3, 7, 15, 16, 10];
+const NO_CO = "ยังไม่ระบุบริษัท";
+/** สีประจำบริษัท (ตามลำดับ CO-01, CO-02 …) · แถบด้านซ้ายและการ์ดสาขา */
+const CO_COLORS = ["#8b6e3e", "#3f5f5a", "#6a4f7a", "#8a4f3a", "#3d5a80", "#5f6b2f"];
+/** "ศูนย์ดูแลผู้สูงอายุ (Nursing Home)" → "ศูนย์ดูแลผู้สูงอายุ" */
+const typeShort = (t?: string) => (t ?? "").replace(/\s*\(.*\)\s*$/, "") || "—";
 
+/**
+ * หน้าบริษัทและสาขา (15 ธ.ค. 2569): แถวละ 1 บริษัท · กดรูปตา = เปิดดูสาขาในบริษัท · กดรูปตาที่สาขา = ข้อมูลของสาขานั้น
+ *  ข้อมูลระดับองค์กร: ผู้จัดการสาขาดูได้อย่างเดียว เพิ่ม/แก้/ลบได้เฉพาะผู้บริหาร (server บังคับด้วย)
+ *  รหัสบริษัท CO-01 · รหัสสาขา CO-01-001 ระบบรันให้ (สาขาเดิมที่ยังใช้รหัสแบบเก่า ผู้บริหารกดออกรหัสใหม่ได้ทีเดียว)
+ */
 export function Branches() {
-  const {rows,add,update,remove,clear}=useCrud("branches",BRANCHES);
+  const {rows,add,update,updateMany,remove,clear}=useCrud("branches",BRANCHES);
   const {toast,confirm}=useApp();
-  // ข้อมูลสาขาเป็นของระดับองค์กร: ผู้จัดการสาขาดูได้อย่างเดียว เพิ่ม/แก้/ลบได้เฉพาะผู้บริหาร (server บังคับด้วย)
   const {user}=useSession();
   const canEdit=user?.role==="Global Admin";
+  const store=useCompanies();
   /** เตียงของสาขา: ถ้ามีห้องในเมนูห้องพักและเตียง นับจากห้อง (ไม่ต้องพิมพ์เอง) ไม่มี = ใช้ค่าที่กรอกไว้ */
   const roomRows=useCrud("rooms",[]).rows, resRows=useCrud("residents",RESIDENTS).rows;
   const beds=new Map(branchBeds(roomInfos(roomRows,resRows)).map(b=>[b.branch,b]));
   const bedsOf=(r:string[])=>beds.get(r[1])?beds.get(r[1])!.capacity:Number(r[5])||0;
-  const [dlg,setDlg]=useState<{mode:"add"|"edit";i:number}|null>(null);
-  const [layout,setLayout]=useState("การ์ดสาขา");
+  // บริษัทที่บันทึกไว้ + ชื่อนิติบุคคลของสาขาที่ยังไม่อยู่ในรายการ (ออกรหัสต่อท้ายให้)
+  const companies=mergeCompanies(store.list,rows.map(r=>r[2]??""));
+  const unsaved=companies.length!==store.list.length;
+  const coOf=(r:string[])=>companies.find(c=>c.name.trim()===(r[2]??"").trim());
+  const codes=rows.map(r=>r[0]??"");
+  const codeFor=(company:string,keep:string)=>{const co=companies.find(c=>c.name.trim()===company.trim());if(!co)return keep;return keep&&isCodeOf(co.id,keep)?keep:nextBranchCode(co.id,codes);};
+  const [layout,setLayout]=useState("แยกตามบริษัท");
   const [query,setQuery]=useState("");
-  /** กรองตามบริษัท (นิติบุคคลของสาขา) · ว่าง = ทุกบริษัท */
-  const [co,setCo]=useState("");
-  const NO_CO="ยังไม่ระบุบริษัท";
-  const coOf=(r:string[])=>{const v=(r[2]??"").trim();return v&&v!=="-"?v:NO_CO;};
-  const coShort=(c:string)=>c.replace(/^บริษัท\s*/,"").replace(/\s*จำกัด(\s*\(มหาชน\))?$/,"");
-  const coNames=[...new Set(rows.map(coOf))].sort((a,b)=>(a===NO_CO?1:b===NO_CO?-1:a.localeCompare(b,"th")));
-  const coRows=rows.map((r,i)=>({r,i})).filter(({r})=>!co||coOf(r)===co);
-  const base=coRows.map(x=>x.r);
-  const table=coRows.map(({r})=>BRANCH_IDX.map(k=>r[k]));
-  const shown=coRows.filter(({r})=>!query||[r[0],r[1],r[2],r[3]].some(v=>v.includes(query)));
+  const [open,setOpen]=useState<Set<string>>(new Set());
+  const toggle=(id:string)=>setOpen(p=>{const n=new Set(p);if(n.has(id))n.delete(id);else n.add(id);return n;});
+  const [dlg,setDlg]=useState<{mode:"add"|"edit";i:number;co?:string}|null>(null);
+  const [view,setView]=useState<number|null>(null);
+  const [coDlg,setCoDlg]=useState<{mode:"add"|"edit";c:Company}|null>(null);
+  const q=query.trim();
+  const hit=(r:string[])=>!q||[r[0],r[1],r[2],r[3]].some(v=>(v??"").includes(q));
+  const all=rows.map((r,i)=>({r,i}));
+  const groups=[...companies.map(c=>({c:c as Company|null,list:all.filter(({r})=>coOf(r)?.id===c.id)})),{c:null as Company|null,list:all.filter(({r})=>!coOf(r))}]
+    .filter(g=>g.c||g.list.length)
+    .map(g=>({...g,hits:g.list.filter(({r})=>hit(r)),coHit:!!q&&!!g.c&&[g.c.id,g.c.name,g.c.short].some(v=>v.includes(q))}))
+    .filter(g=>!q||g.hits.length||g.coHit);
+  /** สาขาที่รหัสยังไม่ตรงรูปแบบของบริษัท (รหัสเดิมแบบ KIN-SK107 หรือย้ายบริษัทมา) */
+  const stale=all.filter(({r})=>{const co=coOf(r);return !!co&&!isCodeOf(co.id,r[0]??"");});
+  const recode=()=>confirm({title:"ออกรหัสสาขาใหม่",message:`สาขา ${stale.length} แห่งจะได้รหัสใหม่ตามบริษัท (เช่น ${stale[0]?nextBranchCode(coOf(stale[0].r)!.id,codes):"CO-01-001"}) · รหัสสาขาใช้แสดงในระบบเท่านั้น ไม่กระทบเลขเอกสารหรือเอกสารที่ออกไปแล้ว`,okLabel:"ออกรหัสใหม่",onOk:async()=>{
+    const taken=[...codes],ch:[number,string[]][]=[];
+    for(const {r,i} of stale){const c=nextBranchCode(coOf(r)!.id,taken);taken.push(c);ch.push([i,r.map((v,k)=>k===0?c:v)]);}
+    try{if(unsaved)await saveCompanies(companies);await updateMany(ch);toast(`ออกรหัสสาขาใหม่แล้ว ${ch.length} สาขา`);}catch(e){toast((e as Error).message);}
+  }});
+  const saveCompany=async(c:Company)=>{
+    const prev=companies.find(x=>x.id===c.id);
+    await saveCompanies(prev?companies.map(x=>x.id===c.id?c:x):[...companies,c]);
+    // เปลี่ยนชื่อบริษัท: สาขาในบริษัทเปลี่ยนชื่อนิติบุคคลตาม (เอกสารที่ออกใหม่ใช้ชื่อใหม่)
+    if(prev&&prev.name.trim()!==c.name.trim()){const ch=all.filter(({r})=>(r[2]??"").trim()===prev.name.trim()).map(({r,i})=>[i,r.map((v,k)=>k===2?c.name:v)] as [number,string[]]);if(ch.length){await updateMany(ch);setTimeout(reloadBranches,1500);}}
+    setCoDlg(null);toast(prev?`บันทึกบริษัทแล้ว · ${c.id}`:`เพิ่มบริษัทแล้ว · ${c.id}`);
+  };
+  const deleteCompany=(c:Company)=>confirm({title:"ลบบริษัท",message:`ต้องการลบ ${c.id} ${c.name} ใช่หรือไม่ (บริษัทนี้ไม่มีสาขาแล้ว)`,danger:true,okLabel:"ลบบริษัท",onOk:async()=>{try{await saveCompanies(companies.filter(x=>x.id!==c.id));toast(`ลบบริษัทแล้ว · ${c.id}`);}catch(e){toast((e as Error).message);}}});
   const deleteBranch=(i:number)=>confirm({title:"ลบสาขา",message:`ต้องการลบสาขา ${rows[i][1]} ใช่หรือไม่`,danger:true,okLabel:"ลบสาขา",onOk:()=>{const n=rows[i][1];remove(i);toast(`ลบสาขาแล้ว · ${n}`);}});
+  const table=all.map(({r})=>BRANCH_IDX.map(k=>r[k]));
+  const tShown=all.filter(({r})=>hit(r));
   return <>
-    <PageHeader title="ข้อมูลสาขา" sub={canEdit?undefined:"ดูได้อย่างเดียว · แก้ไขแจ้งผู้บริหาร"} actions={<><button className="btn-soft" onClick={()=>downloadCsv(co?`สาขา-${coShort(co)}`:"สาขา",BRANCH_COLS,table)}><CsvIcon /> ส่งออก CSV</button>{canEdit&&<button className="btn-primary" onClick={()=>setDlg({mode:"add",i:-1})}><Icon name="plus" className="h-4 w-4" />เพิ่มสาขา</button>}</>} />
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><p className="stat-sum !ml-0">{co?<>{coShort(co)} · </>:null}สาขา <b>{base.length}</b> · เปิดให้บริการ <b>{base.filter(r=>r[10]==="เปิด").length}</b> · เตียงรองรับ <b>{base.reduce((n,r)=>n+bedsOf(r),0)}</b>{base.some(r=>r[10]==="ภายใน")?<> · สำนักงานภายใน <b>{base.filter(r=>r[10]==="ภายใน").length}</b></>:null}</p><Tabs tabs={["การ์ดสาขา","ตารางข้อมูล"]} value={layout} onChange={setLayout} /></div>
-    {coNames.length>1&&<div className="mb-5"><StatFilter label="กรองตามบริษัท" value={co} onChange={setCo} items={[{k:"",t:"ทุกบริษัท",n:rows.length},...coNames.map(c=>({k:c,t:coShort(c),n:rows.filter(r=>coOf(r)===c).length,tone:(c===NO_CO?"warn":"muted") as "warn"|"muted"}))]} /></div>}
-    {layout==="การ์ดสาขา"?<><div className="table-search mb-5"><Icon name="search" /><input aria-label="ค้นหาสาขา" placeholder="ค้นหาชื่อหรือรหัสสาขา…" value={query} onChange={e=>setQuery(e.target.value)} /></div><div className="branch-grid">{shown.map(({r,i})=><article className="branch-card" key={i}><div className="branch-card-head"><span><Icon name="building" className="h-6 w-6" /></span><StatusBadge value={r[10]} /></div><div className="branch-card-body"><h3>{r[1]}</h3><p className="branch-card-id" title={coOf(r)}>{coShort(coOf(r))} · {r[0]}</p><dl><div><dt>รองรับการดูแล</dt><dd>{bedsOf(r)} เตียง{beds.get(r[1])?` · พักอยู่ ${beds.get(r[1])!.people} (${beds.get(r[1])!.pct}%)`:""}</dd></div><div><dt>ติดต่อสาขา</dt><dd>{r[3]||"—"}</dd></div><div><dt>ประเภทสาขา</dt><dd>{r[6]||"—"}</dd></div></dl><p className="mb-5 text-xs leading-7 text-gold-500">{r[8]||r[4]}</p><div className="branch-card-footer"><button className="btn-soft" onClick={()=>setDlg({mode:"edit",i})}>{canEdit?"รายละเอียดและแก้ไข":"ดูรายละเอียด"} <Icon name="arrow" className="h-4 w-4" /></button>{canEdit&&<button className="row-action danger" onClick={()=>deleteBranch(i)}>ลบ</button>}</div></div></article>)}</div>{!shown.length&&<div className="card empty-state">{query?"ไม่พบสาขาที่ค้นหา":"ไม่มีสาขาในบริษัทนี้"}</div>}</>:<Section title="ทะเบียนสาขา"><DataTable columns={BRANCH_COLS} rows={table} actions={canEdit?[{label:"แก้ไข",onClick:i=>setDlg({mode:"edit",i:coRows[i].i})},{label:"ลบ",danger:true,onClick:i=>deleteBranch(coRows[i].i)}]:[{label:"ดู",onClick:i=>setDlg({mode:"edit",i:coRows[i].i})}]} /></Section>}
+    <PageHeader title="บริษัทและสาขา" sub={canEdit?"กดรูปตาเพื่อดูสาขาในบริษัท · กดรูปตาที่สาขาเพื่อดูข้อมูลสาขา":"ดูได้อย่างเดียว · แก้ไขแจ้งผู้บริหาร"} actions={<><button className="btn-soft" onClick={()=>downloadCsv("สาขา",["รหัสบริษัท",...BRANCH_COLS],all.map(({r})=>[coOf(r)?.id??"",...BRANCH_IDX.map(k=>r[k])]))}><CsvIcon /> ส่งออก CSV</button>{canEdit&&<button className="btn-soft" onClick={()=>setCoDlg({mode:"add",c:blankCompany(nextCompanyId(companies))})}><Icon name="plus" className="h-4 w-4" />เพิ่มบริษัท</button>}{canEdit&&<button className="btn-primary" onClick={()=>setDlg({mode:"add",i:-1})}><Icon name="plus" className="h-4 w-4" />เพิ่มสาขา</button>}</>} />
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><p className="stat-sum !ml-0">บริษัท <b>{companies.length}</b> · สาขา <b>{rows.length}</b> · เปิดให้บริการ <b>{rows.filter(r=>r[10]==="เปิด").length}</b> · เตียงรองรับ <b>{rows.reduce((n,r)=>n+bedsOf(r),0)}</b></p><Tabs tabs={["แยกตามบริษัท","ตารางสาขาทั้งหมด"]} value={layout} onChange={setLayout} /></div>
+    {canEdit&&(stale.length>0||unsaved)&&<div className="cb-notice"><Icon name="info" className="h-4 w-4" /><p>{stale.length>0?<>สาขา <b>{stale.length}</b> แห่งยังใช้รหัสแบบเดิม (เช่น {stale[0].r[0]||"ไม่มีรหัส"}) · กดออกรหัสใหม่ให้รันตามบริษัท</>:<>รายชื่อบริษัทยังไม่ได้บันทึก (ระบบสร้างจากชื่อนิติบุคคลของสาขาให้ก่อน)</>}</p>{stale.length>0?<button className="btn-soft" onClick={recode}>ออกรหัสใหม่ {stale.length} สาขา</button>:<button className="btn-soft" onClick={async()=>{try{await saveCompanies(companies);toast("บันทึกรายชื่อบริษัทแล้ว");}catch(e){toast((e as Error).message);}}}>บันทึกรายชื่อบริษัท</button>}</div>}
+    <div className="table-search mb-5"><Icon name="search" /><input aria-label="ค้นหาบริษัทหรือสาขา" placeholder="ค้นหาบริษัท ชื่อสาขา หรือรหัส…" value={query} onChange={e=>setQuery(e.target.value)} /></div>
+    {layout==="แยกตามบริษัท"?<div className="cb-list">
+      {groups.map((g,gi)=>{const id=g.c?.id??"none",op=open.has(id)||(!!q&&g.hits.length>0),list=q&&!g.coHit?g.hits:g.list,openN=g.list.filter(({r})=>r[10]==="เปิด").length;
+        // แบบ B (15 ธ.ค. 2569): สีประจำบริษัทตามลำดับ · ตัวเลขใหญ่ สาขา / เปิดให้บริการ / เตียง / เข้าพัก · กดรูปตาแล้วสาขาเป็นการ์ดย่อย
+        const color=g.c?CO_COLORS[gi%CO_COLORS.length]:"#a39a8a";
+        const cap=g.list.reduce((n,{r})=>n+bedsOf(r),0),ppl=g.list.reduce((n,{r})=>n+(beds.get(r[1])?.people??0),0),pct=cap?Math.round(ppl/cap*100):null;
+        const name=g.c?coLabel(g.c):NO_CO;
+        return <section className={`cb-row${op?" is-open":""}`} key={id} style={{["--co" as string]:color}}>
+          <div className="cb-head">
+            <div className="cb-strip" aria-hidden="true"><Icon name="building" className="h-7 w-7" /><span><small>รหัสบริษัท</small><b>{g.c?.id??"—"}</b></span></div>
+            <div className="cb-main">
+              <button type="button" className="cb-title" onClick={()=>toggle(id)} aria-expanded={op}><b>{name}</b><small>{g.c?[g.c.name,g.c.taxId&&`เลขผู้เสียภาษี ${taxIdText(g.c.taxId)}`].filter(Boolean).join(" · "):"สาขาที่ยังไม่ได้เลือกบริษัท"}</small></button>
+              <div className="cb-stats">
+                <span><b>{g.list.length}</b><small>สาขา</small></span>
+                <span className="is-good"><b>{openN}</b><small>เปิดให้บริการ</small></span>
+                <span><b>{cap}</b><small>เตียง</small></span>
+                <span><b>{pct===null?"–":`${pct}%`}</b><small>เข้าพัก</small></span>
+              </div>
+              <div className="cb-tools">
+                <button type="button" className="cb-eye" onClick={()=>toggle(id)} aria-expanded={op} aria-label={`${op?"ซ่อน":"ดู"}สาขาของ ${name}`} title={op?"ซ่อนสาขา":"ดูสาขา"}><Icon name="eye" className="h-5 w-5" /></button>
+                {canEdit&&g.c&&<button type="button" className="cb-edit" onClick={()=>setCoDlg({mode:"edit",c:g.c!})} aria-label={`แก้ไขบริษัท ${name}`} title="แก้ไขบริษัท"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z" /></svg></button>}
+                {canEdit&&!g.c&&<span className="cb-edit is-blank" aria-hidden="true" />}
+              </div>
+            </div>
+          </div>
+          {op&&<div className="cb-body">
+            {list.map(({r,i})=>{const b=beds.get(r[1]),n=bedsOf(r),bp=b&&b.capacity?Math.round(b.people/b.capacity*100):0;return <article className="cb-card" key={i}>
+              <div className="cb-card-top"><span className="cb-code">{r[0]||"—"}</span><StatusBadge value={r[10]||"-"} /></div>
+              <b className="cb-card-name">{r[1]}</b>
+              <small className="cb-card-sub">{typeShort(r[7])}{r[3]&&r[3].trim()!=="-"?` · ${r[3]}`:""}</small>
+              <span className="cb-card-beds">{b?<>พักอยู่ <b>{b.people}</b> / {b.capacity} เตียง</>:n?<>{n} เตียง</>:"ยังไม่มีห้องพัก"}</span>
+              <span className="cb-bar" aria-hidden="true"><i style={{width:`${bp}%`}} /></span>
+              <div className="cb-card-acts">
+                <button type="button" className="cb-view" onClick={()=>setView(i)}><Icon name="eye" className="h-4 w-4" />ดูข้อมูลสาขา</button>
+                {canEdit&&<button type="button" className="row-action" onClick={()=>setDlg({mode:"edit",i})}>แก้ไข</button>}
+                {canEdit&&<button type="button" className="row-action danger" onClick={()=>deleteBranch(i)}>ลบ</button>}
+              </div>
+            </article>;})}
+            {canEdit&&g.c&&<button type="button" className="cb-add" onClick={()=>setDlg({mode:"add",i:-1,co:g.c!.name})}><span aria-hidden="true">+</span>เพิ่มสาขาใน{name}</button>}
+            {!list.length&&!canEdit&&<p className="cb-empty">ยังไม่มีสาขาในบริษัทนี้</p>}
+            {canEdit&&g.c&&!g.list.length&&<button type="button" className="row-action danger cb-del" onClick={()=>deleteCompany(g.c!)}>ลบบริษัท</button>}
+          </div>}
+        </section>;})}
+      {!groups.length&&<div className="card empty-state">{q?"ไม่พบบริษัทหรือสาขาที่ค้นหา":"ยังไม่มีบริษัท"}</div>}
+    </div>:<Section title="ทะเบียนสาขา"><DataTable search={false} columns={["รหัสบริษัท",...BRANCH_COLS]} rows={tShown.map(({r})=>[coOf(r)?.id??"—",...BRANCH_IDX.map(k=>r[k])])} actions={[{label:"ดู",onClick:k=>setView(tShown[k].i)},...(canEdit?[{label:"แก้ไข",onClick:(k:number)=>setDlg({mode:"edit",i:tShown[k].i})},{label:"ลบ",danger:true,more:true,onClick:(k:number)=>deleteBranch(tShown[k].i)}]:[])]} /></Section>}
     <details className="mt-8 text-xs text-gold-500"><summary className="cursor-pointer">การจัดการข้อมูลขั้นสูง</summary><div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-red-100 bg-red-50/40 p-5"><p>ลบข้อมูลทุกสาขาออกจากระบบตัวอย่าง</p><button className="btn-danger" onClick={()=>confirm({title:"ล้างสาขาทั้งหมด",message:"ต้องการลบข้อมูลสาขาทั้งหมดใช่หรือไม่",danger:true,okLabel:"ล้างทั้งหมด",onOk:()=>{clear();toast("ล้างข้อมูลแล้ว");}})}>ล้างข้อมูลสาขา</button></div></details>
-    {/* ผู้จัดการสาขาแก้ไม่ได้: แสดงเป็นหน้าอ่านแบ่งกลุ่ม */}
-    <Modal open={!!dlg&&!canEdit} wide title="รายละเอียดสาขา" onClose={()=>setDlg(null)} footer={<button className="btn-primary" onClick={()=>setDlg(null)}>ปิด</button>}>
-      {dlg&&!canEdit&&rows[dlg.i]&&(()=>{const r=rows[dlg.i],b=beds.get(r[1]),tel=(r[3]??"").replace(/\D/g,""),has=(v?:string)=>!!v&&v.trim()!==""&&v.trim()!=="-";return <div className="space-y-5">
-        <div className="cv-head"><div className="min-w-0"><p className="text-xs text-gold-500">{r[0]||"-"} · {r[7]||"-"}</p><h3 className="truncate text-lg font-semibold text-gold-900">สาขา{r[1]}</h3>{has(r[2])&&<p className="text-sm text-gold-600">{r[2]}</p>}</div>
+    {/* ข้อมูลสาขา (รูปตา): หน้าอ่านแบ่งกลุ่ม · ผู้บริหารกดแก้ไขต่อได้ */}
+    <Modal open={view!==null&&!!rows[view]} wide title="ข้อมูลสาขา" onClose={()=>setView(null)} footer={<>{canEdit&&view!==null&&<button className="btn-soft" onClick={()=>{const i=view;setView(null);setDlg({mode:"edit",i});}}>แก้ไขข้อมูลสาขา</button>}<button className="btn-primary" onClick={()=>setView(null)}>ปิด</button></>}>
+      {view!==null&&rows[view]&&(()=>{const r=rows[view],b=beds.get(r[1]),co=coOf(r),tel=(r[3]??"").replace(/\D/g,""),has=(v?:string)=>!!v&&v.trim()!==""&&v.trim()!=="-";return <div className="space-y-5">
+        <div className="cv-head"><div className="min-w-0"><p className="text-xs text-gold-500">{r[0]||"-"} · {typeShort(r[7])}</p><h3 className="truncate text-lg font-semibold text-gold-900">สาขา{r[1]}</h3><p className="text-sm text-gold-600">{co?`${co.id} · ${co.name}`:NO_CO}</p></div>
           <div className="text-right"><StatusBadge value={r[10]||"-"} />{b&&<p className="mt-2 text-sm text-gold-700">เตียง <b className="text-gold-900">{b.people}/{b.capacity}</b> · ว่าง {b.free}</p>}</div></div>
         <Group title="ติดต่อ">
           <Item k="เบอร์ติดต่อศูนย์" v={tel?<a className="underline-offset-2 hover:underline" href={`tel:${tel}`}>{r[3]}</a>:"-"} />
@@ -67,9 +148,10 @@ export function Branches() {
           <Item k="ที่อยู่ศูนย์" v={r[4]} wide />
           <Item k="พิกัด" v={has(r[11])?<a className="underline-offset-2 hover:underline" target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${encodeURIComponent(r[11])}`}>เปิดแผนที่ ({r[11]})</a>:"-"} wide />
         </Group>
-        <Group title="นิติบุคคลและใบอนุญาต">
-          <Item k="นิติบุคคลหรือผู้แทน" v={r[2]} />
+        <Group title="บริษัทและใบอนุญาต">
+          <Item k="บริษัท (นิติบุคคล)" v={co?`${co.id} · ${co.name}`:r[2]} />
           <Item k="ประเภทเจ้าของ" v={r[6]} />
+          <Item k="จำนวนเตียง" v={`${bedsOf(r)} เตียง`} />
           <Item k="ใบอนุญาตประกอบกิจการ" v={r[13]} wide />
         </Group>
         <Group title="บัญชีรับโอน">
@@ -78,14 +160,15 @@ export function Branches() {
           <Item k="เลขบัญชีสำรอง" v={r[16]} />
         </Group>
         {has(r[8])&&<Group title="จุดเด่นของสาขา"><Item k="" v={r[8]} wide /></Group>}
-        <p className="text-xs text-gold-500">ข้อมูลสาขาแก้ไขได้เฉพาะผู้บริหาร</p>
+        {!canEdit&&<p className="text-xs text-gold-500">ข้อมูลสาขาแก้ไขได้เฉพาะผู้บริหาร</p>}
       </div>;})()}
     </Modal>
-    {/* ฟอร์มสาขา: หน้าเดียว 3 คอลัมน์ ไม่ต้องเลื่อน (BranchDialog) · แก้ไข = ชื่อสาขาล็อก */}
-    <BranchDialog open={!!dlg&&(canEdit||dlg.mode==="add")} mode={dlg?.mode??"add"} names={rows.map(r=>r[1])} companies={coNames.filter(c=>c!==NO_CO)}
+    {/* ฟอร์มสาขา: หน้าเดียว 3 คอลัมน์ ไม่ต้องเลื่อน (BranchDialog) · แก้ไข = ชื่อสาขาล็อก · รหัสสาขาระบบรันให้ */}
+    <BranchDialog open={!!dlg&&canEdit} mode={dlg?.mode??"add"} names={rows.map(r=>r[1])} companies={companies} defaultCompany={dlg?.co} codeFor={codeFor}
       bedsFromRooms={!!(dlg&&dlg.mode==="edit"&&beds.get(rows[dlg.i]?.[1]))}
       value={dlg?.mode==="edit"?rows[dlg.i].map((v,k)=>k===5?String(bedsOf(rows[dlg.i])):(v??"").trim()==="-"?"":v):undefined}
-      onClose={()=>setDlg(null)} onSave={v=>{if(dlg?.mode==="edit")update(dlg.i,v);else add(v);setDlg(null);setTimeout(reloadBranches,1500);toast(`${dlg?.mode==="edit"?"แก้ไขข้อมูลสาขาแล้ว":"เพิ่มสาขาแล้ว"} · ${v[1]}`);}} />
+      onClose={()=>setDlg(null)} onSave={async v=>{const ed=dlg?.mode==="edit";if(ed)update(dlg!.i,v);else add(v);setDlg(null);if(unsaved)saveCompanies(companies).catch(()=>{});setTimeout(reloadBranches,1500);toast(`${ed?"แก้ไขข้อมูลสาขาแล้ว":"เพิ่มสาขาแล้ว"} · ${v[0]} ${v[1]}`);}} />
+    <CompanyDialog value={coDlg?.c??null} mode={coDlg?.mode??"add"} names={companies.filter(c=>c.id!==coDlg?.c.id).map(c=>c.name)} branchCount={coDlg?rows.filter(r=>(r[2]??"").trim()===coDlg.c.name.trim()).length:0} onClose={()=>setCoDlg(null)} onSave={saveCompany} />
   </>;
 }
 

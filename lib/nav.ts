@@ -4,7 +4,7 @@ export type NavGroup = 0|1|2|3|4;
 export type NavItem = {kind:"view";id:ViewId;label:string;icon:string;group:NavGroup}|{kind:"link";href:string;label:string;icon:string;group:NavGroup;perm:"app.staff"|"app.pharmacy"|"app.account"};
 export const NAV:NavItem[]=[
 {kind:"view",id:"dashboard",label:"ภาพรวมและรายงาน",icon:"chart",group:4},
-{kind:"view",id:"branches",label:"ข้อมูลสาขา",icon:"building",group:4},
+{kind:"view",id:"branches",label:"บริษัทและสาขา",icon:"building",group:4},
 {kind:"view",id:"exports",label:"ส่งออกข้อมูล",icon:"download",group:4},
 {kind:"view",id:"careplan",label:"งานวันนี้",icon:"grid",group:0},
 {kind:"view",id:"residents",label:"ผู้รับบริการ",icon:"user",group:0},

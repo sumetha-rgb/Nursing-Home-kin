@@ -8,7 +8,7 @@ import { useSession } from "@/lib/session";
 import { seesAllBranches } from "@/lib/roles";
 import { can, Perm, seesMoney } from "@/lib/perms";
 import { ViewId } from "@/lib/nav";
-import { useBranchNames } from "@/lib/branches";
+import { loadBranchCompany, useBranchNames } from "@/lib/branches";
 import { usePriceList } from "@/lib/usePrices";
 import { downloadCsv, fetchKey } from "@/lib/store";
 import { csvDate, DRAFT, Invoice, invoiceBranch, isCN, isOpen, todayIso, VOID } from "@/lib/billing";
@@ -63,15 +63,15 @@ const GROUPS: Group[] = [
     { id: "docs", t: "เอกสารการเงินทั้งหมด", d: "1 แถวต่อใบ: เลขที่ วันที่ ผู้รับบริการ ยอดสุทธิ ชำระแล้ว คงเหลือ สถานะ", rng: true, perms: ["billing"],
       run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return invoiceDocsCsv(list.filter((x) => c.inRange(x.date)), branchOf, `การเงิน-เอกสาร-${c.tag}`); } },
     { id: "owing", t: "คนที่ค้างชำระ", d: "รายการที่ยังค้างชำระ เรียงตามคน · แบ่งยอดตามช่วงบริการที่อยู่ในช่วงวันที่ · VAT", rng: true, perms: ["billing"],
-      run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return serviceLinesCsv(list.filter((x) => isOpen(x) && !isCN(x)), await fetchKey<string[]>("contracts"), branchOf, `การเงิน-ค้างชำระ-${c.tag}`, c.from, c.to); } },
+      run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return serviceLinesCsv(list.filter((x) => isOpen(x) && !isCN(x)), await fetchKey<string[]>("contracts"), branchOf, `การเงิน-ค้างชำระ-${c.tag}`, c.from, c.to, await loadBranchCompany()); } },
     { id: "paidAll", t: "ชำระครบแล้ว", d: "รายการที่ชำระครบแล้ว เรียงตามคน · แบ่งยอดตามช่วงบริการ · พร้อมวิธีชำระ", rng: true, perms: ["billing"],
-      run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return serviceLinesCsv(list.filter((x) => x.status === "ชำระแล้ว" && !isCN(x)), await fetchKey<string[]>("contracts"), branchOf, `การเงิน-ชำระครบ-${c.tag}`, c.from, c.to); } },
+      run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return serviceLinesCsv(list.filter((x) => x.status === "ชำระแล้ว" && !isCN(x)), await fetchKey<string[]>("contracts"), branchOf, `การเงิน-ชำระครบ-${c.tag}`, c.from, c.to, await loadBranchCompany()); } },
     { id: "lines", t: "รายการในใบ (แยกหมวด)", d: "1 แถวต่อบรรทัด: รหัสสินค้า รายการ หมวด จำนวน ราคา ส่วนลด VAT ยอดสุทธิ", rng: true, perms: ["billing"],
       run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return exportInvoiceLines(list.filter((x) => c.inRange(x.date)), branchOf, `การเงิน-รายการในใบ-${c.tag}`); } },
     { id: "pays", t: "การรับเงินรายงวด", d: "ทุกครั้งที่รับเงิน: วันที่ เลขที่ใบเสร็จ เงินสด โอน บัตร บัญชีที่รับ ผู้รับเงิน มีสลิปไหม", rng: true, perms: ["billing"],
       run: (c) => exportPayments(c.branch, `การเงิน-การรับเงินรายงวด-${c.tag}`, c.inRange) },
     { id: "aging", t: "ลูกหนี้ค้างชำระตามอายุหนี้", d: "ใบที่ยังชำระไม่ครบ แยก 0–30 / 31–60 / 61–90 / เกิน 90 วัน รายคน", perms: ["billing"],
-      run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return debtorsCsv(debtorsOf(list.filter((x) => x.status !== VOID), branchOf).debtors, `ลูกหนี้ตามอายุหนี้-${todayIso()}${c.branch ? `-${c.branch}` : ""}`); } },
+      run: async (c) => { const { list, branchOf } = await invoicesWithBranch(c); return debtorsCsv(debtorsOf(list.filter((x) => x.status !== VOID), branchOf).debtors, `ลูกหนี้ตามอายุหนี้-${todayIso()}${c.branch ? `-${c.branch}` : ""}`, await loadBranchCompany()); } },
     { id: "salestax", t: "รายงานภาษีขาย", d: "ใบที่มี VAT เรียงตามวันที่ แยกตามบริษัท", money: true, salesTax: true, perms: ["billing"], link: { view: "sales_tax", where: "รายงานภาษีขาย › ส่งออก CSV" } },
     { id: "deposits", t: "รับเงินแยกตามบัญชี", d: "ช่องทาง บัญชีธนาคาร / เครื่อง EDC และเป็นค่าอะไร", money: true, salesTax: true, perms: ["billing"], link: { view: "deposits", where: "รับเงินแยกตามบัญชี › ส่งออก CSV" } },
     { id: "revenue", t: "รายได้ตามฝ่าย", d: "ยอดออกใบ รับเงินจริง ก่อน VAT และ VAT ตามบริษัทและฝ่าย", money: true, salesTax: true, perms: ["billing"], link: { view: "revenue", where: "รายได้ตามฝ่าย › ส่งออก CSV" } },

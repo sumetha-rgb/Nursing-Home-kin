@@ -12,9 +12,9 @@ import { hasDetail, scoreTest, TESTS } from "@/lib/rehabTests";
 import { ptMeasure } from "@/lib/rehabEval";
 import { cleanExam } from "@/lib/physioExam";
 import { pushTo } from "@/lib/push";
-import { courseMinutes, dayLabel, dowOf, onDate, packSlots, schedOf, teamOf, thNowText, timeOn, whoOn, type PlanSlots } from "@/lib/physio";
+import { courseLifeMonths, courseMinutes, dayLabel, dowOf, onDate, packSlots, schedOf, teamOf, thNowText, timeOn, whoOn, type PlanSlots } from "@/lib/physio";
 import { INTAKE_SINCE } from "@/lib/vitalPlan";
-import { courseCut, voidQuery, type CourseCut } from "@/lib/physioPackages";
+import { AUTO_BY, courseCut, voidQuery, type CourseCut } from "@/lib/physioPackages";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -102,6 +102,10 @@ const HM = (col: string) => `to_char(${col} AT TIME ZONE 'Asia/Bangkok', 'HH24:M
 const isBoss = (me: SessionUser) => me.role === "Branch Admin" || me.role === "Global Admin";
 /** ตั้งค่ากายภาพได้ทั้งหมด (คอร์สฟรี · เปลี่ยนนาทีต่อครั้งจากที่ซื้อ): ผู้จัดการสาขา ผู้บริหาร และแคชเชียร์ (ฝ่ายขายกายภาพ) */
 const physioBoss = (me: SessionUser) => isBoss(me) || me.role === "Cashier";
+/** อายุคอร์ส (lib/physio CourseLife): expires_on = วันสุดท้ายที่ใช้ได้ · life = ยังไม่ตัดครั้งแรก กี่เดือน (คอร์สจากใบ = ไม่มี) */
+const LIFE = (t: string) => `to_char(${t}.expires_on, 'YYYY-MM-DD') AS expires_on,
+  CASE WHEN ${t}.expires_on IS NOT NULL OR ${t}.used > 0 OR coalesce(${t}.created_by, '') LIKE '${AUTO_BY}%' THEN NULL WHEN ${t}.total <= 10 THEN 3 WHEN ${t}.total <= 20 THEN 4 ELSE 6 END AS life`;
+const expiredMsg = (d: string) => `คอร์สนี้หมดอายุแล้ว (ใช้ได้ถึง ${d}) · ให้ผู้จัดการสาขาต่ออายุคอร์สก่อนจึงจะบันทึกได้`;
 const TH_AT = (col: string) => `to_char(${col} AT TIME ZONE 'Asia/Bangkok', 'DD/MM/') || (extract(year FROM ${col} AT TIME ZONE 'Asia/Bangkok')::int + 543) || to_char(${col} AT TIME ZONE 'Asia/Bangkok', ' HH24:MI')`;
 /** อยู่ในทีมของคอร์ส (ผู้รับผิดชอบหลัก หรือคนทำประจำวัน/ทำแทน) · ใช้กับสิทธิ์รับงานข้ามสาขา */
 const inTeam = (c: { therapist_id?: unknown; plan_slots?: unknown }, id: string) => c.therapist_id === id || JSON.stringify(c.plan_slots ?? {}).includes(`"${id}"`);
@@ -203,7 +207,7 @@ export async function GET(req: NextRequest) {
         const wOr = (col: string, mine: string) => (br ? `AND (${col} = $1 OR ${mine} = $2)` : "");
         const [cases0, therapists, today0, month] = await Promise.all([
           sql(`SELECT c.id, c.resident_id, c.resident_name, c.branch_name, nullif(trim(r.hn), '') AS hn, nullif(trim(r.room), '-') AS room, nullif(nullif(trim(r.bed), '-'), '') AS bed, c.name, c.total, c.used, coalesce(c.price, 0)::float AS price,
-                NOT ${unbilledSql("c.invoice_id")} AS billed, coalesce((SELECT v.status = 'ชำระแล้ว' FROM invoices v WHERE v.id = c.invoice_id), false) AS paid, c.therapist_id, c.therapist_name, c.plan_days, c.plan_time, c.plan_minutes, c.plan_dates, c.plan_slots, c.price_code,
+                NOT ${unbilledSql("c.invoice_id")} AS billed, coalesce((SELECT v.status = 'ชำระแล้ว' FROM invoices v WHERE v.id = c.invoice_id), false) AS paid, c.therapist_id, c.therapist_name, c.plan_days, c.plan_time, c.plan_minutes, c.plan_dates, c.plan_slots, c.price_code, ${LIFE("c")},
                 coalesce((SELECT json_agg(x) FROM (SELECT ${TH_AT("n.created_at")} AS at, n.author, n.title, n.body, ${DISC("n")} AS disc, n.data->>'pain' AS pain, n.data->>'plan' AS plan, n.data->>'mobility' AS mobility, n.data->>'cc' AS cc, n.data->>'dx' AS dx
                   FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id ORDER BY n.created_at DESC LIMIT 3) x), '[]') AS recent
               FROM physio_courses c LEFT JOIN residents r ON r.id = c.resident_id
@@ -359,7 +363,7 @@ export async function GET(req: NextRequest) {
         if (physioOnly) {
           const [notes, courses, visits] = await Promise.all([
             sql(`SELECT id, kind, title, body, data - 'sign_img' AS data, status, author, ${TH_AT("created_at")} AS at FROM clinical_notes WHERE resident_id = $1 AND kind = 'physio' ORDER BY created_at DESC LIMIT 300`, [id]),
-            sql(`SELECT id, name, total, used, price::float, status, created_by, ${billedId} AS invoice_id, ${TH_AT("created_at")} AS at, therapist_id, therapist_name, plan_days, plan_time, plan_minutes, plan_dates, plan_slots, coalesce((SELECT v.status = 'ชำระแล้ว' FROM invoices v WHERE v.id = physio_courses.invoice_id), false) AS paid,
+            sql(`SELECT id, name, total, used, price::float, status, created_by, ${billedId} AS invoice_id, ${TH_AT("created_at")} AS at, therapist_id, therapist_name, plan_days, plan_time, plan_minutes, plan_dates, plan_slots, coalesce((SELECT v.status = 'ชำระแล้ว' FROM invoices v WHERE v.id = physio_courses.invoice_id), false) AS paid, ${LIFE("physio_courses")},
               coalesce((SELECT json_object_agg(s.id, s.access_level) FROM staff_users s WHERE s.id = physio_courses.therapist_id OR ${slotHas("physio_courses.plan_slots", "s.id")}), '{}') AS team_roles FROM physio_courses WHERE resident_id = $1 ORDER BY created_at DESC`, [id]),
             sql(`SELECT id, note_id, ${HM("checkin_at")} AS checkin, ${HM("done_at")} AS done, round(extract(epoch FROM done_at - checkin_at) / 60)::int AS minutes, ${WORK_N("work_photo")} AS work_n
                 FROM physio_visits WHERE resident_id = $1 AND note_id IS NOT NULL`, [id]),
@@ -374,7 +378,7 @@ export async function GET(req: NextRequest) {
         const notes = await sql(`SELECT n.id, n.kind, n.title, n.body, n.data - 'sign_img' AS data, n.status, n.author, ${TH_AT("n.created_at")} AS at,
             (SELECT s.access_level FROM staff_users s WHERE s.full_name = n.author ORDER BY (coalesce(s.status, 'ทำงาน') = 'ทำงาน') DESC LIMIT 1) AS author_role
             FROM clinical_notes n WHERE n.resident_id = $1 ORDER BY n.created_at DESC LIMIT 300`, [id]);
-        const courses = await sql(`SELECT id, name, total, used, price::float, status, created_by, ${billedId} AS invoice_id, ${TH_AT("created_at")} AS at, therapist_id, therapist_name, plan_days, plan_time, plan_minutes, plan_dates, plan_slots, coalesce((SELECT v.status = 'ชำระแล้ว' FROM invoices v WHERE v.id = physio_courses.invoice_id), false) AS paid,
+        const courses = await sql(`SELECT id, name, total, used, price::float, status, created_by, ${billedId} AS invoice_id, ${TH_AT("created_at")} AS at, therapist_id, therapist_name, plan_days, plan_time, plan_minutes, plan_dates, plan_slots, coalesce((SELECT v.status = 'ชำระแล้ว' FROM invoices v WHERE v.id = physio_courses.invoice_id), false) AS paid, ${LIFE("physio_courses")},
               coalesce((SELECT json_object_agg(s.id, s.access_level) FROM staff_users s WHERE s.id = physio_courses.therapist_id OR ${slotHas("physio_courses.plan_slots", "s.id")}), '{}') AS team_roles FROM physio_courses WHERE resident_id = $1 ORDER BY created_at DESC`, [id]);
         const supplies = await sql(`SELECT id, item_name, unit, qty, price::float, issued_by, ${billedId} AS invoice_id, ${TH_AT("created_at")} AS at FROM supply_issues WHERE resident_id = $1 ORDER BY created_at DESC LIMIT 200`, [id]);
         // เช็คอิน/รูปงานของบันทึกการฟื้นฟู (ไม่ส่งรูป · เปิดดูทีละรูป)
@@ -389,7 +393,8 @@ export async function GET(req: NextRequest) {
         const br = scoped(me) ? me.branch : q.get("branch") || null;
         const rows = await sql(`SELECT c.id, c.resident_name, c.branch_name, c.name, c.total, c.used, coalesce(c.price, 0)::float AS price, c.status, c.created_by,
             NOT ${unbilledSql("c.invoice_id")} AS billed, to_char(c.created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS day,
-            (SELECT to_char(max(n.created_at) AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id) AS last_used
+            (SELECT to_char(max(n.created_at) AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id) AS last_used,
+            (SELECT coalesce(json_object_agg(t.m, t.n), '{}'::json) FROM (SELECT to_char(n.created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM') AS m, count(*)::int AS n FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id GROUP BY 1) t) AS use_months
           FROM physio_courses c ${br ? "WHERE c.branch_name = $1" : ""} ORDER BY c.created_at DESC LIMIT 500`, br ? [br] : []);
         return NextResponse.json({ items: rows });
       }
@@ -591,9 +596,12 @@ ${free}` : "") : free).slice(0, 4000);
       }
       case "course_use": {
         if (!can(me, "physio.record")) return forbidden("บันทึกการฟื้นฟูได้เฉพาะนักบำบัด (สิทธิ์ บันทึกการฟื้นฟู)");
-        const [c] = (await sql(`SELECT *, ${unbilledSql("invoice_id")} AS unbilled FROM physio_courses WHERE id = $1`, [String(b.courseId ?? "")])) as Record<string, string & number>[];
+        const [c] = (await sql(`SELECT *, ${unbilledSql("invoice_id")} AS unbilled, to_char(expires_on, 'YYYY-MM-DD') AS exp, ${BKK_TODAY}::text AS today FROM physio_courses WHERE id = $1`, [String(b.courseId ?? "")])) as Record<string, string & number>[];
         if (!c) return bad("ไม่พบคอร์ส", 404);
         if (scoped(me) && c.branch_name !== me.branch && !inTeam(c, me.id)) return forbidden();
+        if (c.exp && c.exp < c.today) return bad(expiredMsg(c.exp), 409);
+        /** อายุคอร์ส: ตั้งวันหมดอายุตอนตัดครั้งแรก (คอร์สที่ขาย · คอร์สจากใบไม่มีวันหมดอายุ) */
+        const life = !c.exp && Number(c.used) === 0 && !String(c.created_by ?? "").startsWith(AUTO_BY) ? courseLifeMonths(Number(c.total)) : 0;
         // นักบำบัด: ต้องเช็คอิน (รูปข้างเตียง) ก่อน และส่งรูปงานตอนบันทึก · ผู้จัดการที่บันทึกจากระบบจัดการไม่บังคับ
         // รูปงาน 1–10 รูป (เก็บเป็น JSON array ในช่อง work_photo)
         const photos = (Array.isArray(b.photos) ? b.photos : [b.photo]).map(imgOf).filter(Boolean).slice(0, 10);
@@ -608,21 +616,25 @@ ${free}` : "") : free).slice(0, 4000);
         // ลายเซ็นผู้รับบริการ/ญาติ (ไม่บังคับ): ข้อมูลผู้เซ็นอยู่ใน data.sign · รูปอยู่ใน data.sign_img (ไม่ส่งไปกับรายการบันทึก · เปิดดูที่ op=physio_sign)
         const sg = obj(b.sign), signPng = imgOf(sg.img);
         const sign = signPng ? { sign: { by: text(sg.by, 20) === "ญาติ" ? "ญาติ" : "ผู้รับบริการ", name: text(sg.name, 80) || null }, sign_img: await saveFile(signPng, "physio-sign") } : {};
-        const done = (await sql`UPDATE physio_courses SET used = used + 1, status = CASE WHEN used + 1 >= total THEN 'ครบแล้ว' ELSE status END
-                                WHERE id = ${c.id} AND used < total RETURNING used, total`) as { used: number; total: number }[];
-        if (!done.length) return bad("คอร์สนี้ใช้ครบจำนวนครั้งแล้ว", 409);
+        const done = (await sql`UPDATE physio_courses SET used = used + 1, status = CASE WHEN used + 1 >= total THEN 'ครบแล้ว' ELSE status END,
+                                  expires_on = CASE WHEN ${life}::int > 0 AND used = 0 AND expires_on IS NULL THEN (${c.today}::date + make_interval(months => ${life}::int))::date ELSE expires_on END
+                                WHERE id = ${c.id} AND used < total AND (expires_on IS NULL OR expires_on >= ${c.today}::date)
+                                RETURNING used, total, to_char(expires_on, 'YYYY-MM-DD') AS expires_on`) as { used: number; total: number; expires_on: string | null }[];
+        if (!done.length) return bad("คอร์สนี้ใช้ครบจำนวนครั้งแล้ว หรือหมดอายุแล้ว", 409);
         const id = randomUUID();
         await sql`INSERT INTO clinical_notes (id, resident_id, resident_name, branch_name, kind, title, body, data, author)
                   VALUES (${id}, ${c.resident_id}, ${c.resident_name}, ${c.branch_name}, 'physio', ${`${c.name} ครั้งที่ ${done[0].used}/${done[0].total}`}, ${text(b.body, 4000) || null},
                           ${JSON.stringify({ ...physioData(obj(b.data)), course_id: c.id, session: done[0].used, disc: discOf(me.role), ...sign })}::jsonb, ${me.name})`;
         if (visitId) await sql`UPDATE physio_visits SET note_id = ${id}, work_photo = ${workPhoto}, done_at = now() WHERE id = ${visitId} AND note_id IS NULL`;
-        await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, summary: `ใช้คอร์ส ${c.name} ครั้งที่ ${done[0].used}/${done[0].total} · ${c.resident_name}`, branch: c.branch_name }]);
-        return NextResponse.json({ ok: true, used: done[0].used, total: done[0].total });
+        await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, summary: `ใช้คอร์ส ${c.name} ครั้งที่ ${done[0].used}/${done[0].total} · ${c.resident_name}${life && done[0].expires_on ? ` · เริ่มนับอายุคอร์ส ${life} เดือน ใช้ได้ถึง ${done[0].expires_on}` : ""}`, branch: c.branch_name }]);
+        return NextResponse.json({ ok: true, used: done[0].used, total: done[0].total, expires_on: done[0].expires_on });
       }
       case "physio_checkin": {
         if (!can(me, "physio.record")) return forbidden("เช็คอินทีมฟื้นฟูได้เฉพาะนักบำบัด");
-        const [c] = (await sql`SELECT id, resident_id, resident_name, branch_name, name, used, total, therapist_id, plan_slots, plan_days, plan_dates FROM physio_courses WHERE id = ${String(b.courseId ?? "")}`) as Record<string, string & number>[];
+        const [c] = (await sql`SELECT id, resident_id, resident_name, branch_name, name, used, total, therapist_id, plan_slots, plan_days, plan_dates,
+            to_char(expires_on, 'YYYY-MM-DD') AS exp, coalesce(expires_on < (now() AT TIME ZONE 'Asia/Bangkok')::date, false) AS expired FROM physio_courses WHERE id = ${String(b.courseId ?? "")}`) as Record<string, string & number>[];
         if (!c) return bad("ไม่พบคอร์ส", 404);
+        if ((c as unknown as { expired: boolean }).expired) return bad(expiredMsg(c.exp), 409);
         if (scoped(me) && c.branch_name !== me.branch && !inTeam(c, me.id)) return forbidden("เคสนี้อยู่ต่างสาขาและไม่ได้จ่ายให้คุณ");
         if (onlyMine(me)) {
           const cc = c as unknown as { therapist_id: string | null; plan_slots: PlanSlots | null; plan_days: number[] | null; plan_dates: string[] | null };
@@ -687,6 +699,23 @@ ${free}` : "") : free).slice(0, 4000);
           pushTo([from], { title: `เคสทีมฟื้นฟูถูกย้าย ${moved.length} เคส`, body: `ย้ายไปให้ ${t.full_name}`, url: "/staff", tag: "physio-reassign" }),
         ]);
         return NextResponse.json({ ok: true, moved: moved.length });
+      }
+      case "course_extend": {
+        // ต่ออายุคอร์สที่มีวันหมดอายุ: ผู้จัดการสาขา/ผู้บริหาร · วันที่ใหม่ต้องไม่ก่อนวันนี้ · เหตุผลบังคับ · เก็บเดิม→ใหม่ในประวัติการใช้งาน
+        if (!isBoss(me)) return forbidden("ต่ออายุคอร์สได้เฉพาะผู้จัดการสาขาหรือผู้บริหาร");
+        const why = text(b.reason, 200), until = String(b.until ?? "");
+        if (!why) return bad("กรุณาระบุเหตุผลที่ต่ออายุ");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) return bad("กรุณาเลือกวันที่ใช้ได้ถึง");
+        const [c] = (await sql`SELECT id, name, resident_name, branch_name, used, total, to_char(expires_on, 'YYYY-MM-DD') AS exp, ${until}::date < (now() AT TIME ZONE 'Asia/Bangkok')::date AS past FROM physio_courses WHERE id = ${String(b.courseId ?? "")}`) as { id: string; name: string; resident_name: string; branch_name: string; used: number; total: number; exp: string | null; past: boolean }[];
+        if (!c) return bad("ไม่พบคอร์ส", 404);
+        if (scoped(me) && c.branch_name !== me.branch) return forbidden();
+        if (!c.exp) return bad("คอร์สนี้ไม่มีวันหมดอายุ", 409);
+        if (c.used >= c.total) return bad("คอร์สนี้ใช้ครบหรือปิดไปแล้ว", 409);
+        if (c.past) return bad("วันที่ใช้ได้ถึงต้องไม่ก่อนวันนี้");
+        await sql`UPDATE physio_courses SET expires_on = ${until}::date WHERE id = ${c.id}`;
+        await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, branch: c.branch_name,
+          summary: `ต่ออายุคอร์ส ${c.name} · ${c.resident_name}: ใช้ได้ถึง ${c.exp} → ${until} · เหตุผล ${why}`, before: { expires_on: c.exp }, after: { expires_on: until } }]);
+        return NextResponse.json({ ok: true, until });
       }
       case "course_close": {
         // ปิดคอร์ส: total = ครั้งที่ใช้ไปแล้ว (หายจากทุกรายการคอร์สที่ยังเหลือครั้ง) · เก็บจำนวนเดิมและเหตุผลไว้ในชื่อคอร์ส (แบบเดียวกับคอร์สฟรี) · ล้างนัดและทีม
@@ -1234,6 +1263,9 @@ ${free}` : "") : free).slice(0, 4000);
         if (me.role !== "Global Admin" && me.role !== "Branch Admin") return forbidden("ตั้งข้อความเอกสารได้เฉพาะผู้จัดการขึ้นไป");
         const key = text(b.key, 60);
         if (!/^[a-z_]+$/.test(key)) return bad("ชื่อการตั้งค่าไม่ถูกต้อง");
+        // บริษัทที่สาขาสังกัด (lib/companies): ระดับองค์กร แก้ได้เฉพาะผู้บริหาร เหมือนข้อมูลสาขา
+        if (key === "companies" && me.role !== "Global Admin") return forbidden("แก้ข้อมูลบริษัทได้เฉพาะผู้บริหาร");
+        if (key === "companies") { try { if (!Array.isArray(JSON.parse(String(b.value)))) return bad("ข้อมูลบริษัทไม่ถูกต้อง"); } catch { return bad("ข้อมูลบริษัทไม่ถูกต้อง"); } }
         const value = typeof b.value === "string" ? b.value.slice(0, 20000) : "";
         await sql`INSERT INTO doc_settings (key, value, updated_by, updated_at) VALUES (${key}, ${value}, ${me.name}, now())
                   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`;
