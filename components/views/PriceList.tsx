@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import Icon from "../Icon";
 import CsvIcon from "../CsvIcon";
 import { Field, Modal, PageHeader, Tabs, DateField } from "../ui";
 import { useApp } from "@/lib/app";
 import { downloadCsv } from "@/lib/store";
-import { CAT_IDS, CATS, CatId, CODE_RE, codeProblem, PriceItem, PriceSub, Rate, RATE_UNITS, rateCode, RateUnit, roomPartOf, roomShareOf, setPrices, setSubs, subRange, subsOf, suggestCode } from "@/lib/priceList";
-import { baseOfIncl, DEFAULT_VAT } from "@/lib/billing";
+import { CAT_IDS, CATS, CatId, CODE_RE, codeProblem, PriceItem, PriceSub, Rate, RATE_UNITS, rateCode, RateUnit, ROOM_PCT, roomPartOf, roomShareOf, setPrices, setSubs, subRange, subsOf, suggestCode } from "@/lib/priceList";
 import { useBranchNames } from "@/lib/branches";
 
 /**
@@ -63,7 +63,7 @@ function changesOf(old: Item | undefined, f: Form, when: string) {
     if (rateName(was) !== rateName({ unit: r.unit, label })) out.push(`หน่วย ${rateName(was)} → ${rateName({ unit: r.unit, label })}`);
     if (r.price !== "" && price !== was.price) out.push(`ราคา${rateName({ unit: r.unit, label })} ${money(was.price)} → ${money(price)}${when ? ` มีผล ${thDate(when)}` : ""}`);
     const room = r.room === undefined || r.room === "" ? null : Number(r.room);
-    if (f.cat === "RM" && (was.room ?? null) !== room) out.push(`ค่าห้อง (มี VAT) ของราคา${rateName({ unit: r.unit, label })} ${was.room !== undefined ? money(was.room) : "ค่าเริ่มต้น"} → ${room !== null ? money(room) : "ค่าเริ่มต้น"}`);
+    if (f.cat === "RM" && (was.room ?? null) !== room) out.push(`ค่าห้อง (มี VAT) ของราคา${rateName({ unit: r.unit, label })} ${was.room !== undefined ? money(was.room) : "ค่าเริ่มต้น 40%"} → ${room !== null ? money(room) : "ค่าเริ่มต้น 40%"}`);
   });
   old.rates.forEach((r, i) => { if (!kept.has(i)) out.push(`ลบราคา ${money(r.price)}/${rateName(r)}`); });
   return out;
@@ -89,6 +89,7 @@ export function PriceList() {
   const { toast, confirm } = useApp();
   const [items, setItems] = useState<Item[]>([]);
   const [canEdit, setCanEdit] = useState(false);
+  const [canSubs, setCanSubs] = useState(false);
   const [missing, setMissing] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [q, setQ] = useState("");
@@ -112,7 +113,7 @@ export function PriceList() {
     if (!r.ok) { toast(d.error || "โหลดใบราคาไม่สำเร็จ"); return; }
     // หมวดย่อยก่อนใบราคา (setPrices แจ้งให้ช่องเลือกที่ใช้ subsOf แสดงใหม่)
     if (d.subs) { setSubs(d.subs); setSubRows(d.subs); }
-    setItems(d.items); setCanEdit(!!d.canEdit); setMissing(d.missing || ""); setLoaded(true);
+    setItems(d.items); setCanEdit(!!d.canEdit); setCanSubs(!!d.canSubs); setMissing(d.missing || ""); setLoaded(true);
     setBranch(d.branch || ""); setCentral(!!d.central);
     // ช่องเลือกค่าบริการในเอกสารใช้ราคาของสาขาตัวเอง (ผู้บริหารดูสาขาอื่นอยู่ = ไม่เปลี่ยนใบราคาที่ใช้ในเอกสาร)
     if (!d.missing && !v) setPrices(d.items);
@@ -168,7 +169,7 @@ export function PriceList() {
         actions={<>
           <button className="btn-soft" onClick={exportCsv} disabled={!items.length}><CsvIcon /> ส่งออก CSV</button>
           {canEdit && <button className="btn-soft" onClick={() => setImporting(true)}><CsvIcon /> นำเข้า CSV</button>}
-          {canEdit && subs.length > 0 && <button className="btn-soft" onClick={() => setSubsOpen(true)}><Icon name="wrench" className="h-4 w-4" /> ตั้งค่าหมวดย่อย</button>}
+          {canSubs && subs.length > 0 && <button className="btn-soft" onClick={() => setSubsOpen(true)}><Icon name="wrench" className="h-4 w-4" /> ตั้งค่าหมวดย่อย</button>}
           {canEdit && <button className="btn-primary" onClick={() => setEdit({ tab: "แก้ไข" })}><Icon name="plus" className="h-4 w-4" /> เพิ่มรายการ</button>}
         </>} />
       {central && <div className="pl-scope">
@@ -232,7 +233,7 @@ export function PriceList() {
                           ))}
                         </div>
                         <button type="button" role="switch" aria-checked={x.active !== false} aria-label={`${x.code} ${x.active !== false ? "ใช้อยู่" : "ปิดใช้"}`} className="pl-switch"
-                          disabled={!toggleOk || busy === x.id} title={toggleOk ? `${x.active !== false ? "กดเพื่อปิดใช้" : "กดเพื่อเปิดใช้"}${branch ? ` เฉพาะสาขา ${branch}` : " ทุกสาขา"}` : "แก้ได้เฉพาะผู้จัดการสาขาและผู้บริหาร"} onClick={() => toggle(x)}>
+                          disabled={!toggleOk || busy === x.id} title={toggleOk ? `${x.active !== false ? "กดเพื่อปิดใช้" : "กดเพื่อเปิดใช้"}${branch ? ` เฉพาะสาขา ${branch}` : " ทุกสาขา"}` : "แก้ได้เฉพาะผู้จัดการสาขา แคชเชียร์ และผู้บริหาร"} onClick={() => toggle(x)}>
                           <i aria-hidden="true" /><span>{x.active !== false ? "ใช้อยู่" : "ปิดใช้"}</span>
                         </button>
                         <button type="button" className="row-action" onClick={() => setEdit({ item: x, tab: canEdit ? "แก้ไข" : "ประวัติ" })}>{canEdit ? "แก้ไข" : "ประวัติ"}</button>
@@ -247,7 +248,7 @@ export function PriceList() {
       <p className="field-hint">ราคาในหน้านี้ใช้ตอนออกใบเสนอราคา สัญญา และใบแจ้งหนี้ · แก้ราคาแล้วเอกสารเก่าไม่เปลี่ยน</p>
       <p className="pl-legend"><span><i className="is-next" />ราคาใหม่ ยังไม่ถึงวันใช้</span><span><b>ราคาสาขา</b> สาขาตั้งเอง</span><span><b>กลาง</b> ราคาเดียวกันทุกสาขา</span></p>
 
-      {edit && <EditDialog key={edit.item?.id ?? "new"} item={edit.item} tab={edit.tab} items={items} canEdit={canEdit} branch={branch} toggleOk={toggleOk}
+      {edit && <EditDialog key={edit.item?.id ?? "new"} item={edit.item} tab={edit.tab} items={items} canEdit={canEdit} canSubs={canSubs} branch={branch} toggleOk={toggleOk}
         onClose={() => setEdit(null)} onToggle={toggle} onSaved={(m) => { toast(m); setEdit(null); load(); }} onReload={load} />}
       {subsOpen && <SubsDialog subs={subs} onClose={() => setSubsOpen(false)} onReload={load} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} onDone={(m) => { toast(m); setImporting(false); load(); }} />}
@@ -277,7 +278,7 @@ export function PriceSubsPanel() {
     const r = await fetch("/api/prices", { cache: "no-store" });
     const d = await r.json().catch(() => ({}));
     if (d.subs) { setSubs(d.subs); setSubRows(d.subs); } else setSubRows([]);
-    setCanEdit(!!d.canEdit);
+    setCanEdit(!!d.canSubs);
     if (d.items?.length && !d.missing) setPrices(d.items);
   };
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -340,8 +341,83 @@ function SubsBody({ subs, onReload }: { subs: PriceSub[]; onReload: () => Promis
   );
 }
 
-function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose, onToggle, onSaved, onReload }: {
-  item?: Item; tab: string; items: Item[]; canEdit: boolean;
+/** ห้องพัก: ส่วนค่าห้องเป็น % เดียวกันทุกราคา · "" = ค่าเริ่มต้น 40% · null = แต่ละราคาตั้งไว้ไม่เท่ากัน (ของเดิม) */
+const hasRoom = (r: FRate) => r.room !== undefined && r.room !== "";
+const pctPart = (price: number, pct: string) => Math.round(price * Number(pct)) / 100;
+function pctOf(rates: FRate[]): string | null {
+  const own = rates.find((r) => hasRoom(r) && Number(r.price) > 0);
+  if (!own) return "";
+  const p = Math.round((Number(own.room) / Number(own.price)) * 10000) / 100;
+  const fits = rates.every((r) => { const pr = Number(r.price) || 0; return Math.abs((hasRoom(r) ? Number(r.room) : roomShareOf(pr)) - pctPart(pr, String(p))) < 0.011; });
+  return !fits ? null : p === ROOM_PCT ? "" : String(p);
+}
+
+/**
+ * ราคาห้อง 1 แถว: ชื่อ · ช่องราคา (บาท/หน่วย) · รหัสราคา เดิม ราคาใหม่ ราคากลาง
+ *  auto = ราคาที่ระบบคิดให้ (รายสัปดาห์ = รายวัน × 7) แสดงในช่องเดียวกัน แก้ตัวเลขได้เลย
+ */
+function RoomRow({ t, note, r, code, lock, item, onChange, onCancelNext, extra, auto, hint, disabled, onBlur }: {
+  t: string; note: string; r: FRate; code: string; lock: boolean; item?: Item;
+  onChange: (p: Partial<FRate>) => void; onCancelNext: (i: number) => void; extra?: ReactNode;
+  auto?: boolean; hint?: string; disabled?: boolean; onBlur?: () => void;
+}) {
+  const price = Number(r.price) || 0;
+  const was = r.from !== undefined && item ? item.rates[r.from] : undefined, diff = !!was && r.price !== "" && price !== was.price;
+  const central = lock && r.from !== undefined ? item?.central?.[r.from] : undefined;
+  return (
+    <div className={`rp-row${auto ? " is-auto" : ""}`}>
+      <p className="rp-lab"><b>{t}</b><small>{note}</small></p>
+      <div className="rp-val">
+        <label className="rp-in">
+          <input type="number" min={0} inputMode="decimal" value={r.price} disabled={disabled} onBlur={onBlur} onChange={(e) => onChange({ price: e.target.value })} className={diff ? "pl-changed" : ""} aria-label={`ราคา${t} (รวม VAT)`} />
+          <i>บาท/{r.unit}</i>
+        </label>
+        <p className="rp-meta">
+          {code && <span className="pl-code">{code}</span>}
+          {hint && <span>{hint}</span>}
+          {diff ? <span className="pl-was">เดิม {money(was!.price)}</span> : was?.next ? <span className="pl-was is-next">ราคาใหม่ {money(was.next.price)} มีผล {thDate(was.next.from)} · <button type="button" onClick={() => onCancelNext(r.from!)}>ยกเลิก</button></span> : null}
+          {central && <span className="pl-was">ราคากลาง {money(central.price)}</span>}
+        </p>
+      </div>
+      <div className="rp-act">{extra}</div>
+    </div>
+  );
+}
+
+/** ส่วนค่าห้องในใบเสร็จ: บรรทัดเดียว (ค่าห้อง X% · ค่าบริการทางการแพทย์ Y%) · กดดูตัวเลขและเปลี่ยน % ได้ */
+function RoomSplit({ pct, rows, onPct }: { pct: string | null; rows: { t: string; price: number; part: number }[]; onPct: (v: string) => void }) {
+  const [open, setOpen] = useState(pct === null);
+  const p = pct === null ? null : pct === "" ? ROOM_PCT : Number(pct);
+  const bad = pct !== null && pct !== "" && !(Number(pct) >= 0 && Number(pct) <= 100);
+  return (
+    <div className="rp-split">
+      <div className="rp-split-h">
+        {p === null || bad ? <span>ค่าห้องในแต่ละราคา<b> ตั้งไว้ไม่เท่ากัน</b></span>
+          : <span>ในใบเสร็จแบ่งเป็น <b>ค่าห้อง {money(p)}%</b> <small>(มี VAT)</small> + <b>ค่าบริการทางการแพทย์ {money(100 - p)}%</b> <small>(ไม่มี VAT)</small></span>}
+        <button type="button" className="rp-link" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? "ซ่อน" : "ดูตัวเลข / เปลี่ยน %"}</button>
+      </div>
+      {open && <div className="rp-split-b">
+        <div className="rp-pct">
+          <label>ค่าห้อง
+            <input type="number" min={0} max={100} inputMode="decimal" value={pct ?? ""} placeholder={pct === null ? "ไม่เท่ากัน" : String(ROOM_PCT)} onChange={(e) => onPct(e.target.value)} aria-label="ส่วนค่าห้อง เปอร์เซ็นต์ของราคา" className={bad ? "!border-red-400" : ""} />
+            % ของทุกราคา
+          </label>
+          {pct !== "" && <button type="button" className="rp-link" onClick={() => onPct("")}>ใช้ {ROOM_PCT}% ตามปกติ</button>}
+        </div>
+        {bad && <p className="pl-err">ใส่ 0 ถึง 100</p>}
+        <div className="rp-tbl" role="table" aria-label="ราคาแบ่งเป็นค่าห้องและค่าบริการทางการแพทย์">
+          <p role="row" className="is-h"><span role="columnheader">ราคา</span><span role="columnheader">ค่าห้อง</span><span role="columnheader">ค่าบริการทางการแพทย์</span></p>
+          {rows.map((x) => (
+            <p role="row" key={x.t}><span role="cell"><small>{x.t}</small>{money(x.price)}</span><span role="cell">{money(x.part)}</span><span role="cell">{money(Math.max(0, x.price - x.part))}</span></p>
+          ))}
+        </div>
+      </div>}
+    </div>
+  );
+}
+
+function EditDialog({ item, tab: tab0, items, canEdit, canSubs, branch, toggleOk, onClose, onToggle, onSaved, onReload }: {
+  item?: Item; tab: string; items: Item[]; canEdit: boolean; canSubs: boolean;
   /** แก้ราคาของสาขา (ว่าง = ราคากลาง): ล็อกชื่อ รหัส หมวดย่อย หน่วย แก้ได้เฉพาะราคา */ branch: string; toggleOk: boolean;
   onClose: () => void; onToggle: (x: Item) => void; onSaved: (msg: string) => void; onReload: () => Promise<void> | void;
 }) {
@@ -351,6 +427,8 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
     ? { id: item.id, cat: item.cat, sub: item.sub, code: item.code, name: item.name, rates: item.rates.map((r, i) => ({ unit: r.unit, price: String(r.price), label: r.label ?? "", from: i, room: r.room !== undefined ? String(r.room) : "" })) }
     : { cat: "NS", sub: subsOf("NS")[0][0], code: suggestCode(items, "NS", subsOf("NS")[0][0]), name: "", rates: [{ unit: "ครั้ง", price: "", label: "" }] };
   const [f, setF] = useState<Form>(first);
+  const [pct, setPct] = useState<string | null>(() => (first.cat === "RM" ? pctOf(first.rates) : ""));
+  const [pctTouched, setPctTouched] = useState(false);
   const [tab, setTab] = useState(tab0);
   const [whenMode, setWhenMode] = useState<"now" | "date">("now");
   const [when, setWhen] = useState(tomorrowIso());
@@ -385,15 +463,19 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
     finally { setSubBusy(false); }
   };
 
+  // ห้องพัก: ส่วนค่าห้อง % เดียวทั้งห้อง → แปลงเป็นค่าห้อง (บาท) ของทุกราคาตอนบันทึก · ไม่ได้แตะ = คงแบบเดิม
+  const roomFx = (r: FRate) => (pct === null ? r.room : pct !== "" ? String(pctPart(Number(r.price) || 0, pct)) : !pctTouched && hasRoom(r) ? String(roomShareOf(Number(r.price) || 0)) : "");
+  const fx: Form = f.cat === "RM" ? { ...f, rates: f.rates.map((r) => ({ ...r, room: roomFx(r) })) } : f;
   const code = f.code.trim().toUpperCase();
   const codeErr = codeProblem(items, code, f.cat, item?.id);
   const priceChanged = !!item && f.rates.some((r) => r.from !== undefined && r.price !== "" && Number(r.price) !== item.rates[r.from].price);
   const dated = priceChanged && whenMode === "date" && when > todayIso() ? when : "";
-  const changes = changesOf(item, f, dated);
+  const changes = changesOf(item, fx, dated);
   const preview = { code, rates: f.rates.map((r) => ({ unit: r.unit, price: 0, label: r.label.trim() })) as Rate[] };
   const rateErr = f.rates.some((r) => r.price === "" || !(Number(r.price) >= 0)) ? "ใส่ราคาให้ครบทุกช่อง" : "";
   const nameErr = f.name.trim().length < 2 ? "ใส่ชื่อรายการ" : "";
-  const problem = codeErr || nameErr || rateErr || (!isNew && !changes.length ? "ยังไม่ได้แก้อะไร" : "") || (!isNew && !reason.trim() ? "ใส่เหตุผลที่แก้" : "");
+  const pctErr = f.cat === "RM" && pct !== null && pct !== "" && !(Number(pct) >= 0 && Number(pct) <= 100) ? "ส่วนค่าห้องต้องอยู่ระหว่าง 0 ถึง 100%" : "";
+  const problem = codeErr || nameErr || rateErr || pctErr || (!isNew && !changes.length ? "ยังไม่ได้แก้อะไร" : "") || (!isNew && !reason.trim() ? "ใส่เหตุผลที่แก้" : "");
 
   const save = async () => {
     if (busy) return;
@@ -401,7 +483,7 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
     setBusy(true);
     try {
       await post({ op: "save", id: f.id, cat: f.cat, sub: f.sub, code, name: f.name, reason, when: dated,
-        rates: f.rates.map((r) => ({ unit: r.unit, price: Number(r.price), label: r.label.trim(), from: r.from, ...(f.cat === "RM" && r.room !== undefined && r.room !== "" ? { room: Number(r.room) } : {}) })) });
+        rates: fx.rates.map((r) => ({ unit: r.unit, price: Number(r.price), label: r.label.trim(), from: r.from, ...(f.cat === "RM" && r.room !== undefined && r.room !== "" ? { room: Number(r.room) } : {}) })) });
       onSaved(isNew ? `เพิ่ม ${code} แล้ว` : dated ? `ตั้งราคาใหม่ ${code} แล้ว · มีผล ${thDate(dated)}` : `บันทึก ${code} แล้ว`);
     } catch (e) { toast((e as Error).message); }
     finally { setBusy(false); }
@@ -458,7 +540,7 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
                 {newSub === null
                   ? <select value={f.sub} disabled={lock} onChange={(e) => pickSub(e.target.value)}>
                       {subsOf(f.cat, item?.sub).map(([s, n]) => <option key={s} value={s}>{f.cat === "RM" ? s : `${s} · ${subRange(f.cat, n)}`}</option>)}
-                      {canEdit && !lock && <option value={NEW_SUB}>+ เพิ่มหมวดย่อยใหม่…</option>}
+                      {canSubs && !lock && <option value={NEW_SUB}>+ เพิ่มหมวดย่อยใหม่…</option>}
                     </select>
                   : <div className="flex gap-2">
                       <input autoFocus value={newSub} maxLength={60} placeholder={`ชื่อหมวดย่อยใหม่ใน${CATS[f.cat].name}`} aria-label="ชื่อหมวดย่อยใหม่"
@@ -478,58 +560,53 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
             </Field>
           </div>
 
-          {/* 2 ราคา · ห้องพักใช้ตาราง 4 แถว (รายวัน / รายสัปดาห์ / รายเดือนปกติ / รายเดือนโปรโมชัน) */}
-          {f.cat === "RM" && <div className="pl-step">
-            <p className="pl-step-h">ราคาห้อง <small className="font-normal text-gold-500">ทุกช่องเป็นราคารวม VAT แล้ว · กรอกราคาห้องทั้งหมด และส่วนที่เป็นค่าห้อง ที่เหลือระบบคิดเป็นค่าบริการทางการแพทย์ให้</small></p>
-            <div className="rm-rates">
-              <div className="rm-head" aria-hidden="true"><span>แบบ</span><span>ราคาห้องทั้งหมด</span><span>ค่าบริการห้องพัก</span><span>ค่าบริการทางการแพทย์</span><span /></div>
-              {ROOM_ROWS.map((row) => {
-                const i = f.rates.findIndex(row.find);
-                const dayR = f.rates.find((r) => r.unit === "วัน"), day = Number(dayR?.price) || 0;
-                if (row.k === "week" && i < 0) {
-                  // รายสัปดาห์ที่ยังไม่ได้ตั้ง: ราคาห้องและค่าห้องรายวัน × 7 ตามแถวรายวันด้านบน · กด "ตั้งราคาเอง" เพื่อกำหนดราคาของสัปดาห์
-                  const dPart = Math.min(day, dayR?.room !== undefined && dayR.room !== "" ? Number(dayR.room) || 0 : roomShareOf(day));
-                  const wp = day * 7, wPart = dPart * 7, wBase = baseOfIncl(wPart, DEFAULT_VAT);
-                  return (
-                    <div key={row.k} className="rm-row is-calc">
-                      <span className="rm-k"><b>{row.t}</b><small>รายวัน × 7 วัน · คำนวณให้</small></span>
-                      <span className="rm-f"><span className="rm-lab">ราคาห้องทั้งหมด</span><span className="rm-val">{money(wp)}</span><small>{money(day)} × 7 วัน</small></span>
-                      <span className="rm-f"><span className="rm-lab">ค่าบริการห้องพัก</span><span className="rm-val">{money(wPart)}</span><small>ก่อน VAT {money(wBase)} + VAT {money(Math.round((wPart - wBase) * 100) / 100)}</small></span>
-                      <span className="rm-med"><span className="rm-lab">ค่าบริการทางการแพทย์</span><b>{money(Math.max(0, wp - wPart))}</b></span>
-                      {lock || !day ? <span /> : <button type="button" className="row-action is-primary" onClick={() => set({ rates: [...f.rates, { unit: "สัปดาห์", price: String(wp), label: "", room: "" }] })}>ตั้งราคาเอง</button>}
-                    </div>
-                  );
-                }
-                if (i < 0) return (
-                  <div key={row.k} className="rm-row is-empty">
-                    <span className="rm-k"><b>{row.t}</b>{row.sub && <small>{row.sub}</small>}</span>
-                    <span className="rm-none">{row.k === "week" && day ? `ยังไม่ได้ตั้ง · ตอนนี้ระบบใช้รายวัน × 7 = ${money(day * 7)} (ค่าห้อง ${money(roomShareOf(day * 7))})` : "ยังไม่ได้ตั้ง"}</span>
-                    {!lock && <button type="button" className="row-action is-primary" onClick={() => set({ rates: [...f.rates, { unit: row.unit, price: row.k === "week" && day ? String(day * 7) : "", label: row.label, room: "" }] })}>+ ตั้งราคา{row.t.replace(/ ·.*/, "")}</button>}
-                  </div>
-                );
-                const r = f.rates[i], price = Number(r.price) || 0, own = r.room !== undefined && r.room !== "";
-                const part = Math.min(price, own ? Number(r.room) || 0 : roomShareOf(price)), med = Math.max(0, price - part), base = baseOfIncl(part, DEFAULT_VAT);
-                const was = r.from !== undefined && item ? item.rates[r.from] : undefined, diff = !!was && r.price !== "" && price !== was.price;
-                return (
-                  <div key={row.k} className="rm-row">
-                    <span className="rm-k"><b>{row.t}</b><small>{rateCode(preview, i)}{row.sub ? ` · ${row.sub}` : ""}</small></span>
-                    <label className="rm-f"><span className="rm-lab">ราคาห้องทั้งหมด</span>
-                      <input type="number" min={0} inputMode="decimal" value={r.price} onChange={(e) => setRate(i, { price: e.target.value })} className={`text-right tabular-nums ${diff ? "pl-changed" : ""}`} aria-label={`ราคาห้องทั้งหมด ${row.t}`} />
-                      {lock && item?.central?.[r.from!] && <small className="pl-was">ราคากลาง {money(item.central[r.from!].price)}</small>}
-                      {diff ? <small className="pl-was">เดิม {money(was!.price)}</small> : was?.next ? <small className="pl-was is-next">ราคาใหม่ {money(was.next.price)} มีผล {thDate(was.next.from)} · <button type="button" onClick={() => cancelNext(r.from!)}>ยกเลิก</button></small> : null}
-                    </label>
-                    <label className="rm-f"><span className="rm-lab">ค่าบริการห้องพัก</span>
-                      <input type="number" min={0} inputMode="decimal" value={r.room ?? ""} placeholder={String(roomShareOf(price))} onChange={(e) => setRate(i, { room: e.target.value })} className="text-right tabular-nums" aria-label={`ค่าบริการห้องพัก ${row.t}`} />
-                      <small>{own ? "" : "40% (ค่าเริ่มต้น) · "}ก่อน VAT {money(base)} + VAT {money(Math.round((part - base) * 100) / 100)}</small>
-                    </label>
-                    <span className="rm-med"><span className="rm-lab">ค่าบริการทางการแพทย์</span><b>{money(med)}</b></span>
-                    {row.k === "week" && !lock ? <button type="button" className="row-action danger" onClick={() => set({ rates: f.rates.filter((_, j) => j !== i) })}>ลบ</button> : <span />}
-                  </div>
-                );
-              })}
-            </div>
-            <p className="field-hint">ตอนเปิดสัญญา การ์ด "รายเดือน" ใช้ราคาโปรโมชัน · ใบเสร็จแสดงค่าบริการห้องพักและค่าบริการทางการแพทย์แยกกัน · VAT คิดเฉพาะค่าบริการห้องพัก</p>
-          </div>}
+          {/* 2 ราคา · ห้องพัก: 4 แถว รายวัน / รายสัปดาห์ / รายเดือน / รายเดือนโปรโมชัน · ส่วนค่าห้องเป็น % เดียวทั้งห้อง ซ่อนไว้ด้านล่าง (15 ธ.ค. 2569) */}
+          {f.cat === "RM" && (() => {
+            const at = (k: string) => fx.rates.findIndex(ROOM_ROWS.find((r) => r.k === k)!.find);
+            const dayR = fx.rates.find((r) => r.unit === "วัน"), day = Number(dayR?.price) || 0;
+            const partOf = (r?: FRate) => { const pr = Number(r?.price) || 0; return Math.min(pr, r && hasRoom(r) ? Number(r.room) || 0 : roomShareOf(pr)); };
+            const add = (k: string) => { const row = ROOM_ROWS.find((r) => r.k === k)!; set({ rates: [...f.rates, { unit: row.unit, price: k === "week" && day ? String(day * 7) : "", label: row.label, room: "" }] }); };
+            const row = (k: string, t: string, note: string, extra?: ReactNode) => {
+              const i = at(k);
+              if (i < 0) return (
+                <div className="rp-row is-none" key={k}>
+                  <p className="rp-lab"><b>{t}</b><small>{note}</small></p>
+                  <p className="rp-val rp-empty">ยังไม่ได้ตั้งราคา</p>
+                  <div className="rp-act">{!lock && <button type="button" className="rp-link" onClick={() => add(k)}>+ ตั้งราคา</button>}</div>
+                </div>
+              );
+              return <RoomRow key={k} t={t} note={note} r={f.rates[i]} code={rateCode(preview, i)} lock={lock} item={item}
+                onChange={(x) => setRate(i, x)} onCancelNext={cancelNext} extra={extra} />;
+            };
+            const wi = at("week"), mi = at("month"), pi = at("promo");
+            // ราคาสาขา: ตั้ง/เลิกตั้งรายสัปดาห์เองได้ เมื่อราคากลางไม่มีรายสัปดาห์
+            const weekOk = !lock || !(item?.central ?? item?.rates ?? []).some((r) => r.unit === "สัปดาห์");
+            const split = [
+              ...(day ? [{ t: "รายวัน", price: day, part: partOf(dayR) }] : []),
+              ...(wi >= 0 ? [{ t: "รายสัปดาห์", price: Number(fx.rates[wi].price) || 0, part: partOf(fx.rates[wi]) }] : day ? [{ t: "รายสัปดาห์", price: day * 7, part: partOf(dayR) * 7 }] : []),
+              ...(mi >= 0 ? [{ t: "รายเดือน", price: Number(fx.rates[mi].price) || 0, part: partOf(fx.rates[mi]) }] : []),
+              ...(pi >= 0 ? [{ t: "รายเดือน โปรโมชัน", price: Number(fx.rates[pi].price) || 0, part: partOf(fx.rates[pi]) }] : []),
+            ];
+            return (
+              <div className="pl-step">
+                <p className="pl-step-h">ราคาห้อง <small className="font-normal text-gold-500">ทุกราคารวม VAT แล้ว</small></p>
+                <div className="rp-list">
+                  {row("day", "รายวัน", "ต่อ 1 วัน")}
+                  {/* รายสัปดาห์: ช่องเดียวเสมอ · ยังไม่ตั้ง = ขึ้นรายวัน × 7 ให้ แก้ตัวเลขได้เลย (แก้แล้ว = ราคารายสัปดาห์ของห้องนี้) */}
+                  <RoomRow key="week" t="รายสัปดาห์" note="ต่อ 7 วัน" lock={lock} item={item} onCancelNext={cancelNext}
+                    r={wi >= 0 ? f.rates[wi] : { unit: "สัปดาห์", price: day ? String(day * 7) : "", label: "" }}
+                    code={wi >= 0 ? rateCode(preview, wi) : ""} auto={wi < 0} disabled={wi < 0 && (!weekOk || !day)}
+                    hint={wi < 0 ? (!weekOk ? "รายวัน × 7 · ระบบคิดให้" : "รายวัน × 7 · ระบบคิดให้ · แก้ตัวเลขได้") : day ? `รายวัน × 7 = ${money(day * 7)}` : ""}
+                    onChange={(x) => (wi >= 0 ? setRate(wi, x) : set({ rates: [...f.rates, { unit: "สัปดาห์", price: x.price ?? "", label: "", room: "" }] }))}
+                    onBlur={() => { const w = f.rates[wi]; if (w && w.from === undefined && (w.price === "" || Number(w.price) === day * 7)) set({ rates: f.rates.filter((_, j) => j !== wi) }); }}
+                    extra={wi >= 0 && weekOk ? <button type="button" className="rp-link" onClick={() => set({ rates: f.rates.filter((_, j) => j !== wi) })}>ใช้รายวัน × 7</button> : undefined} />
+                  {row("month", "รายเดือน", "ราคาปกติ")}
+                  {row("promo", "รายเดือน โปรโมชัน", "ใช้ตอนเปิดสัญญา")}
+                </div>
+                {split.length > 0 && <RoomSplit pct={pct} rows={split} onPct={(v) => { setPct(v); setPctTouched(true); }} />}
+              </div>
+            );
+          })()}
           {(f.cat !== "RM" || f.rates.some((r) => !ROOM_ROWS.some((row) => f.rates.findIndex(row.find) === f.rates.indexOf(r)))) && <div className="pl-step">
             <p className="pl-step-h">{f.cat === "RM" ? "ราคาอื่น ๆ ของห้องนี้" : "ราคา"}</p>
             <div className="pl-rate-head" aria-hidden="true"><span>รหัสราคา</span><span>หน่วย</span><span>คำอธิบาย (ถ้ามี)</span><span>{f.cat === "RM" ? "ราคาห้อง (บาท · รวม VAT)" : "ราคา (บาท)"}</span><span /></div>
@@ -546,11 +623,6 @@ function EditDialog({ item, tab: tab0, items, canEdit, branch, toggleOk, onClose
                     <input type="number" min={0} inputMode="decimal" value={r.price} onChange={(e) => setRate(i, { price: e.target.value })} className={`text-right tabular-nums ${diff ? "pl-changed" : ""}`} aria-label="ราคา" />
                     {diff && <small className="pl-was">เดิม {money(was!.price)}</small>}
                     {lock && item?.central?.[r.from!] && <small className="pl-was">ราคากลาง {money(item.central[r.from!].price)}</small>}
-                    {/* ห้องพัก: แยกส่วนค่าห้อง (มี VAT) ที่เหลือเป็นค่าบริการทางการแพทย์ (ไม่มี VAT) */}
-                    {f.cat === "RM" && <label className="pl-room">ในนี้เป็นค่าห้อง (รวม VAT){(r.room === undefined || r.room === "") && <i className="not-italic text-gold-500"> · ค่าเริ่มต้น</i>}
-                      <input type="number" min={0} inputMode="decimal" value={r.room ?? ""} placeholder={String(roomShareOf(Number(r.price) || 0))} onChange={(e) => setRate(i, { room: e.target.value })} aria-label={`ค่าห้อง (มี VAT) ของราคา${r.unit}`} />
-                      {Number(r.price) > 0 && <small>ค่าบริการทางการแพทย์ {money(Math.max(0, (Number(r.price) || 0) - Math.min(Number(r.price) || 0, r.room !== undefined && r.room !== "" ? Number(r.room) : roomShareOf(Number(r.price) || 0))))}</small>}
-                    </label>}
                     {was?.next && !diff && <small className="pl-was is-next">ราคาใหม่ {money(was.next.price)} มีผล {thDate(was.next.from)} · <button type="button" onClick={() => cancelNext(r.from!)}>ยกเลิก</button></small>}
                   </div>
                   {lock ? <span /> : <button type="button" className="row-action danger" disabled={f.rates.length < 2} onClick={() => set({ rates: f.rates.filter((_, j) => j !== i) })}>ลบ</button>}

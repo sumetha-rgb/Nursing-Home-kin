@@ -1143,22 +1143,45 @@ button.room-card:hover:not(.is-full):not(.is-closed) { border-color:#c9a96a; box
 .bill-sign p { display:flex; gap:12px; justify-content:flex-end; }
 .bill-sign p + p { margin-bottom:18px; }
 .bill-sign-name { padding-right:60px; }
-/* หน้าราคา · ห้องพัก: ตาราง 4 แถว */
-.rm-rates { display:grid; gap:8px; }
-.rm-head, .rm-row { display:grid; grid-template-columns:minmax(150px,1.1fr) minmax(130px,1fr) minmax(150px,1.1fr) minmax(120px,.9fr) 56px; gap:10px 14px; align-items:start; }
-.rm-head { padding:0 12px; font-size:12px; color:#8a7457; }
-.rm-row { padding:12px; border:1px solid #ece2cf; border-radius:14px; background:#fff; }
-.rm-row.is-empty { grid-template-columns:minmax(150px,1.1fr) 1fr auto; align-items:center; border-style:dashed; background:#fffdf8; }
-.rm-k { display:flex; flex-direction:column; gap:2px; padding-top:6px; } .rm-k b { font-size:14px; color:#3a2d1b; } .rm-k small { font-size:11.5px; color:#9a8566; }
-.rm-f { display:grid; gap:3px; min-width:0; } .rm-f input { min-height:40px!important; } .rm-f small { font-size:11px; color:#8a7457; line-height:1.4; }
-.rm-med { display:flex; flex-direction:column; gap:1px; padding-top:6px; } .rm-med b { font-size:16px; color:#1f6b41; font-variant-numeric:tabular-nums; } .rm-med small { font-size:11px; color:#8a7457; }
-.rm-lab { display:none; font-size:11.5px; color:#8a7457; }
-.rm-none { font-size:13px; color:#8a7457; }
-.rm-row.is-calc { background:#fbf7ee; border-style:dashed; }
-.rm-val { display:flex; align-items:center; justify-content:flex-end; min-height:40px; padding:0 14px; border:1px solid #ece2cf; border-radius:12px; background:#f6f1e7; font-size:15px; color:#5b4628; font-variant-numeric:tabular-nums; }
-@media (max-width:760px) {
-  .rm-head { display:none; } .rm-row, .rm-row.is-empty { grid-template-columns:1fr 1fr; } .rm-k { grid-column:1/-1; padding-top:0; } .rm-lab { display:block; }
-  .rm-none { grid-column:1/-1; }
+/* หน้าราคา · ห้องพัก: 4 แถว รายวัน/สัปดาห์/เดือน/โปรฯ + ส่วนค่าห้อง % (15 ธ.ค. 2569) */
+.rp-list { border:1px solid #e8dcc4; border-radius:16px; background:#fff; overflow:hidden; }
+.rp-row { display:grid; grid-template-columns:170px minmax(0,1fr) 150px; align-items:center; gap:6px 16px; padding:12px 16px; }
+.rp-row + .rp-row { border-top:1px solid #f1e8d6; }
+.rp-lab { display:grid; gap:1px; line-height:1.3; }
+.rp-lab b { font-size:15.5px; font-weight:700; color:#3a2d1b; }
+.rp-lab small { font-size:12px; color:#8a7457; }
+.rp-val { display:grid; gap:3px; min-width:0; max-width:320px; }
+.rp-in { position:relative; display:block; }
+.rp-in input { width:100%; min-height:46px!important; padding-right:96px!important; text-align:right; font-size:19px!important; font-weight:600; font-variant-numeric:tabular-nums; color:#2f2618; }
+.rp-in i { position:absolute; right:12px; top:50%; transform:translateY(-50%); font-style:normal; font-size:12.5px; color:#8a7457; pointer-events:none; }
+.rp-meta { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; font-size:11.5px; color:#8a7457; }
+.rp-meta .pl-code { font-size:11px; color:#a08a66; }
+.rp-meta .pl-was { margin:0; }
+.rp-act { display:flex; justify-content:flex-end; }
+.rp-link { padding:2px 0; font-size:12.5px; font-weight:500; color:#8b6e3e; text-decoration:underline; text-underline-offset:3px; white-space:nowrap; }
+.rp-link:hover { color:#5b4628; }
+.rp-row.is-auto { background:#fbf8f1; }
+.rp-row.is-auto .rp-in input { border-style:dashed; background:#fffdf8; color:#5b4628; }
+.rp-row.is-auto .rp-in input:focus { border-style:solid; }
+.rp-empty { min-height:46px; display:flex; align-items:center; padding:0 12px; border:1px dashed #e2d3b3; border-radius:12px; font-size:13px; color:#a08a66; }
+.rp-split { margin-top:10px; border-radius:14px; background:#faf6ee; padding:10px 14px; }
+.rp-split-h { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; font-size:13px; color:#6b5a3e; line-height:1.5; }
+.rp-split-h b { font-weight:600; color:#3a2d1b; } .rp-split-h small { font-size:11.5px; color:#8a7457; }
+.rp-split-b { display:grid; gap:10px; margin-top:10px; padding-top:10px; border-top:1px solid #efe4cf; }
+.rp-pct { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; }
+.rp-pct label { display:flex; align-items:center; gap:8px; font-size:13px; color:#3a2d1b; }
+.rp-pct input { width:84px; min-height:38px!important; text-align:right; font-weight:600; font-variant-numeric:tabular-nums; }
+.rp-tbl { display:grid; max-width:560px; font-size:12.5px; color:#3a2d1b; }
+.rp-tbl p { display:grid; grid-template-columns:minmax(0,1.3fr) 1fr 1fr; gap:8px; padding:5px 0; border-top:1px solid #efe4cf; font-variant-numeric:tabular-nums; }
+.rp-tbl p.is-h { border-top:0; font-size:11.5px; color:#8a7457; }
+.rp-tbl span { text-align:right; } .rp-tbl span:first-child { text-align:left; display:flex; justify-content:space-between; gap:8px; }
+.rp-tbl span small { color:#8a7457; font-size:12px; }
+@media (max-width:640px) {
+  .rp-row { grid-template-columns:minmax(0,1fr) auto; padding:12px 14px; }
+  .rp-row .rp-lab { grid-column:1; } .rp-row .rp-act { grid-column:2; grid-row:1; }
+  .rp-row .rp-val { grid-column:1 / -1; max-width:none; }
+  .rp-tbl p { grid-template-columns:minmax(0,1fr) 70px 116px; }
+  .rp-tbl span:first-child { flex-direction:column; gap:0; }
 }
 .pl-room { display:grid; gap:2px; margin-top:6px; font-size:11.5px; font-weight:500; color:#8a7457; }
 .pl-room input { min-height:34px!important; padding-top:4px!important; padding-bottom:4px!important; text-align:right; font-variant-numeric:tabular-nums; }

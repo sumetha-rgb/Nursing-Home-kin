@@ -39,11 +39,15 @@ const today = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10)
 const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const thDate = (iso: string) => { const [y, m, d] = iso.split("-").map(Number); return `${d} ${MON[m - 1]} ${String(y + 543).slice(2)}`; };
-const canEdit = (me: SessionUser) => (me.role === "Global Admin" || me.role === "Branch Admin") && can(me, "prices");
+/** แก้ใบราคา: ผู้บริหาร (ราคากลาง) · ผู้จัดการสาขาและแคชเชียร์ (เฉพาะราคาของสาขาตัวเอง · แคชเชียร์ตั้งแต่ 15 ธ.ค. 2569) */
+const canEdit = (me: SessionUser) => (me.role === "Global Admin" || me.role === "Branch Admin" || me.role === "Cashier") && can(me, "prices");
+/** หมวดย่อยใช้ร่วมกันทุกสาขา: แก้ได้เฉพาะผู้บริหารและผู้จัดการสาขา (แคชเชียร์ไม่ได้) */
+const canSubs = (me: SessionUser) => (me.role === "Global Admin" || me.role === "Branch Admin") && can(me, "prices");
+const EDIT_WHO = "ผู้จัดการสาขา แคชเชียร์ และผู้บริหาร";
 /** สาขาที่ดู/แก้ราคา: ผู้บริหาร/การเงิน = ที่ส่งมา (ว่าง = ราคากลาง) · บัญชีสาขา = สาขาตัวเองเสมอ */
 const scopeOf = (me: SessionUser, want?: unknown) => (seesAllBranches(me.role) ? (typeof want === "string" && want.trim() && want !== "ส่วนกลาง" ? want.trim() : "") : me.branch ?? "");
 const centralOnly = (me: SessionUser) => me.role === "Global Admin";
-const who = (me: SessionUser) => `${me.name} · ${me.role === "Global Admin" ? "ผู้บริหาร" : `ผู้จัดการสาขา ${me.branch ?? ""}`.trim()}`;
+const who = (me: SessionUser) => `${me.name} · ${me.role === "Global Admin" ? "ผู้บริหาร" : `${me.role === "Cashier" ? "แคชเชียร์" : "ผู้จัดการสาขา"} ${me.branch ?? ""}`.trim()}`;
 
 type Row = Omit<PriceItem, "group">;
 const SELECT = `SELECT id, code, cat, sub, name, rates, old_codes AS old, active, branch_name AS branch, coalesce(updated_by, '') AS "updatedBy",
@@ -156,6 +160,9 @@ async function branchRates(branch: string) {
   return out;
 }
 /** ราคากลาง + ราคาของสาขา (ราคาที่ i หน่วยไม่ตรงกับราคากลาง = ใช้ราคากลาง) · central = ราคากลาง (มีเมื่อสาขาตั้งราคาเอง) */
+/** ห้องพัก: ราคารายสัปดาห์ที่สาขาตั้งเอง ตอนราคากลางไม่มี (ต่อท้ายราคากลาง · ไม่ตั้ง = รายวัน × 7) · 15 ธ.ค. 2569 */
+const weekOnly = (x: Row) => x.cat === "RM" && !x.rates.some((c) => c.unit === "สัปดาห์");
+const weekExtra = (x: Row, ov: Rate[]) => { const o = ov[x.rates.length]; return weekOnly(x) && o?.unit === "สัปดาห์" && !o.label ? o : undefined; };
 function merge(x: Row, ovv?: Ov): Row & { central?: Rate[]; ownActive?: boolean } {
   if (!ovv) return x;
   const act = ovv.active === null ? {} : { active: ovv.active, ownActive: true };
@@ -167,11 +174,12 @@ function merge(x: Row, ovv?: Ov): Row & { central?: Rate[]; ownActive?: boolean 
     const room = o.room ?? c.room;
     return { unit: c.unit, price: o.price, ...(c.label ? { label: c.label } : {}), ...(room !== undefined ? { room } : {}), ...(o.next ? { next: o.next } : {}) };
   });
-  return { ...x, ...act, rates, central: x.rates };
+  const wk = weekExtra(x, ov);
+  return { ...x, ...act, rates: wk ? [...rates, wk] : rates, central: x.rates };
 }
 /** บันทึกราคาของสาขา · ตรงกับราคากลางทุกราคาและไม่มีราคาตั้งล่วงหน้า = ลบ (กลับไปใช้ราคากลาง) */
 async function writeBranch(x: Row, branch: string, rates: Rate[], by: string) {
-  const plain = rates.every((r, i) => r.price === x.rates[i]?.price && !r.next && (r.room ?? null) === (x.rates[i]?.room ?? null));
+  const plain = rates.length === x.rates.length && rates.every((r, i) => r.price === x.rates[i]?.price && !r.next && (r.room ?? null) === (x.rates[i]?.room ?? null));
   // ตรงกับราคากลาง: ลบราคาของสาขา (ยังปิด/เปิดใช้เฉพาะสาขาอยู่ = เก็บแถวไว้ ราคาว่าง)
   if (plain) await sql.transaction([
     sql(`DELETE FROM price_branch WHERE item_id = $1 AND branch_name = $2 AND active IS NULL`, [x.id, branch]),
@@ -201,7 +209,7 @@ export async function GET(req: NextRequest) {
     const branch = scopeOf(me, req.nextUrl.searchParams.get("branch"));
     const ov = branch ? await branchRates(branch).catch((e) => { if (noBranchTable(e)) return new Map<string, Ov>(); throw e; }) : new Map<string, Ov>();
     const seen = branch ? items.filter((x) => !x.branch || x.branch === branch) : items;
-    return NextResponse.json({ items: sortItems(seen.map((x) => (x.branch ? x : merge(x, ov.get(x.id!))))), canEdit: canEdit(me), central: centralOnly(me), branch, ...(subs ? { subs } : {}) });
+    return NextResponse.json({ items: sortItems(seen.map((x) => (x.branch ? x : merge(x, ov.get(x.id!))))), canEdit: canEdit(me), canSubs: canSubs(me), central: centralOnly(me), branch, ...(subs ? { subs } : {}) });
   } catch (e) {
     if (noTable(e)) return NextResponse.json({ items: DEFAULT_ITEMS, missing: NO_TABLE, canEdit: false });
     throw e;
@@ -227,7 +235,8 @@ function readRates(v: unknown): InRate[] | string {
 }
 const rateName = (r: Rate) => `${r.unit}${r.label ? ` (${r.label})` : ""}`;
 
-/** ผู้จัดการสาขาแก้ราคาของสาขา: แก้ได้เฉพาะราคา (และค่าห้อง) ของราคาเดิม · ตั้งวันที่มีผลล่วงหน้าได้ */
+/** ผู้จัดการสาขา/แคชเชียร์แก้ราคาของสาขา: แก้ได้เฉพาะราคา (และค่าห้อง) ของราคาเดิม · ตั้งวันที่มีผลล่วงหน้าได้
+ *  ห้องพักที่ราคากลางไม่มีรายสัปดาห์: สาขาตั้ง/เลิกตั้งราคารายสัปดาห์ของสาขาเองได้ (ต่อท้าย) */
 async function saveBranch(me: SessionUser, b: Record<string, unknown>, branch: string) {
   const id = String(b.id);
   const x = await one(id);
@@ -236,14 +245,18 @@ async function saveBranch(me: SessionUser, b: Record<string, unknown>, branch: s
   const when = typeof b.when === "string" && /^\d{4}-\d{2}-\d{2}$/.test(b.when) && b.when > today() ? b.when : "";
   const name = typeof b.name === "string" ? b.name.trim().replace(/\s+/g, " ") : x.name;
   const code = typeof b.code === "string" ? b.code.trim().toUpperCase() : x.code;
-  if (name !== x.name || code !== x.code || (typeof b.sub === "string" && b.sub !== x.sub)) return bad("ชื่อ รหัส และหมวดย่อยใช้ร่วมทุกสาขา แก้ได้เฉพาะผู้บริหาร · ผู้จัดการสาขาแก้ได้เฉพาะราคาของสาขา");
+  if (name !== x.name || code !== x.code || (typeof b.sub === "string" && b.sub !== x.sub)) return bad("ชื่อ รหัส และหมวดย่อยใช้ร่วมทุกสาขา แก้ได้เฉพาะผู้บริหาร · ผู้จัดการสาขาและแคชเชียร์แก้ได้เฉพาะราคาของสาขา");
   const rates = readRates(b.rates);
   if (typeof rates === "string") return bad(rates);
-  if (rates.length !== x.rates.length || rates.some((r, i) => r.from !== i || !sameRate(r, x.rates[i]))) return bad("เพิ่ม ลบ หรือเปลี่ยนหน่วยราคาได้เฉพาะผู้บริหาร · ผู้จัดการสาขาแก้ได้เฉพาะราคา");
+  const N = x.rates.length, tail = rates.slice(N);
+  const tailOk = !tail.length || (tail.length === 1 && weekOnly(x) && tail[0].unit === "สัปดาห์" && !tail[0].label);
+  if (rates.length < N || !tailOk || rates.slice(0, N).some((r, i) => r.from !== i || !sameRate(r, x.rates[i]))) return bad("เพิ่ม ลบ หรือเปลี่ยนหน่วยราคาได้เฉพาะผู้บริหาร · ผู้จัดการสาขาและแคชเชียร์แก้ได้เฉพาะราคา");
   const cur = merge(x, (await branchRates(branch)).get(id)).rates;
   const changes: string[] = [];
+  if (cur.length > rates.length) changes.push(`เลิกตั้งราคารายสัปดาห์ของสาขา ${money(cur[N].price)} · ใช้รายวัน × 7`);
   const next: Rate[] = rates.map((r, i) => {
     const was = cur[i];
+    if (!was) { changes.push(`ตั้งราคารายสัปดาห์ของสาขา ${money(r.price)}`); return { unit: r.unit, price: r.price, ...(r.room !== undefined ? { room: r.room } : {}) }; }
     const room = x.cat === "RM" ? r.room : was.room;
     if ((was.room ?? null) !== (room ?? null)) changes.push(`ค่าห้อง (มี VAT) ของราคา${rateName(r)} ${was.room !== undefined ? money(was.room) : "ค่าเริ่มต้น"} → ${room !== undefined ? money(room) : "ค่าเริ่มต้น"}`);
     const base = { unit: was.unit, ...(was.label ? { label: was.label } : {}), ...(room !== undefined ? { room } : {}) };
@@ -387,7 +400,9 @@ async function importRows(me: SessionUser, b: Record<string, unknown>) {
 export async function POST(req: NextRequest) {
   const me = await currentUser(req);
   if (!me) return unauthorized();
-  if (!canEdit(me)) return forbidden("แก้ใบราคาได้เฉพาะผู้จัดการสาขาและผู้บริหาร");
+  if (!canEdit(me)) return forbidden(`แก้ใบราคาได้เฉพาะ${EDIT_WHO}`);
+  // บัญชีสาขาต้องผูกสาขา · ไม่มีสาขา = ห้ามแก้ (กันไปแก้ราคากลางโดยไม่ตั้งใจ)
+  if (!seesAllBranches(me.role) && !me.branch) return forbidden("บัญชีนี้ยังไม่ได้ผูกสาขา · แก้ใบราคาไม่ได้");
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const by = who(me);
   try {
@@ -462,6 +477,7 @@ export async function POST(req: NextRequest) {
         out = { item: x, summary: `${active ? "เปิดใช้" : "ปิดใช้"} ${x.code} ${x.name}` };
       }
     } else if (b.op === "sub_add" || b.op === "sub_edit") {
+      if (!canSubs(me)) return forbidden("หมวดย่อยใช้ร่วมกันทุกสาขา · แก้ได้เฉพาะผู้จัดการสาขาและผู้บริหาร");
       const r = b.op === "sub_add" ? await subAdd(me, b) : await subEdit(me, b);
       if (r instanceof NextResponse) return r;
       out = r;
