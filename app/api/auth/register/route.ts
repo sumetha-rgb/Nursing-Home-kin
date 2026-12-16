@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { hashPassword, normEmail, passwordProblem, startSession, validEmail } from "@/lib/auth";
-import { audit } from "@/lib/audit";
+import { audit, ipOf } from "@/lib/audit";
 import { permsFor } from "@/lib/perms";
 import { pushTo } from "@/lib/push";
 
@@ -30,17 +30,34 @@ export const fetchCache = "force-no-store";
 /**
  * สมัครสมาชิกเอง: ได้สิทธิ์พยาบาล (Nurse) เสมอ
  * ค่าเริ่มต้นต้องรอผู้ดูแลอนุมัติก่อนเข้าสู่ระบบ ตั้ง AUTO_APPROVE_SIGNUP=true เพื่อให้เข้าได้ทันที
+ * กันบอท: ช่องกับดัก website (คนมองไม่เห็น กรอกมา = ตอบเหมือนสำเร็จแต่ไม่บันทึก) · สาขาต้องมีจริงและไม่ปิด
+ *  · IP เดียวกันสมัครสำเร็จได้ไม่เกิน SIGNUP_PER_HOUR ครั้งต่อชั่วโมง (นับจากประวัติการใช้งาน action register)
  */
+const SIGNUP_PER_HOUR = 5;
+const NAME_MAX = 100;
+
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
+  if (typeof body.website === "string" && body.website.trim()) return NextResponse.json({ pending: true }); // บอท
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const email = normEmail(body.email);
   const branch = typeof body.branch === "string" ? body.branch.trim() : "";
   if (!name) return NextResponse.json({ error: "กรุณากรอกชื่อ-นามสกุล" }, { status: 400 });
-  if (!validEmail(email)) return NextResponse.json({ error: "รูปแบบอีเมลไม่ถูกต้อง" }, { status: 400 });
+  if (name.length > NAME_MAX) return NextResponse.json({ error: `ชื่อ-นามสกุลยาวเกินไป (ไม่เกิน ${NAME_MAX} ตัวอักษร)` }, { status: 400 });
+  if (!validEmail(email) || email.length > 200) return NextResponse.json({ error: "รูปแบบอีเมลไม่ถูกต้อง" }, { status: 400 });
   if (!branch) return NextResponse.json({ error: "กรุณาเลือกสาขาที่ปฏิบัติงาน" }, { status: 400 });
   const pwErr = passwordProblem(body.password);
   if (pwErr) return NextResponse.json({ error: pwErr }, { status: 400 });
+
+  const [br] = await sql`SELECT 1 FROM branches WHERE name = ${branch} AND coalesce(status, '') <> 'ปิด' LIMIT 1`;
+  if (!br) return NextResponse.json({ error: "ไม่พบสาขานี้ กรุณาเลือกสาขาจากรายการ" }, { status: 400 });
+
+  const ip = ipOf(req);
+  if (ip) {
+    const [n] = (await sql`SELECT count(*)::int AS n FROM audit_logs
+      WHERE at > now() - interval '1 hour' AND area = 'users' AND action = 'register' AND ip = ${ip}`) as { n: number }[];
+    if (n.n >= SIGNUP_PER_HOUR) return NextResponse.json({ error: "สมัครจากเครื่องนี้บ่อยเกินไป กรุณาลองใหม่ในอีก 1 ชั่วโมง หรือให้ผู้จัดการสาขาสร้างบัญชีให้" }, { status: 429 });
+  }
 
   const [dup] = await sql`SELECT 1 FROM staff_users WHERE lower(email) = ${email}`;
   if (dup) return NextResponse.json({ error: "อีเมลนี้มีบัญชีอยู่แล้ว" }, { status: 409 });

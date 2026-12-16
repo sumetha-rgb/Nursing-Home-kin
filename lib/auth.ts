@@ -45,6 +45,9 @@ export async function startSession(res: NextResponse, userId: string, remember =
   res.cookies.set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", ...(remember ? { expires } : {}) });
 }
 
+/** id ของ session ที่ใช้อยู่ในคำขอนี้ (sha256 ของ token ใน cookie) · ไม่มี cookie = "" */
+export const sessionIdOf = (req: NextRequest) => { const t = req.cookies.get(COOKIE)?.value; return t ? tokenId(t) : ""; };
+
 export async function endSession(req: NextRequest, res: NextResponse) {
   const token = req.cookies.get(COOKIE)?.value;
   if (token) await sql`DELETE FROM sessions WHERE id = ${tokenId(token)}`;

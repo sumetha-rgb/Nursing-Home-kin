@@ -15,9 +15,9 @@ async function post<T>(url: string, body?: object): Promise<T> {
 
 export const api = {
   login: (email: string, password: string, remember = true) => post<{ user: SessionUser }>("/api/auth/login", { email, password, remember }),
-  register: (b: { name: string; email: string; password: string; branch: string }) => post<{ pending: boolean; user?: SessionUser }>("/api/auth/register", b),
+  register: (b: { name: string; email: string; password: string; branch: string; website?: string }) => post<{ pending: boolean; user?: SessionUser }>("/api/auth/register", b),
   logout: () => post("/api/auth/logout"),
-  changePassword: (current: string, next: string) => post("/api/auth/password", { current, next }),
+  changePassword: (current: string, next: string) => post<{ ok: boolean; signedOut?: number }>("/api/auth/password", { current, next }),
   users: (body?: object) => (body ? post<{ users: UserRow[] }>("/api/users", body) : fetch("/api/users", { cache: "no-store" }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d as { users: UserRow[] }; })),
 };
 

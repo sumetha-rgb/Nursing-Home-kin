@@ -64,6 +64,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
   const setDemo = (v: null) => setDemoEmail(v);
   const demoOf = (role: Role) => DEMO_ACCOUNTS.find((d) => d.role === role && !d.label);
   const [f, setF] = useState({ name: "", email: "", password: "", confirm: "", branch: "" });
+  const [trap, setTrap] = useState(""); // ช่องกับดักบอทของฟอร์มสมัคร (คนมองไม่เห็น)
   // จดจำฉันไว้: อยู่ในระบบ 30 วัน + จำอีเมลไว้ให้ · รหัสผ่านให้เบราว์เซอร์เป็นคนจำ (ระบบไม่เก็บรหัสผ่านในเครื่อง)
   const [remember, setRemember] = useState(true);
   useEffect(() => {
@@ -109,7 +110,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
     if (f.password !== f.confirm) return setError("รหัสผ่านทั้งสองช่องไม่ตรงกัน");
     setBusy(true); setError("");
     try {
-      const r = await api.register({ name: f.name, email: f.email, password: f.password, branch: f.branch });
+      const r = await api.register({ name: f.name, email: f.email, password: f.password, branch: f.branch, website: trap });
       if (!r.pending && r.user) return route(r.user);
       const now = new Date(Date.now() + 7 * 36e5).toISOString();
       setSent({ name: f.name.trim(), email: f.email.trim(), branch: f.branch, at: sentAt(`${now.slice(0, 10)} ${now.slice(11, 16)}`) });
@@ -185,6 +186,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
         <div className="mt-4"><label className="label" htmlFor="reg-branch">สาขาที่ปฏิบัติงาน</label><select id="reg-branch" value={f.branch} onChange={set("branch")} required><option value="">-- เลือกสาขา --</option>{branchNames.map((b) => <option key={b}>{b}</option>)}</select><p className="auth-help">ผู้จัดการสาขานี้จะเป็นคนอนุมัติ</p></div>
         <div className="mt-4"><label className="label" htmlFor="reg-password">ตั้งรหัสผ่าน (อย่างน้อย 8 ตัวอักษร)</label><div className="input-with-icon"><Icon name="lock" /><input id="reg-password" type={show ? "text" : "password"} value={f.password} onChange={set("password")} placeholder="ตั้งรหัสผ่าน" autoComplete="new-password" required /><button type="button" className="password-eye" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}><Icon name="eye" /></button></div></div>
         <div className="mt-4"><label className="label" htmlFor="reg-confirm">ยืนยันรหัสผ่าน</label><div className="input-with-icon"><Icon name="lock" /><input id="reg-confirm" type={show ? "text" : "password"} value={f.confirm} onChange={set("confirm")} placeholder="กรอกรหัสผ่านอีกครั้ง" autoComplete="new-password" required /></div></div>
+        <input className="hidden" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap} onChange={(e) => setTrap(e.target.value)} />
         {errBox}
         <button className="btn-primary auth-submit" disabled={busy}>{busy ? "กำลังส่ง…" : "ส่งคำขอสมัคร"} <Icon name="arrow" className="h-5 w-5" /></button>
       </form>

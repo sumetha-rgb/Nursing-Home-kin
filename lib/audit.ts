@@ -14,7 +14,8 @@ export type AuditEntry = {
   after?: unknown;
 };
 
-const ipOf = (req: NextRequest) => req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || null;
+/** IP ของผู้ส่งคำขอ (ใช้ทั้งบันทึกประวัติและนับจำนวนครั้ง ต้องตรงกัน) */
+export const ipOf = (req: NextRequest) => req.headers.get("x-forwarded-for")?.split(",")[0].trim() || req.headers.get("x-real-ip") || null;
 const json = (v: unknown) => (v === undefined || v === null ? null : JSON.stringify(v));
 
 /**
