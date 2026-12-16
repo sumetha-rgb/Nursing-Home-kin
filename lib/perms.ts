@@ -44,7 +44,6 @@ export const PERM_GROUPS: { title: string; items: Item[] }[] = [
   { title: "แอปอื่น ๆ", items: [
     { id: "app.staff", label: "KinApp", hint: "งานวันนี้ จ่ายยา สัญญาณชีพ ส่งเวร" },
     { id: "app.pharmacy", label: "ห้องยา", hint: "จัดยา ตรวจยา คลังยา เวชภัณฑ์" },
-    { id: "app.account", label: "บัญชี (KIN Account)", hint: "ลงบัญชี เจ้าหนี้ ขอเบิก ธนาคาร ภาษี งบการเงิน ปิดงวด · ทุกบริษัท" },
   ] },
 ];
 
@@ -99,8 +98,11 @@ export function permsFor(role: Role, custom?: string[] | null, roleSet?: string[
   return ALL_PERMS.filter((p) => custom.includes(p));
 }
 
+/** แอปบัญชี (KIN Account /account) ปิดใช้งาน (16 ธ.ค. 2569) · ไม่มีใครได้สิทธิ์ app.account รวมผู้บริหาร · ข้อมูล acc_* ในฐานข้อมูลยังอยู่ครบ · เปิดคืน = false */
+export const ACCOUNT_APP_OFF = true;
+
 export const can = (u: { role: Role; perms?: string[] } | null | undefined, p: Perm) =>
-  !!u && (u.role === "Global Admin" || (u.perms ?? ROLE_PERMS[u.role]).includes(p));
+  !!u && !(ACCOUNT_APP_OFF && p === "app.account") && (u.role === "Global Admin" || (u.perms ?? ROLE_PERMS[u.role]).includes(p));
 /** เห็นตัวเลขเงิน (รับชำระ ค้างชำระ ยอดขาย เป้ายอดขาย ราคาคอร์ส) = มีสิทธิ์การเงิน หรือผู้บริหาร/ผู้จัดการสาขา
  *  มีแค่ ภาพรวมและรายงาน (เช่น หัวหน้าพยาบาล) = เห็นเฉพาะตัวชี้วัดงานดูแล */
 export const seesMoney = (u: { role: Role; perms?: string[] } | null | undefined) => !!u && (can(u, "billing") || u.role === "Global Admin" || u.role === "Branch Admin");
