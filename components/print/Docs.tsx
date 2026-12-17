@@ -1,5 +1,6 @@
 "use client";
 import { ReactNode, useEffect, useRef } from "react";
+import { useDocFont } from "@/lib/docFont";
 import Icon from "../Icon";
 import { Modal } from "../ui";
 import { bahtText, contractLines, contractMonthSum, contractRoomName, contractVat, isRoomLine, isStayContract, money, prepaidMonthsOf, svcDiscount, svcNet } from "@/lib/billing";
@@ -52,6 +53,7 @@ const telFmt = (v?: string | null) => { const s = String(v ?? "").replace(/\D/g,
 
 /* ---------- ส่วนประกอบของกระดาษ ---------- */
 export function Paper({ children, half = false }: { children: ReactNode; half?: boolean }) {
+  useDocFont();
   return <article className={`doc-paper${half ? " is-half" : ""}`}>{children}</article>;
 }
 export function DocHead({ branch, refs, brandOnly = false }: { branch?: DocBranch; refs?: [string, string][]; brandOnly?: boolean }) {

@@ -4,7 +4,7 @@ import CsvIcon from "@/components/CsvIcon";
 import Image from "next/image";
 import Link from "next/link";
 import Icon from "@/components/Icon";
-import { DataTable, Field, Modal, PageHeader, PrintLetterhead, Section, Select, StatFilter, StatusBadge, Tabs, ThaiDateInput } from "@/components/ui";
+import { DataTable, Field, Skeleton, Modal, PageHeader, PrintLetterhead, Section, Select, StatFilter, StatusBadge, Tabs, ThaiDateInput } from "@/components/ui";
 import PickList from "@/components/PickList";
 import { AppProvider, useApp } from "@/lib/app";
 import { downloadCsv, refreshData, useCrud, useRecords } from "@/lib/store";
@@ -1248,6 +1248,6 @@ function Manual() {
 
 export default function PharmacyApp() {
   const { user, ready, setUser, logout } = useSession();
-  if (!ready) return <main className="grid min-h-dvh place-items-center text-sm text-gold-500">กำลังตรวจสอบการเข้าสู่ระบบ…</main>;
+  if (!ready) return <main><Skeleton page /></main>;
   return <AppProvider go={() => {}}>{user && !can(user, "app.pharmacy") ? <CashierOnly user={user} app="pharmacy" onLogout={logout} /> : user ? <App user={user} onLogout={logout} /> : <Login staff onLogin={setUser} />}</AppProvider>;
 }

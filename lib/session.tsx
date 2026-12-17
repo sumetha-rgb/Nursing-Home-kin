@@ -23,6 +23,15 @@ export const api = {
 
 export type UserRow = { id: string; full_name: string; email: string | null; contract_type: string | null; access_level: string; branch_name: string | null; status: string; last_login_at: string | null; permissions: string[] | null; created_at?: string };
 
+/** ออกจากระบบ → เครื่องนี้เลิกรับแจ้งเตือนของบัญชีนี้ (ลบจาก server ก่อน cookie หมด) · ไม่ยกเลิกในเบราว์เซอร์ คนที่เข้าระบบต่อเปิดใช้ได้ทันที */
+async function dropPush() {
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager?.getSubscription();
+    if (sub) await fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "unsubscribe", endpoint: sub.endpoint }) });
+  } catch { /* ignore */ }
+}
+
 /** ผู้ใช้ล่าสุดที่เข้าสู่ระบบในเครื่องนี้ ใช้เปิดแอปตอนออฟไลน์ (server ยังตรวจ cookie ทุกครั้งที่ส่งข้อมูล) */
 const LAST_USER = "kin-user";
 const remember = (u: SessionUser | null) => { try { if (u) localStorage.setItem(LAST_USER, JSON.stringify(u)); else localStorage.removeItem(LAST_USER); } catch { /* ignore */ } };
@@ -66,12 +75,16 @@ export function useSession() {
     let live = true;
     const on = (u: SessionUser | null) => { if (live) apply(u); };
     meListeners.add(on);
+    // เปิดแอปทันทีด้วยผู้ใช้ล่าสุดในเครื่อง (ไม่ต้องรอ /api/auth/me) แล้วค่อยยืนยันกับ server · cookie หมด → กลับหน้าเข้าสู่ระบบ
+    const last = remembered();
+    if (last) { setBranchScope(last); setUserState(last); setReady(true); }
     loadMe()
       .then((m) => { if (!live) return; if (m.offline) { setBranchScope(m.user); setUserState(m.user); } else apply(m.user); })
       .finally(() => { if (live) setReady(true); });
     return () => { live = false; meListeners.delete(on); };
   }, [apply]);
   const logout = useCallback(async () => {
+    await dropPush();
     await api.logout().catch(() => {});
     clearOfflineData();
     remember(null);

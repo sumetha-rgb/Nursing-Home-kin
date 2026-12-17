@@ -9,13 +9,27 @@ import { AppProvider } from "@/lib/app";
 import { useSession } from "@/lib/session";
 import { can, hasConsole, residentsLite } from "@/lib/perms";
 import CashierOnly from "@/components/CashierOnly";
+import { Skeleton } from "@/components/ui";
 import { wantStaffFilter } from "@/lib/staffIntent";
 import { EXPORT_SOURCES, NAV, ViewId } from "@/lib/nav";
 import { canSalesTax, canSettings } from "@/lib/settingsAccess";
 
 /** แต่ละหน้าโหลดตอนเปิดใช้เท่านั้น (หน้าแรกไม่ต้องรอโค้ดของทุกเมนู) */
-const view = (load: () => Promise<() => JSX.Element>) =>
-  dynamic(load, { loading: () => <p className="py-16 text-center text-sm text-gold-500">กำลังโหลด…</p> });
+const loaders = new Map<ComponentType, () => Promise<unknown>>();
+const view = (load: () => Promise<() => JSX.Element>) => {
+  const C = dynamic(load, { loading: () => <Skeleton /> });
+  loaders.set(C, load);
+  return C;
+};
+/** ตอนเครื่องว่าง ค่อย ๆ โหลดโค้ดเมนูอื่นที่ผู้ใช้เปิดได้ไว้ก่อน (ทีละเมนู) → กดเปลี่ยนเมนูแล้วขึ้นทันที · เป็นไฟล์ static จาก CDN ไม่เรียก server/ฐานข้อมูล */
+function prefetchViews(ids: ViewId[]) {
+  const queue = [...new Set(ids.map((id) => loaders.get(VIEWS[id])).filter(Boolean))] as (() => Promise<unknown>)[];
+  let stop = false;
+  const idle = (f: () => void) => ("requestIdleCallback" in window ? window.requestIdleCallback(f, { timeout: 4000 }) : setTimeout(f, 800));
+  const next = () => { if (stop) return; const load = queue.shift(); if (load) load().catch(() => {}).finally(() => idle(next)); };
+  const t = setTimeout(() => idle(next), 2500); // ให้หน้าแรกโหลดเสร็จก่อน
+  return () => { stop = true; clearTimeout(t); };
+}
 const Contracts = view(() => import("@/components/views/Contracts").then((m) => m.Contracts));
 const Residents = view(() => import("@/components/views/Residents").then((m) => m.Residents));
 const TasksTable = view(() => import("@/components/views/TasksTable").then((m) => m.TasksTable));
@@ -78,8 +92,11 @@ const VIEWS: Record<ViewId, ComponentType> = {
   deposits: Deposits,
 };
 
+const viewsOf = (user: NonNullable<ReturnType<typeof useSession>["user"]>): ViewId[] =>
+  NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : n.id === "residents" ? can(user, "residents") || residentsLite(user) : can(user, n.id)) ? [n.id] : []));
+
 function Splash() {
-  return <main className="grid min-h-dvh place-items-center text-sm text-gold-500">กำลังตรวจสอบการเข้าสู่ระบบ…</main>;
+  return <main><Skeleton page /></main>;
 }
 
 export default function Home() {
@@ -96,12 +113,15 @@ export default function Home() {
     window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
+  const views = user && hasConsole(user) ? viewsOf(user) : [];
+  const viewKey = views.join();
+  useEffect(() => (viewKey ? prefetchViews(viewKey.split(",") as ViewId[]) : undefined), [viewKey]);
+
   if (!ready) return <Splash />;
   if (!user) return <Login onLogin={setUser} />;
   // บัญชีที่ไม่มีเมนูระบบจัดการ (พยาบาล นักบำบัด) → พาไปแอปของตัวเอง
   if (!hasConsole(user)) return <CashierOnly user={user} app="console" onLogout={logout} />;
   // เห็นเฉพาะเมนูที่ติ๊กสิทธิ์ไว้ (lib/perms)
-  const views = NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : n.id === "residents" ? can(user, "residents") || residentsLite(user) : can(user, n.id)) ? [n.id] : []));
   // หน้าแรกหลังเข้าสู่ระบบ: แคชเชียร์ = สัญญาบริการ (เปิดฟอร์มสัญญาใหม่ให้เลย · 8 ธ.ค. 2569) · อื่น ๆ = งานวันนี้
   const home: ViewId = user.role === "Cashier" && views.includes("contracts") ? "contracts" : "careplan";
   const want = view ?? home;

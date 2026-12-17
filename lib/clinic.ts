@@ -35,16 +35,46 @@ export type Clinic = { admission: { data: Record<string, string>; assessed_by: s
  * ช่องในแบบประวัติและประเมินแรกรับ (เก็บเป็น JSON ตาม key · ค่าเป็นข้อความทั้งหมด)
  *  options = เลือก 1 ข้อ · multi = ติ๊กได้หลายข้อ (เก็บ "A, B") · unit = หน่วยท้ายช่อง · small = ช่องสั้น (สัญญาณชีพ) · calc = คำนวณให้ (BMI)
  *  gcs = ตาราง Glasgow Coma Scale (เก็บ gcs_e / gcs_v / gcs_m)
+ *  detail = ค่าที่ต้องระบุเพิ่ม (เช่น "มี") → ช่องระบุต่อท้าย เก็บที่ key_detail
+ *  grid = ตารางรายแถว (ขวา/ซ้าย หรือคอลัมน์เดียว) เก็บที่ key_แถว_คอลัมน์ · total = รวมคะแนนเต็มเท่านี้ (Barthel)
  */
-export type AdmField = { key: string; label: string; options?: string[]; area?: boolean; placeholder?: string; multi?: string[]; unit?: string; small?: boolean; calc?: boolean; gcs?: boolean; showIf?: [key: string, has: string] };
-/** แสดงช่องนี้ไหม: showIf = แสดงเมื่อช่อง key (ติ๊กหลายข้อ) มีข้อ has · เช่น โรคประจำตัวอื่น ๆ แสดงเมื่อติ๊ก "อื่น ๆ" */
-export const admShown = (f: AdmField, d: Record<string, string>) => !f.showIf || (d[f.showIf[0]] ?? "").split(", ").includes(f.showIf[1]);
+export type GridRow = [key: string, label: string, opts?: string[]];
+export type AdmGrid = { rows: GridRow[]; cols?: [key: string, label: string][]; opts?: string[]; total?: number };
+export type AdmField = { key: string; label: string; options?: string[]; area?: boolean; placeholder?: string; multi?: string[]; unit?: string; small?: boolean; calc?: boolean; gcs?: boolean;
+  detail?: string[]; grid?: AdmGrid; showIf?: [key: string, has: string | string[]];
+  /** ช่องแบบเดิมที่เลิกถามแล้ว: แสดงเฉพาะเมื่อมีข้อมูลเก่า (ไม่มี = ไม่ขึ้นในฟอร์ม) */
+  legacy?: boolean };
+/** แสดงช่องนี้ไหม: showIf = แสดงเมื่อช่อง key (เลือก/ติ๊ก) มีข้อ has · เช่น โรคประจำตัวอื่น ๆ แสดงเมื่อติ๊ก "อื่น ๆ" */
+export const admShown = (f: AdmField, d: Record<string, string>) => {
+  if (f.legacy && !(d[f.key] ?? "").trim()) return false;
+  if (!f.showIf) return true;
+  const on = (d[f.showIf[0]] ?? "").split(", "), want = f.showIf[1];
+  return (Array.isArray(want) ? want : [want]).some((w) => on.includes(w));
+};
+/** ช่องระบุเพิ่มของ detail แสดงไหม */
+export const admDetailOn = (f: AdmField, d: Record<string, string | undefined>) => !!f.detail && f.detail.includes(d[f.key] ?? "");
+/** key ทั้งหมดในตาราง grid */
+export const gridKeys = (f: AdmField) => !f.grid ? [] : f.grid.rows.flatMap(([r]) => f.grid!.cols ? f.grid!.cols.map(([c]) => `${f.key}_${r}_${c}`) : [`${f.key}_${r}`]);
+/** คะแนนรวมของตาราง (Barthel) · ยังไม่กรอกเลย = null */
+export function gridTotal(f: AdmField, d: Record<string, string | undefined>) {
+  const vs = gridKeys(f).map((k) => d[k]).filter((v) => v !== undefined && v !== "");
+  return vs.length ? vs.reduce((n, v) => n + (Number(v) || 0), 0) : null;
+}
 export const CHRONIC_OTHER = "อื่น ๆ";
 /** คำอธิบายภาษาไทยใต้ตัวย่อในช่องติ๊ก (โรคประจำตัว · สภาพทั่วไป) */
 export const MULTI_TH: Record<string, string> = {
   HT: "ความดันโลหิตสูง", DM: "เบาหวาน", DLP: "ไขมันในเลือดสูง", CA: "มะเร็ง", Stroke: "หลอดเลือดสมอง", Migraine: "ไมเกรน", CHD: "หัวใจขาดเลือด",
   "Chest Pain": "เจ็บหน้าอก", Asthma: "หอบหืด", "Viral Hepatitis": "ไวรัสตับอักเสบ", Gout: "เกาต์", TB: "วัณโรค", Convulsion: "ชัก", Rheumatoid: "รูมาตอยด์",
   "Renal Failure": "ไตวาย", NG: "สายให้อาหารทางจมูก", Oxygen: "ให้ออกซิเจน", "On Foley cath": "สายสวนปัสสาวะ", "อื่น ๆ": "ระบุเอง",
+  "INTENSIVE REHABILITATION": "ฟื้นฟูแบบเข้มข้น", INVESTIGATION: "ตรวจหาสาเหตุเพิ่มเติม", RECONDITIONING: "ฟื้นฟูสภาพร่างกาย", "TREAT COMPLICATIONS": "รักษาภาวะแทรกซ้อน", OTHER: "อื่น ๆ",
+  FALL: "หกล้ม", BURN: "แผลไหม้/ลวก", OSTEOPOROSIS: "กระดูกพรุน", CARDIOVASCULAR: "หัวใจและหลอดเลือด", None: "ไม่มี",
+  "Sup Heat": "ประคบร้อน", ES: "กระตุ้นไฟฟ้า", LASER: "เลเซอร์", TENS: "ไฟฟ้าลดปวด", "L-traction": "ดึงหลัง", US: "อัลตราซาวด์", Hydrotherapy: "ธาราบำบัด", "C-traction": "ดึงคอ", SWD: "คลื่นสั้น", Other: "อื่น ๆ",
+  "ROM / Stretching": "เหยียดข้อ ยืดกล้ามเนื้อ", Strengthening: "เพิ่มกำลังกล้ามเนื้อ", "Bed positioning / Mobility": "จัดท่า เคลื่อนย้ายบนเตียง", Ambulation: "ฝึกเดิน", "Coordination training": "ฝึกการประสานงาน",
+  "Chest PT and Breathing exercise": "กายภาพทรวงอก ฝึกหายใจ", "Prosthetic training": "ฝึกใช้กายอุปกรณ์", "Cardiac Rehab Program": "ฟื้นฟูหัวใจ", "Aerobic exercise": "ออกกำลังแบบแอโรบิก", "Motor development program": "พัฒนาการเคลื่อนไหว", "Balance training": "ฝึกการทรงตัว",
+  "ADL training": "ฝึกกิจวัตรประจำวัน", "Swallowing Training": "ฝึกกลืน", "Sensory desensitization": "ปรับการรับความรู้สึก", "Computer Training": "ฝึกใช้คอมพิวเตอร์", "Hand Function": "ฝึกการใช้มือ", Splinting: "อุปกรณ์ดาม",
+  Perception: "การรับรู้", "Other cognitive training": "ฝึกความคิดความจำ", "Developmental stimulation": "กระตุ้นพัฒนาการ", "Speech evaluation and training": "ประเมินและฝึกพูด", "Group therapy": "กลุ่มบำบัด",
+  "Psychological Evaluation and counseling": "ประเมินและให้คำปรึกษา", "Intellectual evaluation": "ประเมินเชาวน์ปัญญา", "Music therapy": "ดนตรีบำบัด",
+  "Autonomic Dysreflexia": "ประสาทอัตโนมัติผิดปกติ", Falling: "หกล้ม", Bleeding: "เลือดออก", "Risk of Fracture": "กระดูกหัก", Others: "อื่น ๆ",
 };
 /** Glasgow Coma Scale: [คะแนน, คำอธิบาย] ตามแบบฟอร์มกระดาษ */
 export const GCS: { key: "gcs_e" | "gcs_v" | "gcs_m"; label: string; short: string; items: [number, string][] }[] = [
@@ -66,11 +96,79 @@ export function bmiText(bw?: string, ht?: string) {
 }
 export const CHRONIC_LIST = ["ไม่มี", "HT", "DM", "DLP", "CA", "Stroke", "Migraine", "CHD", "Chest Pain", "Asthma", "Viral Hepatitis", "Gout", "TB", "Convulsion", "Rheumatoid", "Renal Failure", "อื่น ๆ"];
 /**
- * แบบประวัติและประเมินแรกรับ (9 ธ.ค. 2569): เรียงตามแบบฟอร์มกระดาษข้อ 3–7 · ช่องเดิมทุกช่องยังอยู่ (key เดิม ข้อมูลเก่าแสดงต่อ)
- *  เลิกถาม ADL (Barthel) · Braden · ระดับความปวด (ค่าเดิมยังอยู่ในข้อมูล · Braden < 13 ยังนับในตารางพลิกตัว)
+ * แบบประวัติและประเมินแรกรับ (17 ธ.ค. 2569): เรียงตามแบบฟอร์ม "Admission form" ของแพทย์เวชศาสตร์ฟื้นฟู
+ *  ทีมผู้ดูแล → ข้อมูลทั่วไป → เป้าหมาย → ประวัติ → ตรวจร่างกาย/ระบบประสาท → Barthel → Functional assessment → ปัญหาและเป้าหมาย → โปรแกรมการรักษา → ความเสี่ยง
+ *  ต่อด้วยส่วนของพยาบาลเดิม (อาหาร แบบแผนชีวิต จิตสังคม ผู้ติดต่อฉุกเฉิน) · ช่องเดิมทุกช่องยังอยู่ (key เดิม ข้อมูลเก่าแสดงต่อ)
+ *  Braden ยังนับในตารางพลิกตัว (ค่าเดิม) · mobility = ติดเตียง ใช้ในตารางพลิกตัว
  */
+const YN = ["ไม่มี", "มี"];
+const MP = ["0", "1", "2", "3", "4", "5"];
+const RL: [string, string][] = [["r", "ขวา (R)"], ["l", "ซ้าย (L)"]];
 export const ADMISSION: { title: string; fields: AdmField[] }[] = [
-  { title: "การตรวจสัญญาณชีพแรกรับ", fields: [
+  { title: "ทีมผู้ดูแล", fields: [
+    { key: "team_doctor", label: "อาจารย์ผู้ดูแล / แพทย์" },
+    { key: "team_nurse", label: "พยาบาล" },
+    { key: "team_pt", label: "นักกายภาพบำบัด" },
+    { key: "team_ot", label: "นักกิจกรรมบำบัด" },
+    { key: "team_st", label: "นักอรรถบำบัด" },
+    { key: "team_psy", label: "นักจิตวิทยา" },
+    { key: "team_sw", label: "นักสังคมสงเคราะห์" },
+    { key: "team_music", label: "นักดนตรีบำบัด" },
+  ] },
+  { title: "ข้อมูลทั่วไป", fields: [
+    { key: "occupation", label: "อาชีพ" },
+    { key: "education", label: "ระดับการศึกษา", placeholder: "เช่น ปริญญาตรี" },
+    { key: "hometown", label: "ภูมิลำเนา", placeholder: "เช่น กรุงเทพมหานคร" },
+    { key: "address_now", label: "ที่อยู่ปัจจุบัน", placeholder: "เช่น กรุงเทพมหานคร" },
+    { key: "religion", label: "ศาสนา", options: ["พุทธ", "คริสต์", "อิสลาม", "อื่น ๆ"] },
+    { key: "coverage", label: "สิทธิการรักษา", placeholder: "เช่น ชำระเอง · ประกันสังคม · ข้าราชการ · ประกันเอกชน" },
+    { key: "admit_no", label: "รับเข้ารักษาที่ศูนย์ครั้งที่", placeholder: "เช่น 1" },
+    { key: "admit_date", label: "เมื่อวันที่", placeholder: "เช่น 17/12/2569" },
+    { key: "history_from", label: "ประวัติได้จาก", placeholder: "เช่น ผู้ป่วยและญาติ · ใบส่งตัว" },
+    { key: "hospital", label: "โรงพยาบาลที่รักษาประจำ / แพทย์เจ้าของไข้", placeholder: "เช่น รพ.ศิริราช · นพ.สมชาย" },
+    { key: "arrive_by", label: "ผู้รับบริการมาโดย", options: ["ญาตินำส่งเอง", "รถพยาบาลไปรับจาก", "มาเอง", "อื่น ๆ"] },
+    { key: "arrive_note", label: "รายละเอียดการมา", placeholder: "เช่น รถ รพ.กรุงเทพคริสเตียนมาส่ง" },
+  ] },
+  { title: "เป้าหมายการรักษา", fields: [
+    { key: "treat_goal", label: "เป้าหมายการรักษา", multi: ["INTENSIVE REHABILITATION", "INVESTIGATION", "RECONDITIONING", "TREAT COMPLICATIONS", "OTHER"] },
+    { key: "treat_goal_other", label: "เป้าหมายอื่น ๆ", showIf: ["treat_goal", "OTHER"] },
+  ] },
+  { title: "ประวัติการเจ็บป่วย", fields: [
+    { key: "diagnosis", label: "Diagnosis (การวินิจฉัยของแพทย์)", area: true, placeholder: "เช่น Ischemic stroke" },
+    { key: "chief_complaint", label: "อาการสำคัญที่มาโรงพยาบาล", area: true, placeholder: "เช่น ฟื้นฟูร่างกายหลัง Stroke" },
+    { key: "present_illness", label: "ประวัติปัจจุบัน", area: true },
+    { key: "premorbid", label: "PREMORBID STATUS (ก่อนเจ็บป่วย)", area: true, placeholder: "เช่น Independent BADL and independent ambulation freehand" },
+    { key: "preadmission", label: "PREADMISSION STATUS (ก่อนเข้ารับ)", area: true, placeholder: "เช่น Partial dependent BADL and dependent ambulation with wheelchair" },
+    { key: "allergy_drug", label: "ประวัติการแพ้ยา", placeholder: "ไม่มี · ไม่ทราบ · หรือระบุชื่อยา" },
+    { key: "allergy_food", label: "แพ้อาหาร / สารอื่น ๆ", placeholder: "ไม่มี หรือระบุ" },
+    { key: "allergy_sx", label: "อาการที่แพ้", placeholder: "เช่น ผื่นคัน" },
+    { key: "potential_risk", label: "POTENTIAL RISK", multi: ["FALL", "BURN", "OSTEOPOROSIS", "CARDIOVASCULAR", "None"] },
+    { key: "chronic_list", label: "โรคประจำตัว / ประวัติความเจ็บป่วยในอดีต", multi: CHRONIC_LIST },
+    { key: "chronic_other", label: "โรคประจำตัวอื่น ๆ", showIf: ["chronic_list", "อื่น ๆ"], area: true, placeholder: "เช่น Hypothyroid, Neurogenic bladder, OSA on BiPAP ตอนนอน" },
+    { key: "history", label: "รายละเอียดความเจ็บป่วยในอดีต", area: true },
+    { key: "surgery", label: "ประวัติการผ่าตัด", options: YN },
+    { key: "surgery_detail", label: "รายละเอียดการผ่าตัด", showIf: ["surgery", "มี"], placeholder: "เช่น HNP ผ่าตัด ก.พ. 60 รพ.กรุงเทพคริสเตียน" },
+    { key: "prior_treatment", label: "การรักษาที่เคยได้รับ", area: true, placeholder: "เช่น ทำกายภาพ วันละ 2 รอบ" },
+    { key: "family_hx", label: "ประวัติครอบครัว / ผู้ดูแลหลัก", area: true, placeholder: "เช่น อยู่บ้านกับพ่อแม่และพี่ชาย พี่ชายเป็นคนดูแลหลัก" },
+    { key: "home_env", label: "สภาพที่อยู่อาศัย", area: true, placeholder: "เช่น บ้านเดี่ยว 2 ชั้น นอนชั้น 1 ไม่มีห้องน้ำในห้องนอน ยังไม่ได้ทำราวจับ" },
+    { key: "blood_group", label: "หมู่เลือด", options: ["A", "B", "AB", "O", "ไม่ทราบ"] },
+  ] },
+  { title: "ประวัติส่วนตัว", fields: [
+    { key: "smoke", label: "สูบบุหรี่", options: ["ไม่สูบ", "สูบ", "เคยสูบ"], detail: ["สูบ", "เคยสูบ"] },
+    { key: "alcohol", label: "ดื่มสุรา", options: ["ไม่ดื่ม", "ดื่ม", "เคยดื่ม"], detail: ["ดื่ม", "เคยดื่ม"] },
+    { key: "reg_meds", label: "ยาที่ใช้ประจำ", options: YN, detail: ["มี"] },
+    { key: "other_systems", label: "ประวัติการเจ็บป่วยของระบบร่างกายอื่น ๆ", options: YN, detail: ["มี"] },
+    { key: "followup", label: "F/U (นัดติดตามการรักษา)", area: true, placeholder: "เช่น OPD Med 28/2/69, OPD PMR 1/3/69" },
+    { key: "last_lab", label: "Last lab (ผลแลปล่าสุด)", area: true, placeholder: "วันที่ · CBC · BUN/Cr · Electrolyte · HbA1c · CXR" },
+  ] },
+  { title: "สภาพทั่วไป (General appearance)", fields: [
+    { key: "general_appearance", label: "General appearance", area: true, placeholder: "เช่น A Thai woman with good consciousness, follow 3 step command" },
+    { key: "consciousness", label: "ระดับความรู้สึกตัว", options: ["รู้สึกตัวดี", "สับสน", "ซึม", "ไม่รู้สึกตัว"] },
+    { key: "mobility", label: "การเคลื่อนไหวโดยรวม", options: ["เดินได้เอง", "ใช้อุปกรณ์ช่วยเดิน", "รถเข็น", "ติดเตียง"] },
+    { key: "general_status", label: "สายและอุปกรณ์ที่ติดตัว", multi: ["NG", "T-tube", "Oxygen", "On Foley cath"] },
+    { key: "devices", label: "อุปกรณ์ทางการแพทย์อื่น ๆ", placeholder: "เช่น Tracheostomy, PEG" },
+  ] },
+  { title: "สัญญาณชีพ น้ำหนัก ส่วนสูง (Vital signs)", fields: [
     { key: "vs_t", label: "T (อุณหภูมิ)", unit: "°C", small: true },
     { key: "vs_p", label: "P (ชีพจร)", unit: "/min", small: true },
     { key: "vs_r", label: "R (หายใจ)", unit: "/min", small: true },
@@ -80,24 +178,79 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
     { key: "vs_bw", label: "BW (น้ำหนัก)", unit: "kg", small: true },
     { key: "vs_bmi", label: "BMI Index", small: true, calc: true },
   ] },
-  { title: "ประวัติของผู้ป่วย", fields: [
-    { key: "general_status", label: "สภาพทั่วไป", multi: ["NG", "T-tube", "Oxygen", "On Foley cath"] },
-    { key: "devices", label: "อุปกรณ์ทางการแพทย์อื่น ๆ", placeholder: "เช่น Tracheostomy, PEG" },
-    { key: "hospital", label: "โรงพยาบาลที่รักษาประจำ / แพทย์เจ้าของไข้", placeholder: "เช่น รพ.ศิริราช · นพ.สมชาย" },
-    { key: "arrive_by", label: "ผู้รับบริการมาโดย", options: ["ญาตินำส่งเอง", "รถพยาบาลไปรับจาก", "มาเอง", "อื่น ๆ"] },
-    { key: "arrive_note", label: "รายละเอียดการมา", placeholder: "เช่น รถ รพ.กรุงเทพคริสเตียนมาส่ง" },
-    { key: "chief_complaint", label: "อาการสำคัญ / ความต้องการสำคัญ", area: true, placeholder: "เช่น ฟื้นฟูร่างกายหลัง Stroke" },
-    { key: "chronic_list", label: "โรคประจำตัว", multi: CHRONIC_LIST },
-    { key: "chronic_other", label: "โรคประจำตัวอื่น ๆ", showIf: ["chronic_list", "อื่น ๆ"], area: true, placeholder: "เช่น Hypothyroid, Neurogenic bladder, OSA on BiPAP ตอนนอน" },
-    { key: "allergy_drug", label: "ประวัติการแพ้ยา", placeholder: "ปฏิเสธ หรือระบุชื่อยาและอาการ" },
-    { key: "allergy_food", label: "ประวัติการแพ้อาหาร", placeholder: "ปฏิเสธ หรือระบุ" },
-    { key: "present_illness", label: "ประวัติการเจ็บป่วยปัจจุบัน", area: true },
-    { key: "history", label: "ประวัติการเจ็บป่วยในอดีต", area: true },
-    { key: "diagnosis", label: "การวินิจฉัยของแพทย์", placeholder: "เช่น Ischemic stroke" },
-    { key: "prior_treatment", label: "การรักษาที่เคยได้รับ", area: true, placeholder: "เช่น ทำกายภาพ วันละ 2 รอบ" },
-    { key: "surgery", label: "เคยได้รับการผ่าตัด", options: ["ไม่มี", "มี"] },
-    { key: "surgery_detail", label: "รายละเอียดการผ่าตัด", placeholder: "เช่น HNP ผ่าตัด ก.พ. 60 รพ.กรุงเทพคริสเตียน" },
-    { key: "blood_group", label: "หมู่เลือด", options: ["A", "B", "AB", "O", "ไม่ทราบ"] },
+  { title: "Physical Examination (ตรวจร่างกาย)", fields: [
+    { key: "pe_heent", label: "HEENT", placeholder: "เช่น not pale conjunctiva, no icteric sclera" },
+    { key: "pe_heart", label: "Heart", placeholder: "เช่น regular rhythm, normal S1S2, no murmur" },
+    { key: "pe_lung", label: "Lung", placeholder: "เช่น clear & equal both lungs" },
+    { key: "pe_ext", label: "Extremity", area: true, placeholder: "เช่น full AROM left shoulder, right shoulder 1 FB subluxation" },
+    { key: "pressure_sore", label: "ผิวหนัง / แผลกดทับ", placeholder: "ไม่มี หรือระบุตำแหน่งและระดับ" },
+    { key: "pe_other", label: "การตรวจร่างกายระบบอื่น ๆ", options: ["ปกติ", "ผิดปกติ"], detail: ["ผิดปกติ"] },
+  ] },
+  { title: "Neurological examination (ระบบประสาท)", fields: [
+    { key: "gcs", label: "Glasgow coma scale (GCS) 15 คะแนน", gcs: true },
+    { key: "neuro_note", label: "Pupil · EOM · Cranial nerves", area: true, placeholder: "เช่น pupil 2 mm RTLBE, full EOM, mild Rt. facial weakness (UMN type)" },
+    { key: "motor", label: "Motor power (เกรด 0–5)", grid: { cols: RL, opts: MP, rows: [
+      ["del", "Del · Deltoid (กางไหล่)"], ["bc", "BC · Biceps (งอศอก)"], ["tc", "TC · Triceps (เหยียดศอก)"], ["we", "WE · Wrist ext (กระดกข้อมือ)"], ["hg", "HG · Hand grip (กำมือ)"],
+      ["hf", "HF · Hip flexor (งอสะโพก)"], ["ke", "KE · Knee ext (เหยียดเข่า)"], ["adf", "ADF · Ankle dorsiflex (กระดกข้อเท้าขึ้น)"], ["apf", "APF · Ankle plantarflex (ถีบข้อเท้าลง)"], ["ehl", "EHL · กระดกนิ้วโป้งเท้า"]] } },
+    { key: "brunnstrom", label: "Brunnstrom stage (1–6)", grid: { cols: RL, opts: ["1", "2", "3", "4", "5", "6"], rows: [["arm", "Arm (แขน)"], ["hand", "Hand (มือ)"], ["leg", "Leg (ขา)"]] } },
+    { key: "mas", label: "MAS (Modified Ashworth Scale)", placeholder: "เช่น 0 all : no spasticity observed" },
+    { key: "sensory", label: "Sensory", placeholder: "เช่น increased PPS and LT at right side" },
+    { key: "reflex", label: "Reflex", placeholder: "เช่น Rt 3+, Lt 2+" },
+    { key: "bbk", label: "BBK · Clonus", grid: { cols: RL, opts: ["Pos", "Neg"], rows: [["bbk", "BBK (Babinski)"], ["clonus", "Clonus"]] } },
+    { key: "jps", label: "JPS (Joint position sense)", grid: { cols: RL, rows: [["ue", "UE (แขน)"], ["le", "LE (ขา)"]] } },
+    { key: "balance", label: "Balance", grid: { opts: ["Good", "Fair", "Poor", "NA"], rows: [["sit_s", "Sitting · static"], ["sit_d", "Sitting · dynamic"], ["std_s", "Standing · static"], ["std_d", "Standing · dynamic"]] } },
+  ] },
+  { title: "การกลืน การพูด ความคิดและอารมณ์", fields: [
+    { key: "swallow", label: "Swallowing (Dry swallow · Water swallowing test)", area: true, placeholder: "เช่น good oromotor function, no drooling, good laryngeal elevation, no wet voice" },
+    { key: "speech_lang", label: "Speech / Language", area: true, placeholder: "เช่น mild dysarthria, normal comprehension, naming, repetition and fluency" },
+    { key: "neglect", label: "Neglect (Star cancellation · Line bisection · DSS)", placeholder: "เช่น no neglect, intact" },
+    { key: "moca", label: "MOCA", placeholder: "เช่น 22/30 impaired attention, delayed recall" },
+    { key: "cognition", label: "การรับรู้ / ความจำ", options: ["ปกติ", "หลงลืมเล็กน้อย", "สมองเสื่อม"] },
+    { key: "mood_2q9q", label: "2Q / 9Q (ภาวะซึมเศร้า)", area: true, placeholder: "เช่น 2Q = 2, 9Q = 4" },
+  ] },
+  { title: "BARTHEL ADL INDEX", fields: [
+    { key: "bi", label: "Barthel ADL Index (เต็ม 20)", grid: { total: 20, rows: [
+      ["feeding", "1. Feeding (รับประทานอาหาร)", ["0", "1", "2"]], ["grooming", "2. Grooming (ล้างหน้า แปรงฟัน)", ["0", "1"]], ["transfer", "3. Transfer (ลุกนั่ง ย้ายตัว)", ["0", "1", "2", "3"]],
+      ["toilet", "4. Toilet use (ใช้ห้องน้ำ)", ["0", "1", "2"]], ["mobility", "5. Mobility (เคลื่อนที่ในบ้าน)", ["0", "1", "2", "3"]], ["dressing", "6. Dressing (สวมใส่เสื้อผ้า)", ["0", "1", "2"]],
+      ["stairs", "7. Stairs (ขึ้นลงบันได)", ["0", "1", "2"]], ["bathing", "8. Bathing (อาบน้ำ)", ["0", "1"]], ["bowel", "9. Bowel (กลั้นอุจจาระ)", ["0", "1", "2"]], ["bladder", "10. Bladder (กลั้นปัสสาวะ)", ["0", "1", "2"]]] } },
+    { key: "adl_now", label: "ความสามารถในปัจจุบัน (บันทึกแบบเดิม)", area: true, legacy: true },
+  ] },
+  { title: "Functional Assessment", fields: [
+    { key: "fa_dysphagia", label: "Dysphagia (กลืนลำบาก)", options: ["ไม่มี / ประเมินไม่ได้", "มี"], detail: ["มี"] },
+    { key: "fa_aphasia", label: "Aphasia / Dysarthria (การพูด)", options: ["ไม่มี / ประเมินไม่ได้", "มี"], detail: ["มี"] },
+    { key: "fa_listen", label: "Listening impairment (การฟัง)", options: ["ไม่มี / ประเมินไม่ได้", "มี"], detail: ["มี"] },
+    { key: "fa_read", label: "Reading impairment (การอ่าน)", options: ["ไม่มี / ประเมินไม่ได้", "มี"], detail: ["มี"] },
+    { key: "fa_write", label: "Writing impairment (การเขียน)", options: ["ไม่มี / ประเมินไม่ได้", "มี"], detail: ["มี"] },
+    { key: "fa_void", label: "Voiding impairment (การขับถ่ายปัสสาวะ)", options: ["ไม่มี / ประเมินไม่ได้", "มี"], detail: ["มี"] },
+    { key: "fa_fecal", label: "Fecal incontinence / impaction (อุจจาระ)", options: ["ไม่มี / ประเมินไม่ได้", "มี"], detail: ["มี"] },
+  ] },
+  { title: "ประเมินปัญหาและแผนการรักษา (Rehabilitation goal)", fields: [
+    { key: "icf_impair", label: "Impairment", area: true, placeholder: "เช่น Rt. flaccid hemiparesis · Balance instability · Mild cognitive impairment" },
+    { key: "goal_short", label: "Short term goal", area: true, placeholder: "เช่น Improve muscle strength · BADL training · Improve balance" },
+    { key: "icf_disab", label: "Disability", area: true, placeholder: "เช่น Partial dependent BADL · Dependent ambulation with wheelchair" },
+    { key: "goal_long", label: "Long term goal", area: true, placeholder: "เช่น Partial dependent BADL under supervision" },
+    { key: "icf_handi", label: "Handicap", area: true, placeholder: "เช่น Cannot return to work and social" },
+  ] },
+  { title: "โปรแกรมการรักษา", fields: [
+    { key: "pt_modal", label: "Physical Therapy · เครื่องมือ", multi: ["Sup Heat", "ES", "LASER", "TENS", "L-traction", "US", "Hydrotherapy", "C-traction", "SWD", "Other"] },
+    { key: "pt_ex", label: "Physical Therapy · การออกกำลังและฝึก", multi: ["ROM / Stretching", "Strengthening", "Bed positioning / Mobility", "Ambulation", "Coordination training", "Chest PT and Breathing exercise", "Prosthetic training", "Cardiac Rehab Program", "Aerobic exercise", "Motor development program", "Balance training", "Other"] },
+    { key: "pt_detail", label: "รายละเอียดโปรแกรมกายภาพบำบัด", area: true, placeholder: "เช่น PMS Rt. side · PROME Rt. side, AROME Lt. side · progressive ambulation training" },
+    { key: "ot", label: "Occupational Therapy", multi: ["ADL training", "Swallowing Training", "Sensory desensitization", "Computer Training", "Hand Function", "Splinting", "Perception", "Other cognitive training", "Developmental stimulation"] },
+    { key: "ot_detail", label: "รายละเอียดโปรแกรมกิจกรรมบำบัด", area: true, placeholder: "เช่น BADL training with one hand technique · mirror therapy" },
+    { key: "st", label: "Speech Therapy", multi: ["Speech evaluation and training", "Group therapy", "Other"] },
+    { key: "psy", label: "Psycho Therapy", multi: ["Psychological Evaluation and counseling", "Intellectual evaluation", "Group therapy"] },
+    { key: "music", label: "Music therapy", multi: ["Music therapy"] },
+    { key: "prog_detail", label: "รายละเอียดโปรแกรมอื่น ๆ", area: true },
+  ] },
+  { title: "ความเสี่ยง", fields: [
+    { key: "risk", label: "Risk", multi: ["Autonomic Dysreflexia", "Falling", "Bleeding", "Risk of Fracture", "Others"] },
+    { key: "risk_other", label: "ความเสี่ยงอื่น ๆ", showIf: ["risk", "Others"] },
+    { key: "cardiac_risk", label: "Cardiac risk", options: ["LOW", "Moderate", "High"] },
+    { key: "fall_risk", label: "ความเสี่ยงหกล้ม", options: ["ต่ำ", "ปานกลาง", "สูง"] },
+  ] },
+  { title: "แพทย์ผู้ตรวจ", fields: [
+    { key: "doctor_name", label: "ชื่อแพทย์ผู้ตรวจ" },
+    { key: "doctor_license", label: "เลขที่ใบประกอบวิชาชีพเวชกรรม" },
   ] },
   { title: "อาหาร", fields: [
     { key: "diet_type", label: "ประเภทอาหาร", options: ["อาหารธรรมดา", "อาหารอ่อน", "อาหารเหลว", "อาหารปั่นทางสาย", "อาหารเบาหวาน", "อาหารจำกัดเกลือ"] },
@@ -112,18 +265,7 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
   ] },
   { title: "ด้านจิตสังคมและจิตวิญญาณ", fields: [
     { key: "illness_perception", label: "การรับรู้ความเจ็บป่วย", area: true },
-    { key: "rehab_goal", label: "ความคาดหวัง หรือเป้าหมายการฟื้นฟู", area: true },
-  ] },
-  { title: "ความสามารถในการปฏิบัติกิจวัตรประจำวันในปัจจุบัน", fields: [
-    { key: "adl_now", label: "ความสามารถในปัจจุบัน", area: true, placeholder: "เช่น รู้ตัวดี แขนซ้ายเกรด 2 ยกในแนวราบจะปวด" },
-  ] },
-  { title: "ประเมินระดับการเปลี่ยนแปลงของความรู้สึกตัว", fields: [{ key: "gcs", label: "Glasgow coma scale (GCS) 15 คะแนน", gcs: true }] },
-  { title: "ประเมินแรกรับ", fields: [
-    { key: "consciousness", label: "ระดับความรู้สึกตัว", options: ["รู้สึกตัวดี", "สับสน", "ซึม", "ไม่รู้สึกตัว"] },
-    { key: "mobility", label: "การเคลื่อนไหว", options: ["เดินได้เอง", "ใช้อุปกรณ์ช่วยเดิน", "รถเข็น", "ติดเตียง"] },
-    { key: "fall_risk", label: "ความเสี่ยงหกล้ม", options: ["ต่ำ", "ปานกลาง", "สูง"] },
-    { key: "pressure_sore", label: "แผลกดทับ", placeholder: "ไม่มี หรือระบุตำแหน่งและระดับ" },
-    { key: "cognition", label: "การรับรู้ / ความจำ", options: ["ปกติ", "หลงลืมเล็กน้อย", "สมองเสื่อม"] },
+    { key: "rehab_goal", label: "ความคาดหวังของผู้รับบริการและญาติ", area: true },
   ] },
   { title: "ผู้ติดต่อฉุกเฉิน", fields: [
     { key: "emergency_name", label: "ชื่อผู้ติดต่อ" },
@@ -132,11 +274,23 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
   ] },
   { title: "หมายเหตุ", fields: [{ key: "note", label: "หมายเหตุเพิ่มเติม", area: true }] },
 ];
-/** ค่าที่แสดงของช่อง (GCS รวมคะแนน · สัญญาณชีพมีหน่วย) · ว่าง = "" */
+/** ค่าที่แสดงของช่อง (GCS รวมคะแนน · สัญญาณชีพมีหน่วย · ระบุเพิ่มต่อท้าย · ตารางสรุปเป็นบรรทัด) · ว่าง = "" */
 export function admValue(f: AdmField, d: Record<string, string | undefined>) {
   if (f.gcs) return gcsText(d);
+  if (f.grid) {
+    const g = f.grid;
+    if (g.total) {
+      const t = gridTotal(f, d);
+      return t === null ? "" : `รวม ${t}/${g.total}\n${g.rows.filter(([r]) => d[`${f.key}_${r}`]).map(([r, label, o]) => `${label.split(" (")[0]} ${d[`${f.key}_${r}`]}/${o?.[o.length - 1] ?? ""}`).join(" · ")}`;
+    }
+    return g.rows.map(([r, label]) => {
+      const vs = g.cols ? g.cols.map(([c]) => d[`${f.key}_${r}_${c}`] ? `${c.toUpperCase()} ${d[`${f.key}_${r}_${c}`]}` : "").filter(Boolean).join(" · ") : d[`${f.key}_${r}`] ?? "";
+      return vs ? `${label.split(" (")[0]}: ${vs}` : "";
+    }).filter(Boolean).join("\n");
+  }
   const v = (f.calc && f.key === "vs_bmi" ? d.vs_bmi || bmiText(d.vs_bw, d.vs_ht) : d[f.key] ?? "").trim();
-  return v && f.unit ? `${v} ${f.unit}` : v;
+  const det = admDetailOn(f, d) ? (d[`${f.key}_detail`] ?? "").trim() : "";
+  return v && f.unit ? `${v} ${f.unit}` : det ? `${v} · ${det}` : v;
 }
 /**
  * ผลตรวจรายบุคคล (หน้าแยกในกลุ่มข้อมูลทั่วไป · 9 ธ.ค. 2569): แต่ละครั้ง = วันที่ หัวข้อ รูป (ไม่เกิน 6 รูป) บันทึก · TMSE ติ๊กรายข้อตามแบบประเมิน รวม 0–30

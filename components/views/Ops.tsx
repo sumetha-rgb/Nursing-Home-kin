@@ -10,6 +10,7 @@ import { CareTrend, deltaOf, deltaText, monTh, vsLabel, ExecReportBody, finKpis,
 import VitalsView from "../care/VitalsView";
 import { can } from "@/lib/perms";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePoll } from "@/lib/autoRefresh";
 import { useBranchNames } from "@/lib/branches";
 import Icon from "../Icon";
 import { APPOINTMENTS, DOCS, HEALTH, RESIDENTS } from "@/lib/mock";
@@ -173,7 +174,7 @@ export function Dashboard() {
     get({ op: "dashboard", range: period === "today" ? "today" : "month", from: R.from, to: R.to }).then((j) => { setD(j); setErr(""); }).catch((e) => setErr((e as Error).message || "โหลดข้อมูลไม่สำเร็จ"));
     get({ op: "insights", from: R.from, to: R.to, pfrom: R.pfrom, pto: R.pto }).then(setIns).catch((e) => setErr((e as Error).message || "โหลดข้อมูลไม่สำเร็จ"));
   }, [R.from, R.to, R.pfrom, R.pto, shiftBranch, period]);
-  useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 60_000); return () => clearInterval(t); }, [load]);
+  usePoll(load, 60_000, [load]);
 
   const sum = (k: "total" | "done" | "checked") => (d?.branches ?? []).reduce((n, b) => n + b[k], 0);
   const total = sum("total"), done = sum("done"), checked = sum("checked");

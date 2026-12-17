@@ -73,9 +73,11 @@ const WEEK_TAB = "สรุปรายสัปดาห์ (AI)";
 const TABS = ["งานวันนี้", "ภาพรวม", "แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "ทีมฟื้นฟู", "เวชภัณฑ์", "งานดูแล", "นัดหมาย", "สมุดส่งเวร", ...Object.keys(RECORD_TAB), WEEK_TAB, "ค่าใช้จ่าย"];
 /** หัวข้อแบ่ง 4 หมวดตามงาน (9 ธ.ค. 2569): หน้าคอม = การ์ดหมวดด้านบน + หัวข้อย่อยของหมวดที่เลือก · มือถือ = ช่องในแผ่น "ทั้งหมด" */
 type TabGroup = { label: string; icon: string; hint: string; tabs: string[]; money?: boolean };
+/** แท็บแรกรับ */
+const ADM_TAB = "แรกรับ/ประเมิน";
 const TAB_GROUPS: TabGroup[] = [
   { label: "วันนี้", icon: "check", hint: "งาน การส่งเวร นัดหมาย", tabs: ["งานวันนี้", "ภาพรวม", "สมุดส่งเวร", "นัดหมาย", "งานดูแล"] },
-  // แรกรับ/ประเมิน = งานของพยาบาล ต้องบันทึกก่อนเขียนบันทึกอื่น (รับเข้าใหม่) จึงอยู่หน้าสุดของหมวด
+  // แรกรับ/ประเมิน = หัวข้อย่อยแรกของหมวด · กดหมวดแล้วเปิดหน้าผลตรวจ (TMSE) ไม่เข้าแรกรับเอง (17 ธ.ค. 2569)
   { label: "ประวัติและผลตรวจ", icon: "files", hint: "แรกรับ TMSE แลป X-ray ADL", tabs: ["แรกรับ/ประเมิน", ...Object.keys(RECORD_TAB)] },
   { label: "บันทึกการดูแล", icon: "doc", hint: "พยาบาล ยา สัญญาณชีพ สรุปรายสัปดาห์", tabs: ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "สัญญาณชีพ", "ยาและการให้ยา", "แผล", "ทีมฟื้นฟู", "เวชภัณฑ์", WEEK_TAB] },
   { label: "การเงิน", icon: "receipt", hint: "ค่าใช้จ่ายและใบแจ้งหนี้", tabs: ["ค่าใช้จ่าย"], money: true },
@@ -204,7 +206,10 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
   const groupCount = (g: TabGroup) => g.tabs.reduce((n, t) => n + countOf(t), 0);
   const curGroup = groups.find((g) => g.tabs.includes(tab)) ?? groups[0];
   /** กดหมวด → หัวข้อแรกของหมวด (หมวดบันทึกการดูแล = หน้าบันทึกของตำแหน่งตัวเอง) */
-  const openGroup = (g: TabGroup) => setTab(g.tabs.includes(noteHome) ? noteHome : g.tabs[0]);
+  // กดหมวด: บันทึกการดูแล = หน้าบันทึกของตำแหน่งตัวเอง · ประวัติและผลตรวจ = หน้าผลตรวจแรก (ไม่เด้งเข้าแรกรับ · แรกรับกดที่หัวข้อย่อยเอง) · หมวดอื่น = แท็บแรก
+  const openGroup = (g: TabGroup) => setTab(g.tabs.includes(noteHome) ? noteHome : g.tabs.find((t) => t !== ADM_TAB) ?? g.tabs[0]);
+  // ออกจากแท็บแรกรับแล้ว = ยกเลิกการเปิดฟอร์มแรกรับอัตโนมัติที่ค้างอยู่ (กลับมาที่แท็บแรกรับจะไม่เด้งฟอร์มขึ้นเอง)
+  useEffect(() => { if (tab !== ADM_TAB) setAutoAdm(false); }, [tab]);
   // ข้อมูลสำคัญสำหรับการดูแลจากสัญญา · แพ้ยา/แพ้อาหาร ขึ้นแถบแดงทุกแท็บ
   const ci = p?.careInfo ?? null;
   const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s && s !== "-" ? s : ""; };

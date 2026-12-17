@@ -301,13 +301,16 @@ export async function POST(req: NextRequest) {
           { id: string; resident_id: string | null; resident_name: string; branch_name: string | null; drug_name: string; unit: string | null; stock: number }[];
         if (!m) return bad("ไม่พบยานี้ในตะกร้าของผู้ป่วย", 404);
         if (me.role !== "Global Admin" && m.branch_name && m.branch_name !== me.branch) return forbidden("เบิกได้เฉพาะผู้รับบริการในสาขาของคุณ");
-        const [u] = (await sql`UPDATE resident_medications SET stock = round((coalesce(stock, 0) - ${qty})::numeric, 2), updated_at = now()
-          WHERE id = ${m.id} AND coalesce(stock, 0) >= ${qty} RETURNING stock::float AS stock`) as { stock: number }[];
+        // ตัดคงเหลือ + บันทึกประวัติในคำสั่งเดียว (ไม่พอ = ไม่ตัด ไม่บันทึก)
+        const meal = text(b.meal, 40) || null, note = text(b.note, 300) || null;
+        const [u] = (await sql`
+          WITH u AS (UPDATE resident_medications SET stock = round((coalesce(stock, 0) - ${qty})::numeric, 2), updated_at = now()
+                     WHERE id = ${m.id} AND coalesce(stock, 0) >= ${qty} RETURNING stock::float AS stock),
+          w AS (INSERT INTO med_withdrawals (id, med_id, resident_id, resident_name, branch_name, drug_name, qty, unit, stock_before, stock_after, meal, note, withdrawn_by)
+                SELECT ${randomUUID()}, ${m.id}, ${m.resident_id}, ${m.resident_name}, ${m.branch_name}, ${m.drug_name}, ${qty}, ${m.unit}, round((stock + ${qty})::numeric, 2), stock, ${meal}, ${note}, ${me.name} FROM u)
+          SELECT stock FROM u`) as { stock: number }[];
         if (!u) return bad(`เบิกเกินคงเหลือ · ${m.drug_name} เหลือ ${m.stock} ${m.unit ?? ""}`.trim(), 409);
         const before = Math.round((u.stock + qty) * 100) / 100;
-        const meal = text(b.meal, 40) || null, note = text(b.note, 300) || null;
-        await sql`INSERT INTO med_withdrawals (id, med_id, resident_id, resident_name, branch_name, drug_name, qty, unit, stock_before, stock_after, meal, note, withdrawn_by)
-                  VALUES (${randomUUID()}, ${m.id}, ${m.resident_id}, ${m.resident_name}, ${m.branch_name}, ${m.drug_name}, ${qty}, ${m.unit}, ${before}, ${u.stock}, ${meal}, ${note}, ${me.name})`;
         await audit(req, me, [{ area: "med_withdraw", action: "update", recordId: m.id, summary: `เบิกยา · ${m.drug_name} ${qty} ${m.unit ?? ""} · ${m.resident_name} · ${before} → ${u.stock}`, branch: m.branch_name }]);
         return NextResponse.json({ ok: true, stock: u.stock, before });
       }
@@ -319,7 +322,8 @@ export async function POST(req: NextRequest) {
         const meal = text(b.meal, 40);
         if (!meal) return bad("กรุณาเลือกมื้อ");
         const rows = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === "object").slice(0, 40) : []);
-        const items = rows(b.items).map((x) => ({ id: String(x.medId ?? ""), qty: num(x.qty) }));
+        // ยาตัวเดียวกันส่งมาซ้ำ = รวมจำนวน (ตัดครั้งเดียว)
+        const items = [...rows(b.items).reduce((acc, x) => { const id = String(x.medId ?? ""), q = num(x.qty); acc.set(id, (acc.get(id) ?? 0) + q); return acc; }, new Map<string, number>())].map(([id, qty]) => ({ id, qty }));
         const skips = rows(b.skips).map((x) => ({ id: String(x.medId ?? ""), reason: text(x.reason, 80) }));
         if (!items.length && !skips.length) return bad("ไม่มีรายการยา");
         if (items.some((x) => !(x.qty > 0))) return bad("จำนวนยาไม่ถูกต้อง");
@@ -332,25 +336,32 @@ export async function POST(req: NextRequest) {
         if (new Set(meds.map((m) => m.resident_name)).size > 1) return bad("ยาต้องเป็นของผู้ป่วยคนเดียวกัน");
         const m0 = meds[0];
         if (me.role !== "Global Admin" && m0.branch_name && m0.branch_name !== me.branch) return forbidden("ให้ยาได้เฉพาะผู้รับบริการในสาขาของคุณ");
-        const done: { m: typeof m0; qty: number; after: number }[] = [];
-        for (const it of items) {
-          const m = byId.get(it.id)!;
-          const [u] = (await sql`UPDATE resident_medications SET stock = round((coalesce(stock, 0) - ${it.qty})::numeric, 2), updated_at = now()
-            WHERE id = ${m.id} AND coalesce(stock, 0) >= ${it.qty} RETURNING stock::float AS stock`) as { stock: number }[];
-          if (!u) {
-            for (const d of done) await sql`UPDATE resident_medications SET stock = round((coalesce(stock, 0) + ${d.qty})::numeric, 2) WHERE id = ${d.m.id}`;
-            return bad(`ยาไม่พอ · ${m.drug_name} เหลือ ${m.stock} ${m.unit ?? ""} · เอาติ๊กยานี้ออก แล้วเลือกเหตุผล "ยาหมด"`.trim(), 409);
-          }
-          done.push({ m, qty: it.qty, after: u.stock });
-        }
+        // ตัดคงเหลือ + บันทึกประวัติ (ยาที่ให้และยาที่ไม่ได้ให้) ในคำสั่งเดียว = ทำทั้งชุดหรือไม่ทำเลย
+        //  ตัดได้เฉพาะยาที่คงเหลือพอ · ตัดได้ไม่ครบทุกตัว → 1/0 ทำให้ทั้งคำสั่งยกเลิก (ไม่ตัด ไม่บันทึก) · เดิมยิงทีละตัว ~2 ครั้งต่อยา
         const note = text(b.note, 300) || null;
-        for (const d of done)
-          await sql`INSERT INTO med_withdrawals (id, med_id, resident_id, resident_name, branch_name, drug_name, qty, unit, stock_before, stock_after, meal, note, withdrawn_by)
-                    VALUES (${randomUUID()}, ${d.m.id}, ${d.m.resident_id}, ${d.m.resident_name}, ${d.m.branch_name}, ${d.m.drug_name}, ${d.qty}, ${d.m.unit}, ${Math.round((d.after + d.qty) * 100) / 100}, ${d.after}, ${meal}, ${note}, ${me.name})`;
-        for (const s of skips) {
-          const m = byId.get(s.id)!;
-          await sql`INSERT INTO med_withdrawals (id, med_id, resident_id, resident_name, branch_name, drug_name, qty, unit, stock_before, stock_after, meal, note, withdrawn_by, skip_reason)
-                    VALUES (${randomUUID()}, ${m.id}, ${m.resident_id}, ${m.resident_name}, ${m.branch_name}, ${m.drug_name}, 0, ${m.unit}, ${m.stock}, ${m.stock}, ${meal}, ${note}, ${me.name}, ${s.reason})`;
+        let done: { id: string; stock: number }[];
+        try {
+          done = ((await sql`
+            WITH r AS (SELECT * FROM unnest(${items.map((x) => x.id)}::text[], ${items.map((x) => x.qty)}::float8[], ${items.map(() => randomUUID())}::text[]) AS t(id, qty, wid)),
+            u AS (UPDATE resident_medications m SET stock = round((coalesce(m.stock, 0) - r.qty)::numeric, 2), updated_at = now()
+                  FROM r WHERE m.id = r.id AND coalesce(m.stock, 0) >= r.qty
+                  RETURNING m.id, m.resident_id, m.resident_name, m.branch_name, m.drug_name, m.unit, m.stock::float AS stock, r.qty, r.wid),
+            w AS (INSERT INTO med_withdrawals (id, med_id, resident_id, resident_name, branch_name, drug_name, qty, unit, stock_before, stock_after, meal, note, withdrawn_by)
+                  SELECT wid, id, resident_id, resident_name, branch_name, drug_name, qty, unit, round((stock + qty)::numeric, 2), stock, ${meal}, ${note}, ${me.name} FROM u),
+            s AS (INSERT INTO med_withdrawals (id, med_id, resident_id, resident_name, branch_name, drug_name, qty, unit, stock_before, stock_after, meal, note, withdrawn_by, skip_reason)
+                  SELECT k.wid, m.id, m.resident_id, m.resident_name, m.branch_name, m.drug_name, 0, m.unit, coalesce(m.stock, 0), coalesce(m.stock, 0), ${meal}, ${note}, ${me.name}, k.reason
+                  FROM unnest(${skips.map((x) => x.id)}::text[], ${skips.map((x) => x.reason)}::text[], ${skips.map(() => randomUUID())}::text[]) AS k(id, reason, wid)
+                  JOIN resident_medications m ON m.id = k.id)
+            SELECT u.id, u.stock, c.ok FROM (SELECT 1 / (CASE WHEN (SELECT count(*) FROM u) >= ${items.length} THEN 1 ELSE 0 END) AS ok) c LEFT JOIN u ON true`) as { id: string | null; stock: number }[]).filter((x): x is { id: string; stock: number } => !!x.id);
+        } catch (e) {
+          if ((e as { code?: string }).code !== "22012") throw e;
+          done = [];
+        }
+        if (done.length < items.length) {
+          // ยาไม่พอ (หรือมีคนเบิกพร้อมกัน): ไม่มีอะไรถูกตัด · บอกชื่อยาที่ไม่พอจากคงเหลือล่าสุด
+          const now = (await sql`SELECT id, coalesce(stock, 0)::float AS stock FROM resident_medications WHERE id = ANY(${items.map((x) => x.id)})`) as { id: string; stock: number }[];
+          const short = items.map((it) => ({ it, m: byId.get(it.id)!, left: now.find((n) => n.id === it.id)?.stock ?? 0 })).find((x) => x.left < x.it.qty);
+          return bad(short ? `ยาไม่พอ · ${short.m.drug_name} เหลือ ${short.left} ${short.m.unit ?? ""} · เอาติ๊กยานี้ออก แล้วเลือกเหตุผล "ยาหมด"`.trim() : "มีการเบิกยาพร้อมกัน กรุณาลองใหม่", 409);
         }
         await audit(req, me, [{ area: "med_withdraw", action: "create", recordId: m0.id, branch: m0.branch_name,
           summary: `ให้ยามื้อ${meal} · ${m0.resident_name} · ให้ ${done.length} รายการ${skips.length ? ` · ไม่ได้ให้ ${skips.map((s) => `${byId.get(s.id)!.drug_name} (${s.reason})`).join(", ")}` : ""}` }]);

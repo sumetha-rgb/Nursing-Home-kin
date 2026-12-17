@@ -13,7 +13,7 @@ import { ROLE_INFO, seesAllBranches, SessionUser } from "@/lib/roles";
 import { can } from "@/lib/perms";
 import { Avatar, AvatarEdit } from "./Avatar";
 import { useApp } from "@/lib/app";
-import { SYNC_ERROR_EVENT } from "@/lib/store";
+import { isIdle, SYNC_ERROR_EVENT } from "@/lib/store";
 import { PENDING_EVENT, wantStaffFilter } from "@/lib/staffIntent";
 type Props={view:ViewId;views:ViewId[];onView:(v:ViewId)=>void;user:SessionUser;onLogout:()=>void;onChangePassword:()=>void;children:ReactNode};
 /** ลำดับกลุ่มบนเมนูซ้าย · บริหารอยู่บนสุด (เห็นเฉพาะผู้มีสิทธิ์ภาพรวมหรือสาขา) */
@@ -49,7 +49,7 @@ export default function Shell({view,views,onView,user,onLogout,onChangePassword,
     if(!staffMgr)return;
     const load=()=>fetch("/api/users?op=pending",{cache:"no-store"}).then(r=>r.ok?r.json():{n:0}).then(d=>setPendingN(Number(d.n)||0)).catch(()=>{});
     load();
-    const t=setInterval(()=>{if(document.visibilityState==="visible")load();},120_000);
+    const t=setInterval(()=>{if(document.visibilityState==="visible"&&!isIdle())load();},120_000);
     window.addEventListener("focus",load);window.addEventListener(PENDING_EVENT,load);
     return()=>{clearInterval(t);window.removeEventListener("focus",load);window.removeEventListener(PENDING_EVENT,load);};
   },[staffMgr]);

@@ -110,6 +110,8 @@ export const seesMoney = (u: { role: Role; perms?: string[] } | null | undefined
 export const canVitalPlan = (u: { role: Role; perms?: string[] } | null | undefined) => can(u, "residents") || can(u, "vitals.plan");
 /** เขียนบันทึกพยาบาล (Nurse Note / Problem list) ได้ = สิทธิ์เขียนบันทึกพยาบาล หรือสิทธิ์ผู้รับบริการ · ไม่ได้ = ดูได้อย่างเดียว */
 export const canNurseNote = (u: { role: Role; perms?: string[] } | null | undefined) => can(u, "notes.nurse") || can(u, "residents");
+/** บันทึก/แก้แบบประวัติและประเมินแรกรับ: พยาบาล (สิทธิ์ เขียนบันทึกพยาบาล) และทีมฟื้นฟู (สิทธิ์ บันทึกการฟื้นฟู) · 17 ธ.ค. 2569 แบบฟอร์มตามแพทย์เวชศาสตร์ฟื้นฟู */
+export const canAdmission = (u: { role: Role; perms?: string[] } | null | undefined) => canNurseNote(u) || can(u, "physio.record");
 /** เห็นข้อมูลการดูแล (โรคประจำตัว บันทึกพยาบาล สัญญาณชีพ ยา แผล แรกรับ เนื้อหาบันทึกกายภาพ) = ทีมดูแล ผู้จัดการ ผู้บริหาร นักกายภาพ */
 export const seesCare = (u: { role: Role; perms?: string[] } | null | undefined) => (["residents", "health_logs", "app.staff", "careplan", "tasks", "app.pharmacy"] as Perm[]).some((p) => can(u, p));
 /**

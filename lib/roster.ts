@@ -12,6 +12,8 @@ export type Month = { shifts: Shift[]; attendance: Attendance[]; team: { id: str
   /** เชื่อม KIN HR: on = ตารางเวรจัดที่ KIN HR (KIN Care แสดงตามอย่างเดียว) · error = ดึงล่าสุดไม่สำเร็จ */
   hr?: { on: boolean; error: string | null } };
 
+import { sharedGet } from "./autoRefresh";
+
 async function call<T>(url: string, body?: object): Promise<T> {
   const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
   const d = await r.json().catch(() => ({}));
@@ -21,7 +23,7 @@ async function call<T>(url: string, body?: object): Promise<T> {
 export const fetchMonth = (ym: string, branch?: string) => call<Month>(`/api/roster?op=month&ym=${ym}${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`);
 export const fetchDay = (date: string, branch?: string) => call<{ attendance: Attendance[] }>(`/api/roster?op=day&date=${date}${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`);
 /** shift = เวรที่เช็คชื่อตอนนี้ผูกกับ · next = เวรของวันนี้ที่ยังไม่ถึงช่วงเช็คชื่อ */
-export const fetchToday = () => call<{ now: { d: string; t: string }; shift: { date: string; shift: string } | null; next?: { date: string; shift: string } | null; attendance: { kind: string; time: string; late_min: number | null }[] }>("/api/roster?op=today");
+export const fetchToday = () => sharedGet("/api/roster?op=today", () => call<{ now: { d: string; t: string }; shift: { date: string; shift: string } | null; next?: { date: string; shift: string } | null; attendance: { kind: string; time: string; late_min: number | null }[] }>("/api/roster?op=today"));
 export const assignShift = (date: string, shift: string, staffIds: string[], branch?: string) => call<{ ok: boolean; count: number }>("/api/roster", { op: "assign", date, shift, staffIds, branch });
 /** เพิ่ม (on) / เอาออกคนเดียวจากเวร · ไม่แตะคนอื่นในเวร */
 export const assignOne = (date: string, shift: string, staffId: string, on: boolean, branch?: string) => call<{ ok: boolean; changed: boolean; count: number }>("/api/roster", { op: "assign_one", date, shift, staffId, on, branch });

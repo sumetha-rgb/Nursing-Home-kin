@@ -173,10 +173,15 @@ export async function GET(req: NextRequest) {
           const start = String(r.period_start).slice(0, 10);
           const done = !!r.done_date && String(r.done_date) >= start;
           const sched = String(r.schedule ?? "");
-          // เลยเวลา: งานรายวันที่ระบุเวลา เลยไป 2 ชั่วโมงแล้ว · งานรายเดือน "วันที่ N" เลยไป 2 วันแล้ว
-          const hm = sched.match(/(\d{1,2}):(\d{2})/), day = sched.match(/วันที่\s*(\d{1,2})/);
+          // เลยเวลา: งานรายวันที่ระบุช่วงเวลา "08:00–09:00" เลยเวลาสิ้นสุดแล้ว (ระบุแค่เวลาเริ่ม = เลยไป 2 ชั่วโมง)
+          //  งานรายเดือน "วันที่ N": มีเวลาสิ้นสุด = เลยวันที่ N เวลาสิ้นสุด · ไม่มี = เลยไป 2 วัน
+          const hm = sched.match(/(\d{1,2}):(\d{2})/), end = sched.match(/\d{1,2}:\d{2}\s*[–-]\s*(\d{1,2}):(\d{2})/), day = sched.match(/วันที่\s*(\d{1,2})/);
           const nowMin = new Date(Date.now() + 7 * 3600e3).getUTCHours() * 60 + new Date(Date.now() + 7 * 3600e3).getUTCMinutes();
-          const late = !done && (sched.includes("ทุกเดือน") ? !!day && Number(today.slice(8)) > Number(day[1]) + 2 : !sched.includes("ทุกสัปดาห์") && !!hm && nowMin > Number(hm[1]) * 60 + Number(hm[2]) + 120);
+          const endMin = end ? Number(end[1]) * 60 + Number(end[2]) : hm ? Number(hm[1]) * 60 + Number(hm[2]) + 120 : null;
+          const dom = Number(today.slice(8));
+          const late = !done && (sched.includes("ทุกเดือน")
+            ? !!day && (end ? dom > Number(day[1]) || (dom === Number(day[1]) && nowMin > endMin!) : dom > Number(day[1]) + 2)
+            : !sched.includes("ทุกสัปดาห์") && endMin !== null && nowMin > endMin);
           const manual = isManual(r.dispatch_mode);
           return { id: r.id, name: r.name, category: r.category, schedule: sched, instruction: r.instruction && r.instruction !== "-" ? r.instruction : null, manual, assignee: manual ? (r.assignee as string | null) || null : null, done, late, last: r.log_id ? { id: r.log_id, by: r.done_by, at: r.done_at, note: r.note } : null, monthCount: r.month_count };
         });

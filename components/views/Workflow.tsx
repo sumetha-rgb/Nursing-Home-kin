@@ -3,6 +3,7 @@
  *  แบบใหม่ 14 ธ.ค. 2569 (แบบที่ 1): แถบครีมทองบอกว่าวันนี้เหลือกี่เรื่อง ด่วนกี่เรื่อง + ตัวเลขหลัก · รายการเรียงตามความด่วน · แถบข้าง เวร งานของทีม นัดหมาย */
 import Reserve from "@/components/Reserve";
 import { ReactNode, useEffect, useState } from "react";
+import { usePoll } from "@/lib/autoRefresh";
 import Link from "next/link";
 import Icon from "../Icon";
 import { APPOINTMENTS, RESIDENTS } from "@/lib/mock";
@@ -82,13 +83,7 @@ function TodayBoard() {
   const admitTo = can(user, "quotations") ? "quotations" : can(user, "contracts") ? "contracts" : null;
   const [d, setD] = useState<HomeData | null>(null);
   const [at, setAt] = useState("");
-  useEffect(() => {
-    const load = () => fetch("/api/clinic?op=home", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((x) => { setD(x); setAt(new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })); }).catch(() => {});
-    load();
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 60_000);
-    window.addEventListener("focus", load);
-    return () => { clearInterval(t); window.removeEventListener("focus", load); };
-  }, []);
+  usePoll(() => { fetch("/api/clinic?op=home", { cache: "no-store" }).then((r) => (r.ok ? r.json() : {})).then((x) => { setD(x); setAt(new Date().toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })); }).catch(() => {}); }, 60_000);
   const rooms = useCrud("rooms", []);
   const residents = useCrud("residents", RESIDENTS);
   const { rows: apptRows } = useCrud("appointments", APPOINTMENTS);

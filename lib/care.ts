@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { isIdle } from "./store";
+import { sharedGet, usePoll } from "./autoRefresh";
 
 /** ตัวช่วยฝั่งหน้าเว็บสำหรับ /api/care: รายชื่อผู้รับบริการ ประวัติรายบุคคล แจ้งเตือนสัญญาณชีพ */
 export type ResidentLite = { id: string; full_name: string; age: number | null; room: string | null; branch_name: string | null; status: string | null; chronic_diseases: string | null; hn?: string | null; created?: string | null };
@@ -9,10 +9,14 @@ export type CareAlert = { id: string; area: string; record_id: string; resident_
 const CACHE = "kin-cache:residents";
 
 async function call<T>(url: string, body?: object): Promise<T> {
-  const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || "โหลดข้อมูลไม่สำเร็จ");
-  return d as T;
+  const go = async () => {
+    const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "โหลดข้อมูลไม่สำเร็จ");
+    return d as T;
+  };
+  // GET เดียวกันจากหลายส่วนของหน้าพร้อมกัน (เช่น รายชื่อผู้รับบริการ แจ้งเตือน) = คำขอเดียว
+  return body ? go() : sharedGet(url, go);
 }
 
 /** รายชื่อผู้รับบริการในสาขา (ออฟไลน์ใช้สำเนาล่าสุดในเครื่อง) */
@@ -26,12 +30,7 @@ export function useResidents() {
       .finally(() => setLoaded(true));
   }, []);
   // ผู้รับบริการที่ผู้จัดการ/แคชเชียร์เพิ่มหรือย้ายห้อง ให้ KinApp และแอปจัดยาเห็นตามโดยไม่ต้องรีเฟรช
-  useEffect(() => {
-    reload();
-    const t = setInterval(() => { if (document.visibilityState === "visible" && !isIdle()) reload(); }, 30_000);
-    window.addEventListener("focus", reload);
-    return () => { clearInterval(t); window.removeEventListener("focus", reload); };
-  }, [reload]);
+  usePoll(reload, 30_000, [reload]);
   return { residents: list, loaded, reload };
 }
 
@@ -44,14 +43,8 @@ export const ackAlert = (id: string, note: string) => call<{ ok: boolean }>("/ap
 export function useAlerts() {
   const [alerts, setAlerts] = useState<CareAlert[]>([]);
   const reload = useCallback(() => { call<{ alerts: CareAlert[] }>("/api/care?op=alerts").then((d) => setAlerts(d.alerts)).catch(() => {}); }, []);
-  useEffect(() => {
-    reload();
-    const t = setInterval(() => { if (document.visibilityState === "visible" && !isIdle()) reload(); }, 60_000);
-    const onFocus = () => reload();
-    window.addEventListener("focus", onFocus);
-    window.addEventListener("kin-vitals-saved", onFocus);
-    return () => { clearInterval(t); window.removeEventListener("focus", onFocus); window.removeEventListener("kin-vitals-saved", onFocus); };
-  }, [reload]);
+  usePoll(reload, 60_000, [reload]);
+  useEffect(() => { window.addEventListener("kin-vitals-saved", reload); return () => window.removeEventListener("kin-vitals-saved", reload); }, [reload]);
   return { alerts, reload };
 }
 /** บอกตัวนับแจ้งเตือนให้ดึงใหม่ หลังบันทึกสัญญาณชีพ (รอ server สร้างแจ้งเตือนก่อน) */

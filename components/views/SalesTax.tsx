@@ -8,6 +8,7 @@
  */
 import { receiptNoOf } from "@/lib/receiptNo";
 import { useEffect, useMemo, useState } from "react";
+import { useDocFont } from "@/lib/docFont";
 import Icon from "../Icon";
 import CsvIcon from "../CsvIcon";
 import { COMPANY, PageHeader } from "../ui";
@@ -33,6 +34,7 @@ const neg = (n: number) => (n ? -n : 0);
 const lastDay = (ym: string) => new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
 
 export function SalesTax() {
+  useDocFont();
   const { toast } = useApp();
   const branchInfo = useBranchInfo();
   // ช่วงวันที่: ค่าเริ่มต้น = เดือนนี้ทั้งเดือน (เดือนภาษี)

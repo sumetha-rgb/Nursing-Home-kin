@@ -13,12 +13,12 @@ import CashierOnly from "@/components/CashierOnly";
 import { can, canNurseNote } from "@/lib/perms";
 import Icon from "@/components/Icon";
 import { Avatar, AvatarEdit } from "@/components/Avatar";
-import { Field, Modal, Select } from "@/components/ui";
+import { Field, Modal, Select, Skeleton } from "@/components/ui";
 import { ResidentPicker } from "@/components/SearchSelect";
 import { AppProvider, useApp } from "@/lib/app";
 import { downloadCsv, SYNC_ERROR_EVENT, useCrud, useRecords } from "@/lib/store";
 import { useResidents } from "@/lib/care";
-import { useAutoRefresh } from "@/lib/autoRefresh";
+import { useAutoRefresh, usePoll } from "@/lib/autoRefresh";
 import { HEALTH } from "@/lib/mock";
 import { daysLeft, Drug, DRUGS0, drugsFor, iso, MEALS, nowTh, Pack } from "@/lib/pharmacy";
 import AlertsBell from "@/components/care/AlertsBell";
@@ -257,7 +257,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const [fac, setFac] = useState<Fac[]>([]);
   // นักบำบัด: เห็นเฉพาะงานส่วนกลางที่ระบุชื่อตัวเอง (งานส่วนกลางทั่วไปเป็นของทีมดูแล)
   const loadFac = () => { fetch("/api/care?op=facility&mine=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(isTherapist(user.role) ? (d.items as Fac[]).filter((x) => x.assignee === user.name) : d.items)).catch(() => {}); };
-  useEffect(() => { loadFac(); const t = setInterval(() => { if (document.visibilityState === "visible") loadFac(); }, 60_000); return () => clearInterval(t); }, []);
+  usePoll(loadFac, 60_000);
   const [facPick, setFacPick] = useState<Fac | null>(null);
   const [facBusy, setFacBusy] = useState(false);
   const tomorrowIso = new Date(Date.now() + 7 * 3600e3 + 864e5).toISOString().slice(0, 10);
@@ -357,12 +357,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   // ผลตรวจงานของฉันจากหัวหน้า ย้อนหลัง 7 วัน (ดาว 1–2 ดวง = ต้องแก้ไข ขึ้นก่อน)
   type MyReview = { id: string; date: string; task: string; name: string; stars: number; note: string | null; by: string | null; at: string | null };
   const [myReviews, setMyReviews] = useState<MyReview[]>([]);
-  useEffect(() => {
-    const load = () => fetch("/api/care?op=my_reviews", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setMyReviews(d.items ?? [])).catch(() => {});
-    load();
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 120_000);
-    return () => clearInterval(t);
-  }, []);
+  usePoll(() => { fetch("/api/care?op=my_reviews", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setMyReviews(d.items ?? [])).catch(() => {}); }, 120_000);
   const reviewOf = (rid?: string) => (rid ? myReviews.find((x) => x.id === rid) : undefined);
   const starText = (n: number) => `${"★".repeat(n)}${"☆".repeat(Math.max(0, 5 - n))}`;
   // KPI เดือนนี้: อันดับในสาขา (รายละเอียดแยกส่วนเห็นเฉพาะของตัวเอง)
@@ -806,7 +801,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         {tab === "roster" && <StaffRoster user={user} />}
 
         {/* ให้ยา: ไม่มีจัดซอง/QA แล้ว · ยาตามมื้อของทุกคน กดให้ยาทีละคน (แบบผสม) · บันทึกเป็นการเบิกชุดเดียวกับ KINmed */}
-        {tab === "meds" && <GiveMeds drugs={drugs} people={RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "") }))} />}
+        {tab === "meds" && <GiveMeds drugs={drugs} people={RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "") }))} stockLink={can(user, "app.pharmacy")} />}
 
         {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} />}
 
@@ -1272,5 +1267,5 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
 /* ---------- หน้าเข้าสู่ระบบแอปพนักงาน ---------- */
 export default function StaffApp() {
  const { user, ready, setUser, logout } = useSession();
- return <AppProvider go={()=>{}}>{!ready?<main className="grid min-h-dvh place-items-center text-sm text-gold-500">กำลังตรวจสอบการเข้าสู่ระบบ…</main>:user&&!can(user,"app.staff")?<CashierOnly user={user} app="kinapp" onLogout={logout} />:user?<App user={user} onLogout={logout} />:<Login staff onLogin={setUser} />}</AppProvider>;
+ return <AppProvider go={()=>{}}>{!ready?<main><Skeleton page /></main>:user&&!can(user,"app.staff")?<CashierOnly user={user} app="kinapp" onLogout={logout} />:user?<App user={user} onLogout={logout} />:<Login staff onLogin={setUser} />}</AppProvider>;
 }

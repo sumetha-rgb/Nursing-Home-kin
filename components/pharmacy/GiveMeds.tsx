@@ -8,6 +8,7 @@ import { useAutoRefresh } from "@/lib/autoRefresh";
 import PhotoPicker from "../PhotoPicker";
 import { Modal } from "../ui";
 import { stampPhoto } from "@/lib/roster";
+import { HAS, MedPhotoModal, MedThumb, PhotoItem, ThumbKey, useMedThumbs } from "./MedPhotos";
 
 /**
  * ให้ยามื้อนี้ (KinApp แท็บให้ยา) · ไม่มีจัดซอง/QA แล้ว
@@ -34,8 +35,14 @@ type Form = { on: string[]; why: Record<string, string>; ok: boolean; photo: str
 const idOf = (d: Drug) => String(d.id);
 /** รหัสรูปการให้ยาของคนนี้ มื้อนี้ วันนี้ (ยาตัวแรกของคนนั้นเป็นตัวแทนผู้ป่วย) */
 const giveRef = (date: string, meal: string, medId: string | number) => `${date}:${meal}:${medId}`;
+/** รูปยาเล็กหน้าชื่อยา (16 ธ.ค. 2569): ยาญาตินำมา = รูปฉลากตอนลงทะเบียนยา · ยาคลังกลาง = รูปยาในคลัง (รูปเดียวทุกคน) */
+const isCentral = (d: Drug) => d.src === "คลังศูนย์";
+/** ชื่อยาสำหรับจับคู่รูป: ไม่สนตัวพิมพ์และช่องว่าง (Metformin 500 mg = metformin 500mg) */
+const nameKey = (n: string) => n.toLowerCase().replace(/\s+/g, "");
+const thumbOf = (d: Drug): ThumbKey | null => (isCentral(d) ? (d.sdid ? { kind: "stock", id: d.sdid } : null) : { kind: "label", id: String(d.id) });
 
-export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { name: string; room: string }[] }) {
+/** stockLink = เข้าห้องยาได้ (ขึ้นปุ่มไปคลังยากลาง ดูยาที่ยังไม่มีรูป) */
+export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: Drug[]; people: { name: string; room: string }[]; stockLink?: boolean }) {
   const { toast } = useApp();
   const date = bkkToday();
   const [meal, setMeal] = useState(mealByClock);
@@ -46,6 +53,7 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
   const [busy, setBusy] = useState(false);
   const [showDone, setShowDone] = useState(false);
   const [allergy, setAllergy] = useState<Record<string, string>>({});
+  const [view, setView] = useState<PhotoItem | null>(null);
   const load = useCallback(() => { fetchDaySlots(date).then(setSlots).catch(() => setSlots([])); }, [date]);
   useEffect(load, [load]);
   useAutoRefresh(load);
@@ -67,6 +75,33 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
   const who = useMemo(() => people.map((p) => p.name).filter((w) => listOf(w, meal).length)
     .sort((a, b) => (roomOf(a) || "~").localeCompare(roomOf(b) || "~") || a.localeCompare(b, "th")), [people, listOf, meal]); // eslint-disable-line react-hooks/exhaustive-deps
   const pending = who.filter((w) => !statusOf(w, meal).done);
+  // รูปยาเล็กของทุกคนในมื้อนี้ + ยาชื่อเดียวกันของคนอื่น (ใช้รูปร่วมเมื่อยาตัวนั้นยังไม่มีรูปของตัวเอง) · ดึงครั้งเดียว จำไว้ ไม่ดึงซ้ำตอนรีเฟรช
+  const mealNames = new Set(who.flatMap((w) => listOf(w, meal).map((d) => nameKey(d.name))));
+  const sameName = drugs.filter((d) => mealNames.has(nameKey(d.name)));
+  const thumb = useMedThumbs(sameName.map(thumbOf).filter((k): k is ThumbKey => !!k));
+  /** ยาที่ยังไม่มีรูปของตัวเอง: หารูปจากยาชื่อเดียวกัน · รูปยาในคลังกลางก่อน แล้วค่อยรูปฉลากของคนอื่น */
+  const altOf = (d: Drug): ThumbKey | null => {
+    const n = nameKey(d.name), same = sameName.filter((x) => x.id !== d.id && nameKey(x.name) === n);
+    for (const x of [...same.filter(isCentral), ...same.filter((y) => !isCentral(y))]) {
+      const k = thumbOf(x), v = thumb(k);
+      if (k && v && v !== HAS) return k;
+    }
+    return null;
+  };
+  /** รูปยาเล็ก + ข้อความใต้ชื่อเมื่อยังไม่มีรูป · แตะรูปหรือข้อความ = เปิดหน้าต่างรูป (ไม่มีรูป = ถ่าย/เลือกรูปใส่ได้ในหน้าต่างนั้น) */
+  const pic1 = (d: Drug) => {
+    const own = thumbOf(d), ownSrc = thumb(own), alt = ownSrc === "" ? altOf(d) : null;
+    const k = alt ?? own, src = alt ? thumb(alt) : ownSrc;
+    const open = k ? () => setView({ kind: k.kind, id: k.id, title: alt ? `รูปยา · ${d.name}` : isCentral(d) ? `รูปยาในคลังกลาง · ${d.name}` : `ฉลากต้นฉบับ · ${d.name} · ${d.who}` }) : undefined;
+    return {
+      tile: <MedThumb src={src} name={d.name} onOpen={open} />,
+      note: alt || src !== "" ? null : open
+        ? <button type="button" className="block text-left text-[11px] font-medium text-amber-700 underline" onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(); }}>{isCentral(d) ? "ยังไม่มีรูปในคลัง · กดเพิ่มรูป" : "ยังไม่มีรูป · กดเพิ่มรูป"}</button>
+        : <small className="block text-[11px] text-gold-500">ยังไม่มีรูป (ยานี้ไม่ได้ผูกกับรายการในคลังกลาง)</small>,
+    };
+  };
+  /** ยาคลังกลางในมื้อนี้ที่ยังไม่มีรูป (นับชนิดยา) */
+  const missingStock = new Set(who.flatMap((w) => listOf(w, meal)).filter((d) => isCentral(d) && d.sdid && thumb({ kind: "stock", id: d.sdid }) === "").map((d) => d.sdid)).size;
   // คนที่ยังไม่ได้ให้ขึ้นก่อน · กาง "ให้แล้ว" = ต่อท้ายด้วยคนที่ให้แล้ว
   const shown = showDone ? [...pending, ...who.filter((w) => !pending.includes(w))] : pending;
 
@@ -144,9 +179,11 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
               {!isOpen && <ul className="mx-3.5 mt-2 divide-y divide-cream-200 rounded-xl bg-cream-50 px-3">
                 {st.rows.map(({ d, s }) => {
                   const g = s.find((x) => !x.skip_reason), k = s.find((x) => x.skip_reason);
-                  return <li key={d.id} className="flex items-baseline justify-between gap-2 py-1.5 text-sm">
-                    <span className={`min-w-0 ${k ? "text-amber-800" : "text-gold-800"}`}>{g ? "✓ " : k ? "✕ " : ""}{d.name}{d.stock < d.dose && !s.length ? <span className="ml-1 rounded bg-amber-100 px-1 text-[11px] text-amber-800">เหลือไม่พอ</span> : ""}
-                      {(g || k) && <small className="block text-[11px] text-gold-500">{k ? `ไม่ได้ให้: ${k.skip_reason} · ` : ""}{(g ?? k)!.at} · {(g ?? k)!.by}</small>}</span>
+                  const p = pic1(d);
+                  return <li key={d.id} className="flex items-center gap-2.5 py-1.5 text-sm">
+                    {p.tile}
+                    <span className={`min-w-0 flex-1 ${k ? "text-amber-800" : "text-gold-800"}`}>{g ? "✓ " : k ? "✕ " : ""}{d.name}{d.stock < d.dose && !s.length ? <span className="ml-1 rounded bg-amber-100 px-1 text-[11px] text-amber-800">เหลือไม่พอ</span> : ""}
+                      {(g || k) && <small className="block text-[11px] text-gold-500">{k ? `ไม่ได้ให้: ${k.skip_reason} · ` : ""}{(g ?? k)!.at} · {(g ?? k)!.by}</small>}{p.note}</span>
                     <b className="shrink-0 tabular-nums text-gold-900">{d.dose} {d.unit}</b>
                   </li>;
                 })}
@@ -161,13 +198,14 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
                       <small className="text-[11.5px] text-gold-500">{allOn ? "ยาตัวไหนไม่ได้ให้ เอาติ๊กออก" : onN ? "แตะเพื่อเลือกยาครบทุกรายการ" : "เลือกเหตุผลของแต่ละรายการด้านล่าง"}</small></span>
                   </label>
                   <ul className="space-y-1.5">{st.list.map((d) => {
-                    const id = idOf(d), on = form.on.includes(id);
+                    const id = idOf(d), on = form.on.includes(id), p = pic1(d);
                     return <li key={d.id} className={`rounded-xl border px-3 py-2 ${on ? "border-cream-300 bg-white" : "border-amber-200 bg-amber-50"}`}>
                       <label className="flex cursor-pointer items-center gap-3">
                         <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={on} onChange={(e) => setForm({ ...form, on: e.target.checked ? [...form.on, id] : form.on.filter((x) => x !== id) })} />
+                        {p.tile}
                         <span className="min-w-0 flex-1"><b className="block text-sm font-medium text-gold-900">{d.name}</b>
                           <small className={`text-[11.5px] ${d.stock < d.dose ? "font-medium text-amber-800" : "text-gold-500"}`}>{d.stock < d.dose ? `เหลือ ${stockText(d)} · ไม่พอ` : `${d.how || ""}${d.how ? " · " : ""}เหลือ ${stockText(d)}`}</small>
-                          {d.warn.length > 0 && <small className="block text-[11.5px] text-red-700">คำเตือน: {d.warn.join(" · ")}</small>}</span>
+                          {d.warn.length > 0 && <small className="block text-[11.5px] text-red-700">คำเตือน: {d.warn.join(" · ")}</small>}{p.note}</span>
                         <b className="shrink-0 tabular-nums text-gold-900">{d.dose} {isLiquid(d) ? "ml" : d.unit}</b>
                       </label>
                       {!on && <select className="mt-2 w-full" aria-label={`เหตุผลที่ไม่ได้ให้ ${d.name}`} value={form.why[id] ?? ""} onChange={(e) => setForm({ ...form, why: { ...form.why, [id]: e.target.value } })}>
@@ -201,6 +239,10 @@ export default function GiveMeds({ drugs, people }: { drugs: Drug[]; people: { n
       <Modal open={!!pic} title={pic ? `รูปตอนให้ยา · ${pic.who} · มื้อ${meal}` : ""} onClose={() => setPic(null)} footer={<button type="button" className="btn-primary" onClick={() => setPic(null)}>ปิด</button>}>
         {pic?.photo === null ? <p className="text-sm text-gold-500">กำลังโหลดรูป…</p> : pic?.photo ? <img src={pic.photo} alt={`รูปตอนให้ยา ${pic.who}`} className="w-full rounded-xl" /> : <p className="text-sm text-gold-500">ไม่มีรูป (ไม่ได้ให้ยามื้อนี้ หรือบันทึกก่อนเริ่มถ่ายรูป)</p>}
       </Modal>
+      <MedPhotoModal open={!!view} title={view?.title ?? ""} items={view ? [view] : []} onClose={() => setView(null)}
+        extra={stockLink && view?.kind === "stock" ? <a href={`/pharmacy?page=central&edit=${encodeURIComponent(String(view.id))}`} className="btn-soft">ไปที่คลังยา · แก้ไข/เพิ่มรูป</a> : undefined} />
+      {stockLink && missingStock > 0 && <a href="/pharmacy?page=central&photo=none" className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <span><b className="block">ยาในคลังกลางยังไม่มีรูป {missingStock} รายการ (มื้อนี้)</b><small className="text-amber-800">แตะเพื่อไปที่คลังยากลาง ดูและเพิ่มรูปยาที่ยังไม่มีทั้งหมด</small></span><Icon name="chevron" className="h-4 w-4 -rotate-90 shrink-0" /></a>}
       <p className="text-center text-xs text-gold-500">ให้ยาผิด แจ้งห้องยายกเลิกได้ที่ KINmed › เบิกยา · ยาขวด ยาทา ยาตามอาการ เบิกที่ KINmed › เบิกยา</p>
     </div>
   );

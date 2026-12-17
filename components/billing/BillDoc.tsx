@@ -1,6 +1,7 @@
 "use client";
 import { receiptNoOf } from "@/lib/receiptNo";
 import { ReactNode, useEffect, useRef } from "react";
+import { useDocFont } from "@/lib/docFont";
 import { bahtText, BillItem, creditOf, docDate, Invoice, isCN, lineAmount, lineDiscount, money, PAID, PARTIAL, parseItems, Payment, payTake, vatOf } from "@/lib/billing";
 import { COMPANY } from "../ui";
 import { taxIdText } from "@/lib/taxInfo";
@@ -33,6 +34,7 @@ const payWay = (p: Payment) => [p.cash && `เงินสด ${money(p.cash)}`,
 export default function BillDoc({ inv, branch, format, copy, slips = [], payment, printedBy, pays = [], detail }: {
   inv: Invoice; branch: Branch; format: DocFormat; copy: boolean; slips?: Payment[]; payment?: Payment; printedBy: string; pays?: Payment[]; detail?: BillDetail;
 }) {
+  useDocFont();
   /*
    * payment = ใบเสร็จของงวดนั้น · ไม่มี = เอกสารรวมของทั้งใบ
    * ใบกำกับภาษีออกทุกครั้งที่รับเงิน (ค่าบริการถึงกำหนดเสีย VAT เมื่อได้รับชำระ):

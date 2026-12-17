@@ -6328,6 +6328,7 @@ main.ka-tab-in > * { animation:ka-tab-in .25s ease-out; }
 .bc-figs figcaption { text-align:center; font-size:11.5px; color:#8C7756; }
 .bc-fig ellipse, .bc-fig path { fill:#F7F0E3; stroke:#9C8460; stroke-width:1; stroke-linejoin:round; }
 .bc-fig .bc-line { fill:none; stroke:#C9B48D; stroke-dasharray:3 3; }
+.bc-fig .bc-mus { fill:none; stroke:#BFA77F; stroke-width:.5; stroke-linecap:round; }
 .bc-fig .bc-dot { fill:#9C8460; }
 .bc-side { font-size:9px; font-weight:700; fill:#B8A27C; text-anchor:middle; }
 .bc-mark { cursor:pointer; }
@@ -6589,3 +6590,10 @@ button.tw-pill:hover { border-color:#d3bb8c; background:#fff; }
 .csvco-n { flex:none; display:flex; flex-direction:column; align-items:flex-end; } .csvco-n b { font-size:20px; font-weight:700; color:#2f2416; line-height:1.1; } .csvco-n small { font-size:11px; color:#9a8a6e; }
 .csvco-opt.is-all { background:#fbf7ef; }
 .csvco-opt.is-all.is-on { background:#f3e8d3; }
+
+/* โครงสีเทาตอนรอ (แบบ B): ทั้งหน้าตอนเปิดแอป / เฉพาะพื้นที่เนื้อหาตอนโหลดเมนู */
+.page-skel { min-height:100dvh; padding:20px; display:grid; gap:14px; align-content:start; max-width:1100px; margin:0 auto; }
+.view-skel { display:grid; gap:14px; padding:8px 0; }
+.page-skel i, .view-skel i { display:block; border-radius:14px; background:linear-gradient(90deg,#f1ebe0 25%,#f8f4ec 50%,#f1ebe0 75%); background-size:200% 100%; animation:skel 1.2s ease-in-out infinite; }
+.skel-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:14px; }
+@media (prefers-reduced-motion: reduce) { .page-skel i, .view-skel i { animation:none; } }

@@ -4,7 +4,7 @@ import { loadFile, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
-import { can, canNurseNote, NURSE_NOTE_KINDS } from "@/lib/perms";
+import { can, canAdmission, canNurseNote, NURSE_NOTE_KINDS } from "@/lib/perms";
 import { attention } from "@/lib/attention";
 import { discOf, isTherapist, THERAPIST_ROLES, type SessionUser } from "@/lib/roles";
 import { ADL_TESTS, NOTE_KINDS, NOTE_LABEL, NoteKind, RECORDS, RECORD_KINDS, TMSE_IDS, tmseSummary, type AdlData, type RecordKind } from "@/lib/clinic";
@@ -530,8 +530,8 @@ ${free}` : "") : free).slice(0, 4000);
       }
       case "admission": {
         if (!canRead(me)) return forbidden();
-        // บันทึกแรกรับเป็นงานของพยาบาล (สิทธิ์ เขียนบันทึกพยาบาล · หัวหน้าพยาบาล ผู้จัดการ)
-        if (!canNurseNote(me)) return forbidden("บันทึกแรกรับได้เฉพาะพยาบาล (สิทธิ์ เขียนบันทึกพยาบาล)");
+        // บันทึกแรกรับ: พยาบาล (สิทธิ์ เขียนบันทึกพยาบาล · หัวหน้าพยาบาล ผู้จัดการ) และทีมฟื้นฟู (สิทธิ์ บันทึกการฟื้นฟู)
+        if (!canAdmission(me)) return forbidden("บันทึกแรกรับได้เฉพาะพยาบาลและทีมฟื้นฟู");
         const o = await residentOf(me, String(b.residentId ?? ""));
         if (!o.r) return o.res;
         const data = JSON.stringify(obj(b.data)).slice(0, 60000);

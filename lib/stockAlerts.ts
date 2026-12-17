@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { usePoll } from "./autoRefresh";
 
 /** ยาคลังกลางของศูนย์ที่ถึงจุดสั่งซื้อ หรือหมดอายุภายใน 60 วัน (ดึงใหม่ทุก 5 นาที และเมื่อกลับมาที่แท็บ) */
 export type StockAlert = { id: string; name: string; unit: string; min_qty: number; branch_name: string; qty: number; expiry: string | null; low: boolean; days: number | null };
@@ -14,11 +15,6 @@ export function useStockAlerts(enabled = true) {
     if (!enabled) return;
     fetch("/api/pharmstock?op=alerts", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setItems(d.items ?? [])).catch(() => {});
   }, [enabled]);
-  useEffect(() => {
-    reload();
-    const t = setInterval(() => { if (document.visibilityState === "visible") reload(); }, 300_000);
-    window.addEventListener("focus", reload);
-    return () => { clearInterval(t); window.removeEventListener("focus", reload); };
-  }, [reload]);
+  usePoll(reload, 300_000, [reload]);
   return { items, reload };
 }

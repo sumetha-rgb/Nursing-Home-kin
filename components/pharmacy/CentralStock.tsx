@@ -11,6 +11,7 @@ import { useAutoRefresh } from "@/lib/autoRefresh";
 import { DataTable, Field, Modal, PageHeader, Section, Select, StatFilter, DateField } from "../ui";
 import PickList from "../PickList";
 import { SearchSelect } from "../SearchSelect";
+import { MedPhotoModal, MedThumb, PhotoItem, StockPhotoModal, useMedThumbs } from "./MedPhotos";
 
 /**
  * คลังยากลางของศูนย์ (ยาที่ศูนย์ซื้อเอง แยกจากยาของผู้ป่วย)
@@ -48,6 +49,9 @@ export default function CentralStock() {
   const [issue, setIssue] = useState<{ drug: SDrug; resident: string; qty: string; note: string; basket: boolean; dose: string; meals: string[] } | null>(null);
   const [hist, setHist] = useState<{ drug: SDrug; moves: Move[] | null } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** รูปยาในคลัง (รูปเดียวใช้ทุกสาขา · ขึ้นหน้าชื่อยาในหน้าให้ยา) · ใครก็เพิ่มได้ถ้ายังไม่มี เปลี่ยนได้เฉพาะผู้จัดการ */
+  const [photoFor, setPhotoFor] = useState<{ drug: SDrug; replace: boolean } | null>(null);
+  const [photoView, setPhotoView] = useState<PhotoItem | null>(null);
 
   const load = useCallback(() => {
     call<List>(`/api/pharmstock?op=list${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`).then((d) => { setData(d); setErr(""); }).catch((e) => setErr((e as Error).message));
@@ -62,6 +66,8 @@ export default function CentralStock() {
     const exp = lots.map((l) => l.expiry).filter(Boolean).sort()[0] ?? null;
     return { d, lots, qty, exp, low: qty <= d.min_qty, near: (daysTo(exp) ?? 999) <= NEAR };
   }), [data]);
+  const thumb = useMedThumbs((data?.drugs ?? []).map((d) => ({ kind: "stock" as const, id: d.id })));
+  const tOf = (d: SDrug) => thumb({ kind: "stock", id: d.id });
   const pick = residents.filter((r) => !branch || r.branch_name === branch);
 
   const run = async (body: object, ok: string, done: () => void) => {
@@ -70,7 +76,25 @@ export default function CentralStock() {
   };
   /** ตัวกรอง: "" ทั้งหมด · low ใกล้หมด · near ใกล้หมดอายุ · out หมดแล้ว */
   const [sf, setSf] = useState("");
-  const view = rows.filter((x) => !sf || (sf === "low" ? x.low : sf === "near" ? x.near : !x.qty));
+  // เปิดจากปุ่ม "ไปที่คลัง · ดูยาที่ยังไม่มีรูป" (/pharmacy?page=central&photo=none) = กรองยาที่ยังไม่มีรูปให้เลย
+  useEffect(() => { if (new URLSearchParams(window.location.search).get("photo") === "none") setSf("nophoto"); }, []);
+  // เปิดจากปุ่ม "ไปที่คลังยา · แก้ไข/เพิ่มรูป" ในหน้าให้ยา (?edit=รหัสยา) = เปิดหน้าต่างรูปของยานั้นให้เลย
+  //  ยังไม่มีรูป = เพิ่มรูป · มีรูปแล้ว = เปลี่ยนรูป (ผู้จัดการ) หรือดูรูป (คนอื่น) · เปิดครั้งเดียวแล้วล้างออกจากที่อยู่เว็บ
+  const [editId, setEditId] = useState<string | null>(null);
+  useEffect(() => { setEditId(new URLSearchParams(window.location.search).get("edit")); }, []);
+  const editDrug = editId ? data?.drugs.find((d) => d.id === editId) ?? null : null;
+  const editThumb = editDrug ? tOf(editDrug) : undefined;
+  useEffect(() => {
+    if (!editId || !data) return;
+    const done = () => { setEditId(null); window.history.replaceState(null, "", "/pharmacy?page=central"); };
+    if (!editDrug) return done();
+    if (editThumb === undefined) return; // รอรูปเล็กโหลดก่อน จะได้รู้ว่ามีรูปแล้วหรือยัง
+    if (editThumb === "") setPhotoFor({ drug: editDrug, replace: false });
+    else if (data.manager) setPhotoFor({ drug: editDrug, replace: true });
+    else setPhotoView({ kind: "stock", id: editDrug.id, title: `รูปยาในคลังกลาง · ${editDrug.name}` });
+    done();
+  }, [editId, data, editDrug, editThumb]);
+  const view = rows.filter((x) => !sf || (sf === "low" ? x.low : sf === "near" ? x.near : sf === "nophoto" ? tOf(x.d) === "" : !x.qty));
   const openHist = (drug: SDrug) => {
     setHist({ drug, moves: null });
     call<{ moves: Move[] }>(`/api/pharmstock?op=moves&drug=${encodeURIComponent(drug.id)}${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`).then((r) => setHist({ drug, moves: r.moves })).catch((e) => { setHist(null); toast((e as Error).message); });
@@ -91,21 +115,29 @@ export default function CentralStock() {
           { k: "low", t: "ใกล้หมด", n: rows.filter((x) => x.low).length, tone: "warn" },
           { k: "near", t: `หมดอายุใน ${NEAR} วัน`, n: rows.filter((x) => x.near).length, tone: "bad" },
           { k: "out", t: "หมดแล้ว", n: rows.filter((x) => !x.qty).length, tone: "muted" },
+          { k: "nophoto", t: "ยังไม่มีรูป", n: rows.filter((x) => tOf(x.d) === "").length, tone: "warn" },
         ]} />
         <DataTable columns={["ชื่อยา", "คงเหลือ", "จุดสั่งซื้อ", "หมดอายุใกล้สุด", "ราคาขาย/หน่วย", "สถานะ"]}
           rows={view.map((x) => [x.d.name, `${fmt(x.qty)} ${x.d.unit}`, `${x.d.min_qty} ${x.d.unit}`, x.exp ? `${thDate(x.exp)}${(daysTo(x.exp) ?? 999) <= NEAR ? ` (อีก ${daysTo(x.exp)} วัน)` : ""}` : "-",
             x.d.price === null ? "ยังไม่ตั้งราคา" : money(x.d.price), !x.qty ? "หมด" : x.near ? "ใกล้หมดอายุ" : x.low ? "ใกล้หมด" : "ปกติ"])}
           empty={!data ? "กำลังโหลด…" : data.manager ? "ยังไม่มีรายการยา · กด เพิ่มรายการยา ที่มุมขวาบน" : "ยังไม่มีรายการยาในคลังกลาง · หัวหน้าพยาบาลหรือผู้จัดการสาขาเป็นผู้เพิ่มรายการและรับยาเข้า"}
           onRow={(i) => openHist(view[i].d)} rowLabel="กดเพื่อดูประวัติการเคลื่อนไหวของยานี้"
+          render={(i, c, v) => c === 0 && view[i] ? <span className="flex items-center gap-2.5"><MedThumb src={tOf(view[i].d)} name={v}
+            onOpen={() => setPhotoView({ kind: "stock", id: view[i].d.id, title: `รูปยาในคลังกลาง · ${v}` })} /><span className="min-w-0">{v}</span></span> : undefined}
           actions={[
             { label: "เบิกให้ผู้ป่วย", tone: "primary", hidden: (i) => !view[i].qty, onClick: (i) => { if (!needBranch()) setIssue({ drug: view[i].d, resident: "", qty: "1", note: "", basket: false, dose: "1", meals: ["เช้า"] }); } },
             { label: "รับเข้า", tone: "primary", hidden: (i) => !data?.manager || view[i].qty > 0, onClick: (i) => { if (!needBranch()) setRecv({ drug: view[i].d, qty: "", lot: "", expiry: "", cost: "" }); } },
             { label: "รับเข้า", more: true, hidden: (i) => !data?.manager || !view[i].qty, onClick: (i) => { if (!needBranch()) setRecv({ drug: view[i].d, qty: "", lot: "", expiry: "", cost: "" }); } },
             { label: "ปรับ / ตรวจนับ", more: true, hidden: (i) => !data?.manager || !view[i].lots.length, onClick: (i) => { if (!needBranch()) setAdj({ drug: view[i].d, lot: view[i].lots[0], qty: String(view[i].lots[0].qty), reason: data?.reasons[0] ?? "", note: "" }); } },
             { label: "ประวัติการเคลื่อนไหว", more: true, onClick: (i) => openHist(view[i].d) },
+            { label: "เพิ่มรูปยา", more: true, hidden: (i) => tOf(view[i].d) !== "", onClick: (i) => setPhotoFor({ drug: view[i].d, replace: false }) },
+            { label: "เปลี่ยนรูปยา", more: true, hidden: (i) => !data?.manager || !tOf(view[i].d), onClick: (i) => setPhotoFor({ drug: view[i].d, replace: true }) },
             { label: "แก้ไขรายการยา", more: true, hidden: () => !data?.manager, onClick: (i) => { const d = view[i].d; setItem({ id: d.id, name: d.name, unit: d.unit, form: d.form ?? "", price: d.price === null ? "" : String(d.price), min: String(d.min_qty), note: d.note ?? "" }); } },
           ]} />
       </Section>
+
+      <StockPhotoModal drug={photoFor?.drug ?? null} replace={photoFor?.replace} onClose={() => setPhotoFor(null)} toast={toast} />
+      <MedPhotoModal open={!!photoView} title={photoView?.title ?? ""} items={photoView ? [photoView] : []} onClose={() => setPhotoView(null)} />
 
       <Modal open={!!item} title={item?.id ? "แก้ไขรายการยา" : "เพิ่มรายการยาในคลังกลาง"} onClose={() => setItem(null)}
         footer={<><button className="btn-soft" onClick={() => setItem(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={() => item && run({ op: "item", ...item, price: item.price === "" ? null : Number(item.price), min: Number(item.min) }, `${item.id ? "แก้ไขรายการยาแล้ว" : "เพิ่มรายการยาแล้ว"} · ${item.name}`, () => setItem(null))}>บันทึก</button></>}>

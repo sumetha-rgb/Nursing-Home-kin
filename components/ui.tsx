@@ -1,6 +1,7 @@
 "use client";
 import { useBranchInfo } from "@/lib/branches";
 import { Fragment, ReactNode, useEffect, useState, useId, useRef, Children, isValidElement, cloneElement, ReactElement, type ButtonHTMLAttributes } from "react";
+import { useFirstLoading } from "@/lib/store";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
 import { ResidentPicker, SearchSelect } from "./SearchSelect";
@@ -269,7 +270,9 @@ export function DataTable({ columns, rows = [], empty = "ไม่พบข้�
   // รหัส วันที่ เลขเอกสาร HN ยอดเงิน (อักษรละติน/ตัวเลข ไม่มีเว้นวรรค) ไม่ตัดบรรทัด · ข้อความไทยขึ้นบรรทัดใหม่ระหว่างคำได้
   const whole=(v:string)=>v.length<=24&&/^[\x21-\x7e]+$/.test(v)?<span className="whitespace-nowrap">{v}</span>:v;
   const cell=(value:string,col:number,row=-1)=>{const x=render&&row>=0?render(row,col,value):undefined;return x!==undefined?x:value!=="-"&&(columns[col]?.includes("สถานะ")||badgeCols.includes(col))?<StatusBadge value={value} />:whole(String(value??""));};
-  const skel=loading&&!rows.length;
+  // ยังโหลดครั้งแรกไม่เสร็จ (ส่งมาเอง หรือชุดข้อมูลของหน้ายังไม่มา) = โครงแถวสีเทา แทน "ไม่พบข้อมูล"
+  const firstLoad=useFirstLoading();
+  const skel=(loading??firstLoad)&&!rows.length;
   const skelRows=[0,1,2,3,4];
   const rowIn=(k:number)=>({style:{["--k" as string]:Math.min(k,10)}});
   const blank=<div className="empty-state"><Icon name="search" /><p>{query?"ไม่พบรายการที่ตรงกับคำค้นหา":empty}</p>{query&&<button className="mt-3 text-sm text-plum-700" onClick={()=>{setQuery("");setPage(0);}}>ล้างคำค้นหา</button>}</div>;
@@ -548,3 +551,14 @@ export const SearchBox = ({ placeholder }: { placeholder: string }) => (
     <input placeholder={placeholder} className="!pl-10" />
   </div>
 );
+
+/** โครงสีเทาตอนรอ (แบบ B) · page = ทั้งหน้าตอนเปิดแอป · ไม่ใส่ = เฉพาะพื้นที่เนื้อหา */
+export function Skeleton({ page }: { page?: boolean }) {
+  return <div className={page ? "page-skel" : "view-skel"} role="status" aria-label="กำลังโหลด">
+    {page && <i style={{ height: 56 }} />}
+    <i style={{ height: 28, width: "38%" }} />
+    <div className="skel-row"><i style={{ height: 84 }} /><i style={{ height: 84 }} /><i style={{ height: 84 }} /></div>
+    <i style={{ height: 220 }} />
+    <i style={{ height: 120 }} />
+  </div>;
+}

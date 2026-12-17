@@ -202,8 +202,10 @@ const dayTh = (offset = 0) => new Date(Date.now() + 7 * 3600e3 + offset * 864e5)
  * ครั้งแรกที่มีคนเปิดงานของวันหนึ่ง (วันนี้ถึงล่วงหน้า 14 วัน) สร้างงานจากงานประจำที่ยังใช้อยู่ของทุกสาขา
  * app_seed กันสร้างซ้ำ · ข้ามผู้รับบริการที่ย้ายออกแล้ว
  */
+/** งานประจำวันของวันที่ที่สร้างแล้ว (หรือมีคนสร้างไปแล้ว) ในเซิร์ฟเวอร์เครื่องนี้ · ไม่ต้องถามฐานข้อมูลซ้ำทุกรอบที่หน้าเว็บดึงข้อมูล (ทุก 20 วินาที) */
+const dailyDone = new Set<string>();
 async function generateDaily(key: string, s: Spec) {
-  if (!key.startsWith("daily-") || !s.scope) return;
+  if (!key.startsWith("daily-") || !s.scope || dailyDone.has(key)) return;
   const d = s.scope.value;
   // ก่อนเวลาเริ่มกะเช้า ยังเป็นวันทำงานของเมื่อวาน (เวรดึก) ให้สร้างงานของเมื่อวานได้ถ้ายังไม่มีใครเปิด
   //  ชุดนี้รวมทุกสาขา: ใช้เวลาเริ่มกะที่ช้าที่สุดของทุกสาขา (lib/shifts · ไม่ได้ตั้ง = 07:00)
@@ -212,6 +214,7 @@ async function generateDaily(key: string, s: Spec) {
   const first = nowTh.getUTCHours() + nowTh.getUTCMinutes() / 60 < latestStart ? dayTh(-1) : dayTh();
   if (d < first || d > dayTh(14)) return;
   const created = await sql`INSERT INTO app_seed (collection) VALUES (${key}) ON CONFLICT DO NOTHING RETURNING collection`;
+  dailyDone.add(key);
   if (!created.length) return;
   const routines = (await sql`
     SELECT r.* FROM care_routines r LEFT JOIN residents x ON x.id = r.resident_id
@@ -227,9 +230,12 @@ async function generateDaily(key: string, s: Spec) {
 }
 
 async function list(key: string, s: Spec, branch: string | null, me?: SessionUser) {
-  const [meta] = await sql`SELECT 1 FROM app_seed WHERE collection = ${key}`;
   const w = where(s, branch, 1, true);
-  const rows = (await sql(`SELECT id, ${s.cols.map(selectExpr).join(", ")} FROM ${s.table} WHERE true${w.clause} ORDER BY sort_order DESC, created_at DESC`, w.params)) as Record<string, unknown>[];
+  // ถามสองคำถามพร้อมกัน (เดิมถามทีละคำถาม)
+  const [[meta], rows] = await Promise.all([
+    sql`SELECT 1 FROM app_seed WHERE collection = ${key}`,
+    sql(`SELECT id, ${s.cols.map(selectExpr).join(", ")} FROM ${s.table} WHERE true${w.clause} ORDER BY sort_order DESC, created_at DESC`, w.params) as Promise<Record<string, unknown>[]>,
+  ]);
   let items = rows.map((r) => rowToItem(s, r));
   // นักบำบัด: งานประจำวันเห็นเฉพาะงานที่ระบุชื่อตัวเอง (ไม่เห็นงานดูแลผู้รับบริการคนอื่นในสาขา)
   if (isTherapist(me?.role) && key.startsWith("daily-")) {

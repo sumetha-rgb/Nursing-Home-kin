@@ -199,6 +199,8 @@ const FRESH_MS = 15_000;
 const IDLE_MS = 5 * 60_000;
 let lastTouch = Date.now();
 export const isIdle = () => Date.now() - lastTouch > IDLE_MS;
+/** แตะเครื่องหลังหยุดดึงไป (ไม่ได้ใช้งานเกิน 5 นาที) · lib/autoRefresh ฟังเพื่อดึงข้อมูลส่วนอื่นทันที */
+export const WAKE_EVENT = "kin:wake";
 const refreshMounted = () => { if (document.visibilityState === "visible" && !isIdle()) { lastPoll = Date.now(); mounted.forEach((n, key) => { if (n > 0) refresh(key); }); } };
 let lastPoll = Date.now();
 if (isBrowser) {
@@ -209,14 +211,16 @@ if (isBrowser) {
   const touch = () => {
     const wasIdle = isIdle();
     lastTouch = Date.now();
-    if (wasIdle) refreshMounted();
+    if (wasIdle) { refreshMounted(); window.dispatchEvent(new Event(WAKE_EVENT)); }
   };
   // throttle: บันทึกเวลาไม่เกินวินาทีละครั้ง (mousemove/scroll ยิงถี่)
   let last = 0;
   const onAct = () => { const n = Date.now(); if (n - last < 1000 && !isIdle()) return; last = n; touch(); };
   (["pointerdown", "keydown", "scroll", "touchstart", "mousemove"] as const).forEach((e) => window.addEventListener(e, onAct, { passive: true, capture: true }));
-  window.addEventListener("focus", () => { lastTouch = Date.now(); refreshMounted(); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") lastTouch = Date.now(); refreshMounted(); });
+  // กลับมาที่หน้าต่าง: ดึงชุดข้อมูลที่เปิดอยู่ใหม่ เว้นแต่เพิ่งดึงไม่ถึง 15 วินาที (สลับหน้าต่างถี่ ๆ ไม่ยิงซ้ำ)
+  const back = () => { const wasIdle = isIdle(); lastTouch = Date.now(); if (wasIdle) window.dispatchEvent(new Event(WAKE_EVENT)); if (Date.now() - lastPoll >= FRESH_MS) refreshMounted(); };
+  window.addEventListener("focus", back);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") back(); });
 }
 /**
  * ดึงชุดข้อมูลครั้งเดียวสำหรับงานที่ไม่ต้องแสดงบนหน้าจอ (เช่น หน้าส่งออกข้อมูล)
@@ -238,13 +242,22 @@ export async function fetchKey<T>(key: string): Promise<T[]> {
 /** ให้หน้าจอสั่งดึงข้อมูลใหม่ทันที (เช่น ปุ่มรีเฟรช) */
 export const refreshData = (key?: string) => (key ? refresh(key) : refreshMounted());
 
+/**
+ * ชุดข้อมูลที่หน้าจอต้องการอยู่ (ลงทะเบียนตอนวาดหน้า) · ยังโหลดครั้งแรกไม่เสร็จ = ตารางที่ยังว่างแสดงโครงสีเทา (แบบ B · 17 ธ.ค. 2569)
+ *  ไม่แสดงข้อมูลเก่าระหว่างรอ และไม่ขึ้น "ไม่พบข้อมูล" ก่อนข้อมูลมาถึง
+ */
+const wanted = new Set<string>();
+const firstLoading = () => { for (const k of wanted) if (!store.get(k)?.loaded) return true; return false; };
+export const useFirstLoading = () => useSyncExternalStore(subscribe, firstLoading, () => true);
 function useEntry<T>(key: string, initial: () => Item<T>[]) {
+  wanted.add(key);
   useEffect(() => {
+    wanted.add(key);
     load(key, initial);
     mounted.set(key, (mounted.get(key) ?? 0) + 1);
     // เปิดหน้านี้อีกครั้ง: ข้อมูลเก่ากว่า 15 วินาที ดึงใหม่ (สลับหน้าไปมาไม่ต้องโหลดซ้ำ · หน้าที่เปิดอยู่ยังดึงใหม่ทุก 20 วินาที)
     if (store.get(key)?.loaded && Date.now() - (fetchedAt.get(key) ?? 0) > FRESH_MS) refresh(key);
-    return () => { mounted.set(key, (mounted.get(key) ?? 1) - 1); };
+    return () => { const n = (mounted.get(key) ?? 1) - 1; mounted.set(key, n); if (n <= 0) { wanted.delete(key); emit(); } };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return useSyncExternalStore(subscribe, () => store.get(key) ?? EMPTY, () => EMPTY) as { items: Item<T>[]; loaded: boolean; error: boolean };
 }

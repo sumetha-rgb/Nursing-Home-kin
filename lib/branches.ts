@@ -19,6 +19,8 @@ let started = false;
 /** สาขาของผู้ใช้ที่ไม่ใช่ผู้บริหาร: ช่องเลือกสาขาแสดงเฉพาะสาขานี้ (server จำกัดข้อมูลตามสาขาอยู่แล้ว) */
 let scope: string | null = null;
 let scoped: string[] = names;
+/** สาขาที่ยังเปิด (หน้าสมัครสมาชิก) · ยังไม่ได้คำตอบจาก server = ใช้รายชื่อทั้งหมดไปก่อน (server ตรวจซ้ำตอนสมัคร) */
+let openNames: string[] | null = null;
 const notify = () => { scoped = scope ? [scope] : names; listeners.forEach((l) => l()); };
 
 /** เรียกเมื่อรู้ว่าใครเข้าสู่ระบบ (lib/session) */
@@ -34,10 +36,11 @@ function load() {
   try { const c = JSON.parse(localStorage.getItem(CACHE + ":info") ?? "null"); if (c && typeof c === "object") info = c; } catch { /* ignore */ }
   fetch("/api/branches", { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
-    .then((d: { branches?: { name: string; legal?: string; address?: string; phone?: string }[] } | null) => {
+    .then((d: { branches?: { name: string; status?: string | null; legal?: string; address?: string; phone?: string }[] } | null) => {
       const list = d?.branches?.map((b) => b.name).filter(Boolean) ?? [];
       if (!list.length) return;
       names = list;
+      openNames = (d?.branches ?? []).filter((b) => b.name && (b.status ?? "") !== "ปิด").map((b) => b.name);
       info = Object.fromEntries((d?.branches ?? []).map((b) => [b.name, { legal: clean(b.legal), address: clean(b.address), phone: clean(b.phone) }]));
       try { localStorage.setItem(CACHE, JSON.stringify(list)); localStorage.setItem(CACHE + ":info", JSON.stringify(info)); } catch { /* ignore */ }
       notify();
@@ -49,9 +52,9 @@ function load() {
 export function reloadBranches() { started = false; load(); }
 
 /** รายชื่อสาขาสำหรับช่องเลือก · all = ทุกสาขา (หน้าสมัครสมาชิก) ไม่อย่างนั้นผู้จัดการ/พนักงานเห็นเฉพาะสาขาตัวเอง */
-export function useBranchNames({ all = false }: { all?: boolean } = {}) {
+export function useBranchNames({ all = false, open = false }: { all?: boolean; open?: boolean } = {}) {
   useEffect(load, []);
-  return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => (all ? names : scoped), () => FALLBACK);
+  return useSyncExternalStore((l) => { listeners.add(l); return () => { listeners.delete(l); }; }, () => (open ? openNames ?? names : all ? names : scoped), () => FALLBACK);
 }
 
 /** แทนตัวเลือกของช่อง "สาขา" ในฟอร์มด้วยรายชื่อจริง (ช่องที่มี "ส่วนกลาง" / "ทุกสาขา" นำหน้า คงไว้) */

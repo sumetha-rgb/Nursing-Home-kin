@@ -4,10 +4,10 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Icon from "../Icon";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
-import { can, canNurseNote } from "@/lib/perms";
+import { can, canAdmission, canNurseNote } from "@/lib/perms";
 import { DISC_TH, DISCS, evalDiscOf, ROLE_INFO, Role, toDisc, type Disc } from "@/lib/roles";
 import { money } from "@/lib/billing";
-import { ADMISSION, admShown, admValue, AdmField, CHRONIC_OTHER, MULTI_TH, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, SupplyItem } from "@/lib/clinic";
+import { ADMISSION, admDetailOn, admShown, admValue, AdmField, gridTotal, CHRONIC_OTHER, MULTI_TH, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, SupplyItem } from "@/lib/clinic";
 import { DataTable, Field, Modal } from "../ui";
 import { SearchSelect } from "../SearchSelect";
 import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
@@ -88,6 +88,8 @@ const run = async (toast: (m: string) => void, body: object, ok: string, after: 
 };
 
 /* ---------- ประวัติและประเมินแรกรับ ---------- */
+/** ข้อ "ไม่มี" ในช่องติ๊ก: ติ๊กแล้วล้างข้ออื่น */
+const NONE = ["ไม่มี", "None"];
 /** ช่องกรอก 1 ช่องของแบบแรกรับ: เลือก 1 ข้อ · ติ๊กหลายข้อ · สัญญาณชีพมีหน่วย · BMI คำนวณให้ · ตาราง GCS */
 function AdmInput({ f, d, set }: { f: AdmField; d: Record<string, string>; set: (p: Record<string, string>) => void }) {
   const v = d[f.key] ?? "";
@@ -107,11 +109,38 @@ function AdmInput({ f, d, set }: { f: AdmField; d: Record<string, string>; set: 
         </div>))}</div>
       <p className="text-sm text-gold-700">คะแนนรวม: <b className="text-gold-900">{gcsText(d) || "ยังไม่ได้ประเมิน"}</b></p>
     </div>);
+  if (f.grid) { const g = f.grid, cols = g.cols ?? [["", "ผล"]], t = g.total ? gridTotal(f, d) : null; return (
+    <div className="md:col-span-2">
+      {/* ตารางรายแถว: ขวา/ซ้าย (Motor power · Brunnstrom · BBK · JPS) หรือคอลัมน์เดียว (Balance · Barthel รวมคะแนนให้) */}
+      <p className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2 text-sm font-medium text-gold-800"><span>{f.label}</span>
+        {g.total ? <span className="text-gold-700">คะแนนรวม <b className="text-gold-900 tabular-nums">{t ?? "–"}/{g.total}</b></span> : null}</p>
+      <div className="overflow-x-auto rounded-xl border border-cream-300 bg-white">
+        <table className="w-full text-sm">
+          <thead className="bg-cream-50 text-xs text-gold-600"><tr><th className="px-3 py-2 text-left font-medium">รายการ</th>{cols.map(([c, l]) => <th key={c} className="w-28 px-2 py-2 text-left font-medium md:w-36">{l}</th>)}</tr></thead>
+          <tbody className="divide-y divide-cream-200">{g.rows.map(([r, label, ro]) => (
+            <tr key={r}><td className="px-3 py-1.5 text-gold-900">{label}</td>{cols.map(([c, cl]) => {
+              const k = c ? `${f.key}_${r}_${c}` : `${f.key}_${r}`, opts = ro ?? g.opts, x = d[k] ?? "";
+              return <td key={c} className="px-2 py-1.5">{opts
+                ? <div className="flex items-center gap-1.5"><select aria-label={`${label} ${cl}`} value={x} onChange={(e) => set({ [k]: e.target.value })} className="!min-h-[40px] !py-1.5 !pl-3">
+                    <option value="">–</option>{opts.map((o) => <option key={o}>{o}</option>)}</select>{ro && <span className="shrink-0 text-xs text-gold-500">/{ro[ro.length - 1]}</span>}</div>
+                : <input aria-label={`${label} ${cl}`} value={x} onChange={(e) => set({ [k]: e.target.value })} className="!min-h-[40px] !px-3 !py-1.5" placeholder="เช่น intact" />}</td>;
+            })}</tr>))}</tbody>
+        </table>
+      </div>
+    </div>); }
+  if (f.detail && f.options) { const on = admDetailOn(f, d); return (
+    <Field label={f.label} className={on ? "md:col-span-2" : ""}>
+      {/* เลือก "มี" (หรือค่าที่ต้องระบุ) → ช่องระบุต่อท้ายในแถวเดียวกัน เก็บที่ key_detail */}
+      <div className={on ? "grid gap-2 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]" : ""}>
+        <select value={v} onChange={(e) => set({ [f.key]: e.target.value })}><option value="">-- เลือก --</option>{f.options.map((o) => <option key={o}>{o}</option>)}</select>
+        {on && <input value={d[`${f.key}_detail`] ?? ""} placeholder="ระบุ" aria-label={`${f.label} ระบุ`} onChange={(e) => set({ [`${f.key}_detail`]: e.target.value })} />}
+      </div>
+    </Field>); }
   if (f.multi) { const on = v ? v.split(", ") : []; return (
     <Field label={f.label} className="md:col-span-2">
       {/* ช่องติ๊กเรียงเป็นตาราง (มือถือ 2 คอลัมน์ · คอม 4) ความกว้างเท่ากัน · ตัวย่อมีคำไทยกำกับ · "ไม่มี" ติ๊กแล้วล้างข้ออื่น */}
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4">{f.multi.map((o) => { const x = on.includes(o); return (
-        <button key={o} type="button" role="checkbox" aria-checked={x} onClick={() => set({ [f.key]: (x ? on.filter((y) => y !== o) : o === "ไม่มี" ? [o] : [...on.filter((y) => y !== "ไม่มี"), o]).filter((y) => f.multi!.includes(y)).sort((a, b) => f.multi!.indexOf(a) - f.multi!.indexOf(b)).join(", ") })}
+        <button key={o} type="button" role="checkbox" aria-checked={x} onClick={() => set({ [f.key]: (x ? on.filter((y) => y !== o) : NONE.includes(o) ? [o] : [...on.filter((y) => !NONE.includes(y)), o]).filter((y) => f.multi!.includes(y)).sort((a, b) => f.multi!.indexOf(a) - f.multi!.indexOf(b)).join(", ") })}
           className={`flex min-h-[46px] items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition ${x ? "border-gold-700 bg-cream-100" : "border-cream-300 bg-white hover:border-gold-300"}`}>
           <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border-2 text-[13px] leading-none ${x ? "border-gold-700 bg-gold-700 text-white" : "border-gold-300 bg-white"}`}>{x ? "✓" : ""}</span>
           <span className="min-w-0 leading-tight"><span className={`block text-sm ${x ? "font-semibold text-gold-900" : "text-gold-800"}`}>{o}</span>{MULTI_TH[o] && <span className="block text-[11.5px] text-gold-500">{MULTI_TH[o]}</span>}</span></button>); })}</div>
@@ -129,8 +158,8 @@ function AdmInput({ f, d, set }: { f: AdmField; d: Record<string, string>; set: 
 type PlanNow = { can: boolean; custom: boolean; by: string | null; plan: VitalPlan };
 function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boolean; onAutoDone?: () => void }) {
   const { toast } = useApp();
-  // บันทึกแรกรับเป็นงานของพยาบาล (สิทธิ์ เขียนบันทึกพยาบาล · หัวหน้าพยาบาล ผู้จัดการ) · ตำแหน่งอื่นดูได้อย่างเดียว
-  const nurseAdm = canNurseNote(useSession().user);
+  // บันทึกแรกรับ: พยาบาล (สิทธิ์ เขียนบันทึกพยาบาล · หัวหน้าพยาบาล ผู้จัดการ) และทีมฟื้นฟู (สิทธิ์ บันทึกการฟื้นฟู) · ตำแหน่งอื่นดูได้อย่างเดียว
+  const nurseAdm = canAdmission(useSession().user);
   const [edit, setEdit] = useState<Record<string, string> | null>(null);
   // รอบการวัด (ท้ายแบบประเมิน): ค่าที่กดเลือกเอง > รอบที่ตั้งไว้แล้ว > รอบแนะนำจากข้อมูลในฟอร์ม (lib/vitalPlan suggestPlan)
   const [vp, setVp] = useState<PlanNow | null>(null);
@@ -140,7 +169,8 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
   const filled = ADMISSION.flatMap((s) => s.fields).filter((f) => admValue(f, data)).length;
   // ช่องแพ้ยา/แพ้อาหารที่ยังว่าง เติมจากสัญญาให้ก่อน (พยาบาลแก้ได้)
   const ca = c.contractAllergy, ok = (v?: string | null) => !!v && v.trim() !== "" && v.trim() !== "-";
-  const fromContract: Record<string, string> = { ...(ok(ca?.drug_allergy) ? { allergy_drug: ca!.drug_allergy! } : {}), ...(ok(ca?.food_allergy) ? { allergy_food: ca!.food_allergy! } : {}) };
+  const fromContract: Record<string, string> = { ...(ok(ca?.drug_allergy) ? { allergy_drug: ca!.drug_allergy! } : {}), ...(ok(ca?.food_allergy) ? { allergy_food: ca!.food_allergy! } : {}),
+    ...(ok(ca?.regular_meds) ? { reg_meds: "มี", reg_meds_detail: ca!.regular_meds! } : {}) };
   // โรคประจำตัวในทะเบียน + ยาประจำที่แจ้งตอนเปิดสัญญา ใช้หารอบแนะนำ (เช่น ยาเบาหวาน → DTX)
   const extra = [c.chronic, ca?.regular_meds].filter((x) => ok(x)).join(" ");
   const open = () => {
@@ -159,7 +189,8 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
     if (!edit || saving) return;
     setSaving(true);
     try {
-      await clinic({ op: "admission", residentId: id, data: { ...edit, vs_bmi: bmiText(edit.vs_bw, edit.vs_ht), ...Object.fromEntries(ADMISSION.flatMap((s) => s.fields).filter((f) => !admShown(f, edit)).map((f) => [f.key, ""])) } });
+      await clinic({ op: "admission", residentId: id, data: { ...edit, vs_bmi: bmiText(edit.vs_bw, edit.vs_ht), ...Object.fromEntries(ADMISSION.flatMap((s) => s.fields).filter((f) => !admShown(f, edit)).map((f) => [f.key, ""])),
+        ...Object.fromEntries(ADMISSION.flatMap((s) => s.fields).filter((f) => f.detail && !admDetailOn(f, edit)).map((f) => [`${f.key}_detail`, ""])) } });
       let plan = "";
       if (vp?.can) {
         const next = Object.fromEntries(VITAL_ITEMS.map(({ k }) => [k, planOfK(k)])) as VitalPlan;
@@ -198,18 +229,19 @@ function Admission({ id, c, reload, autoEdit, onAutoDone }: P & { autoEdit?: boo
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gold-600">{c.admission ? `บันทึกล่าสุดโดย ${c.admission.assessed_by ?? "-"} · ${c.admission.at}` : "ยังไม่ได้บันทึกประวัติและประเมินแรกรับ"}</p>
         {nurseAdm ? <button className="btn-primary !py-2" onClick={open}><Icon name={c.admission ? "doc" : "plus"} className="h-4 w-4" /> {c.admission ? "แก้ไขแบบประเมิน" : "บันทึกแรกรับ"}</button>
-          : <span className="rounded-full bg-cream-100 px-3 py-1 text-xs font-semibold text-gold-700">บันทึกและแก้ไขได้เฉพาะพยาบาล</span>}
+          : <span className="rounded-full bg-cream-100 px-3 py-1 text-xs font-semibold text-gold-700">บันทึกและแก้ไขได้เฉพาะพยาบาลและทีมฟื้นฟู</span>}
       </div>
       {filled > 0 && ADMISSION.map((s) => {
         const items = s.fields.filter((f) => admValue(f, data));
         const small = s.fields.every((f) => f.small);
         return items.length ? <section key={s.title} className="profile-box"><h4>{s.title}</h4>
-          <dl className={`grid gap-x-6 gap-y-1.5 text-sm ${small ? "grid-cols-2 sm:grid-cols-4" : "sm:grid-cols-2"}`}>{items.map((f) => <div key={f.key} className={f.area || f.multi || f.gcs ? "sm:col-span-2" : ""}><dt className="text-xs text-gold-500">{f.label}</dt><dd className="whitespace-pre-line text-gold-900">{admValue(f, data)}</dd></div>)}</dl>
+          <dl className={`grid gap-x-6 gap-y-1.5 text-sm ${small ? "grid-cols-2 sm:grid-cols-4" : "sm:grid-cols-2"}`}>{items.map((f) => <div key={f.key} className={f.area || f.multi || f.gcs || f.grid ? "sm:col-span-2" : ""}><dt className="text-xs text-gold-500">{f.label}</dt><dd className="whitespace-pre-line text-gold-900">{admValue(f, data)}</dd></div>)}</dl>
         </section> : null;
       })}
       <Modal open={!!edit} wide title="ประวัติและประเมินแรกรับ" onClose={() => setEdit(null)}
         footer={<><button className="btn-soft" onClick={() => setEdit(null)}>ยกเลิก</button><button className="btn-primary" disabled={saving} onClick={save}>{saving ? "กำลังบันทึก…" : vp?.can ? "บันทึกแบบประเมินและรอบการวัด" : "บันทึกแบบประเมิน"}</button></>}>
-        {edit && <div className="space-y-6">{ADMISSION.map((s) => (<Fragment key={s.title}>
+        {edit && <div className="space-y-6">
+          {ADMISSION.map((s) => (<Fragment key={s.title}>
           {s.title === "หมายเหตุ" && planBox}
           <fieldset className="space-y-3">
             <legend className="mb-2 text-sm font-semibold text-gold-800">{s.title}</legend>

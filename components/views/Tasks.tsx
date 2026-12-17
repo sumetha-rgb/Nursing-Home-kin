@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { usePoll } from "@/lib/autoRefresh";
 import CsvIcon from "@/components/CsvIcon";
 import { useBranchNames, withBranches } from "@/lib/branches";
 import Icon from "../Icon";
@@ -59,12 +60,7 @@ export function FacilityTasks() {
   const [fac, setFac] = useState<Fac[]>([]);
   const loadFac = () => { fetch("/api/care?op=facility", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(d.items)).catch(() => {}); };
   // ดึงสถานะใหม่ทุก 1 นาที และเมื่อกลับมาที่หน้าต่าง (พยาบาลส่งงานจาก KinApp ระหว่างเปิดหน้านี้ค้างไว้)
-  useEffect(() => {
-    loadFac();
-    const t = setInterval(() => { if (document.visibilityState === "visible") loadFac(); }, 60_000);
-    window.addEventListener("focus", loadFac);
-    return () => { clearInterval(t); window.removeEventListener("focus", loadFac); };
-  }, [rows.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  usePoll(loadFac, 60_000, [rows.length]);
   const { user } = useSession();
   const global = user?.role === "Global Admin";
   const branchNames = useBranchNames();
@@ -90,7 +86,9 @@ export function FacilityTasks() {
     });
   })();
   const histCols = global ? ["วันที่", "สถานะ", "สาขา", "คนทำ", "เวลา", "หมายเหตุ"] : ["รอบ", "สถานะ", "คนทำ", "เวลา", "หมายเหตุ"];
-  const [nurses, setNurses] = useState<string[]>([]);
+  // null = ยังโหลดไม่เสร็จ · [] = สาขานี้ไม่มีบัญชีพยาบาล/ผู้ช่วยพยาบาลที่ทำงานอยู่ (เดิมขึ้น "กำลังโหลด" ค้าง)
+  const [nurseList, setNurses] = useState<string[] | null>(null);
+  const nurses = nurseList ?? [];
   useEffect(() => { fetchNurses().then(setNurses).catch(() => {}); }, []);
   const openLog = (name: string, l: HistLog) => {
     setPic({ title: name, sub: `${l.date.slice(8, 10)}/${l.date.slice(5, 7)}/${Number(l.date.slice(0, 4)) + 543} ${l.time} น. · โดย ${l.by}${l.note ? ` · ${l.note}` : ""}`, photo: null });
@@ -108,7 +106,7 @@ export function FacilityTasks() {
   const shown = rows.map((r, i) => ({ r, i })).filter(({ r }) =>
     (!q || r[0].includes(q)) && (!cat || r[1] === cat) && (mode === "ทั้งหมด" || (mode === "มอบหมายคนรับผิดชอบ") === isManual(r[3])));
   const needAssign = (n: number) => isManual(shown[n].r[3]) && !facOf(shown[n].i)?.assignee;
-  const startAssign = (n: number) => { setAssign({ i: shown[n].i, who: global ? "" : facOf(shown[n].i)?.assignee ?? "", branch: global ? "" : user?.branch ?? "" }); if (!nurses.length) fetchNurses().then(setNurses).catch(() => toast("โหลดรายชื่อทีมดูแลไม่สำเร็จ")); };
+  const startAssign = (n: number) => { setAssign({ i: shown[n].i, who: global ? "" : facOf(shown[n].i)?.assignee ?? "", branch: global ? "" : user?.branch ?? "" }); if (!nurseList) fetchNurses().then(setNurses).catch(() => { setNurses([]); toast("โหลดรายชื่อทีมดูแลไม่สำเร็จ"); }); };
   // ฟอร์ม (FacilityDialog) · ค่าเริ่มต้น: ทุกวัน · ขึ้นให้ทุกคน (useMemo: ฟอร์มล้างค่าเมื่อ value เปลี่ยน)
   const dlgValue = useMemo(() => facFromRow(dlg?.mode === "edit" ? rows[dlg.i] : undefined, dlg?.mode === "edit" ? facOf(dlg.i)?.assignee ?? "" : ""), [dlg]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -158,7 +156,7 @@ export function FacilityTasks() {
         }}>บันทึก</button></>}>
         {assign && <div className="space-y-3">
           {global && <Field label="สาขา"><Select options={branchNames} placeholder="-- เลือกสาขา --" value={assign.branch} onChange={(v) => setAssign({ ...assign, branch: v })} /></Field>}
-          <Field label="ผู้รับผิดชอบ (พยาบาล / ผู้ช่วยพยาบาล)"><Select options={nurses} placeholder={nurses.length ? "-- ยังไม่มอบหมาย --" : "กำลังโหลดรายชื่อ…"} value={assign.who} onChange={(v) => setAssign({ ...assign, who: v })} /></Field>
+          <Field label="ผู้รับผิดชอบ (พยาบาล / ผู้ช่วยพยาบาล)"><Select options={nurses} placeholder={nurses.length ? "-- ยังไม่มอบหมาย --" : nurseList ? "สาขานี้ยังไม่มีบัญชีพยาบาล/ผู้ช่วยพยาบาล" : "กำลังโหลดรายชื่อ…"} value={assign.who} onChange={(v) => setAssign({ ...assign, who: v })} /></Field>
           <p className="text-sm text-gold-600">งานนี้จะขึ้นใน KinApp เฉพาะคนที่เลือก ทุกรอบตามความถี่ คนอื่นส่งแทนไม่ได้ · เปลี่ยนคนได้ทุกเมื่อ · เลือก &quot;ยังไม่มอบหมาย&quot; เพื่อยกเลิก{global ? " · งานที่ตั้งไว้ทุกสาขา แต่ละสาขามอบหมายคนของตัวเอง" : ""}</p>
         </div>}
       </Modal>
@@ -181,7 +179,7 @@ export function FacilityTasks() {
         {pic && <div className="space-y-3"><p className="text-sm text-gold-600">{pic.sub}</p>
           {pic.photo === null ? <p className="text-sm text-gold-500">กำลังโหลดรูป…</p> : pic.photo ? <img src={pic.photo} alt={`รูปหลักฐาน ${pic.title}`} className="w-full rounded-xl" /> : <p className="text-sm text-gold-500">ไม่มีรูป</p>}</div>}
       </Modal>
-      <FacilityDialog open={!!dlg} edit={dlg?.mode === "edit"} value={dlgValue} cats={facCats} names={rows.map((r) => r[0])} nurses={nurses} global={global}
+      <FacilityDialog open={!!dlg} edit={dlg?.mode === "edit"} value={dlgValue} cats={facCats} names={rows.map((r) => r[0])} nurses={nurses} nursesLoaded={!!nurseList} global={global}
         onClose={() => setDlg(null)}
         onSave={(v) => {
           const r = [v.name, v.cat, facSchedule(v), v.manual ? MANUAL : AUTO, v.note];

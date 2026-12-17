@@ -1,12 +1,15 @@
 "use client";
 import { usePushRefresh } from "@/lib/pushRefresh";
+import { usePoll } from "@/lib/autoRefresh";
 import { useEffect, useState } from "react";
 import { inCase, leftOf, onDate, PhysioBoard, schedOf, timeOn, whoOn } from "@/lib/physio";
 import Icon from "@/components/Icon";
 import { Modal } from "@/components/ui";
 import { useApp } from "@/lib/app";
 import { ackAlert, thWhen, useAlerts } from "@/lib/care";
-import ResidentProfile from "./ResidentProfile";
+import dynamic from "next/dynamic";
+// หน้าประวัติผู้รับบริการ (โค้ดใหญ่ + แบบฟอร์มพิมพ์) โหลดเมื่อกดเปิดจากกระดิ่ง ไม่โหลดตั้งแต่เปิดเว็บ
+const ResidentProfile = dynamic(() => import("./ResidentProfile"), { ssr: false });
 import { useSession } from "@/lib/session";
 import { isTherapist } from "@/lib/roles";
 import { stockAlertText, useStockAlerts } from "@/lib/stockAlerts";
@@ -25,12 +28,8 @@ function PhysioBell({ compact, userId }: { compact: boolean; userId: string }) {
   /** ได้แจ้งเตือนเรื่องกายภาพ = ดึงใหม่ทันที */
   const [tick, setTick] = useState(0);
   usePushRefresh((t) => t.startsWith("physio"), () => setTick((n) => n + 1));
-  useEffect(() => {
-    const load = () => fetch("/api/clinic?op=physio_board", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x) => x && setD(x)).catch(() => {});
-    load();
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 60_000);
-    return () => clearInterval(t);
-  }, [tick]);
+  // ดึงทุก 1 นาทีเฉพาะตอนมีคนใช้เครื่อง (lib/autoRefresh)
+  usePoll(() => { fetch("/api/clinic?op=physio_board", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x) => x && setD(x)).catch(() => {}); }, 60_000, [tick]);
   const mine = (d?.cases ?? []).filter((c) => inCase(c, userId));
   const done = new Set((d?.today ?? []).map((x) => x.course_id));
   const today = d?.date ?? "";

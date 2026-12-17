@@ -6,5 +6,16 @@
 const BUILD_ID = (process.env.VERCEL_GIT_COMMIT_SHA || "").slice(0, 12);
 
 /** @type {import('next').NextConfig} */
-const nextConfig = { reactStrictMode: true, env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID } };
+/** ป้องกันพื้นฐาน: ห้ามเว็บอื่นฝังหน้าเราใน iframe (กันหลอกกด) · ห้ามเบราว์เซอร์เดาชนิดไฟล์ · ไม่ส่งที่อยู่เต็มไปเว็บอื่น */
+const SECURITY_HEADERS = [
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+];
+const nextConfig = {
+  reactStrictMode: true,
+  env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID },
+  async headers() { return [{ source: "/:path*", headers: SECURITY_HEADERS }]; },
+};
 export default nextConfig;

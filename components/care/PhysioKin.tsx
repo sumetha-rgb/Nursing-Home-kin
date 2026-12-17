@@ -2,6 +2,7 @@
 import { usePushRefresh } from "@/lib/pushRefresh";
 import { fromText } from "@/components/Toaster";
 import { useCallback, useEffect, useState } from "react";
+import { usePoll } from "@/lib/autoRefresh";
 import { Modal } from "../ui";
 import Icon from "../Icon";
 import { useApp } from "@/lib/app";
@@ -46,11 +47,7 @@ export default function PhysioKin({ view, user, onCount }: { view: PhysioView; u
   }, []);
   // ได้แจ้งเตือนเรื่องกายภาพ (ได้เคส เปลี่ยนนัด ทำแทน ยกเลิก) = ดึงใหม่ทันที ไม่ต้องรอรอบ 1 นาที
   usePushRefresh((t) => t.startsWith("physio"), load);
-  useEffect(() => {
-    load();
-    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 60_000);
-    return () => clearInterval(t);
-  }, [load]);
+  usePoll(load, 60_000, [load]);
 
   const cases = d?.cases ?? [];
   // เคสที่ฉันอยู่ในทีม (หลัก / ประจำบางวัน / ทำแทน) · คิวและปฏิทิน = เฉพาะนัดที่ฉันเป็นคนทำ
