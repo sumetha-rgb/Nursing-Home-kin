@@ -13,7 +13,7 @@ import { useBranchInfo } from "@/components/views/billingShared";
 import { useSession } from "@/lib/session";
 import ResidentBilling from "./ResidentBilling";
 import { can, canNurseNote, seesCare } from "@/lib/perms";
-import { ADMISSION_FIELDS, RECORD_KINDS, RECORDS, type RecordKind } from "@/lib/clinic";
+import { ADMISSION_FIELDS, admPartInfo, nurDone, RECORD_KINDS, RECORDS, type RecordKind } from "@/lib/clinic";
 import ResidentRecords from "./ResidentRecords";
 import WeekSummary from "./WeekSummary";
 import { fetchProfile, Profile, thDate, thWhen } from "@/lib/care";
@@ -192,7 +192,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
   /** สถานะสั้นของหัวข้อในแผ่น "อื่น ๆ" */
   const statusOf = (t: string) => {
     const last = (kind: string) => c?.notes.find((n) => n.kind === kind)?.at;
-    if (t === "แรกรับ/ประเมิน") return c?.admission ? `บันทึกแล้ว ${c.admission.at.slice(0, 10)}` : "ยังไม่ได้บันทึก";
+    if (t === "แรกรับ/ประเมิน") { const n = admPartInfo(c?.admission ?? null, "nur"); return n ? `บันทึกแล้ว ${n.at.slice(0, 10)}` : "ยังไม่ได้บันทึก"; }
     if (t === "บันทึกผู้ช่วยพยาบาล") return last("aide") ? `ล่าสุด ${last("aide")}` : "";
     if (t === "ทีมฟื้นฟู") { const a = (c?.courses ?? []).filter((x) => x.status !== "ปิดคอร์ส" && x.used < x.total); return a.length ? `คอร์สเหลือ ${a.reduce((n, x) => n + (x.total - x.used), 0)} ครั้ง` : ""; }
     if (t === "เวชภัณฑ์") return c?.supplies[0] ? `เบิกล่าสุด ${c.supplies[0].at}` : "";
@@ -223,7 +223,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
   const intakeSteps: Step[] = r && c ? [
     { t: "เปิดสัญญา", done: p!.contracts.length > 0 || !!ci, sub: p!.contracts.length ? `สัญญา ${str(p!.contracts[0].contract_no)}` : ci ? "มีข้อมูลจากสัญญาแล้ว" : "ยังไม่มีสัญญาในระบบ", keep: false },
     { t: "เข้าห้องและเตียง", done: hasRoom, sub: hasRoom ? `ห้อง ${str(r.room)}` : "หัวหน้าพยาบาลหรือผู้จัดการสาขาจัดห้องที่เมนูห้องพักและเตียง", keep: true },
-    { t: "บันทึกแรกรับและตั้งรอบการวัด", done: !!c.admission, sub: c.admission ? `โดย ${c.admission.assessed_by ?? "-"} · ${c.admission.at}` : "ประวัติ ประเมินแรกรับ อาหาร และรอบวัดสัญญาณชีพในฟอร์มเดียว", keep: true, act: startAdm, label: "บันทึกแรกรับ", primary: true },
+    { t: "บันทึกแรกรับและตั้งรอบการวัด", done: nurDone(c.admission), sub: nurDone(c.admission) ? `โดย ${admPartInfo(c.admission, "nur")!.by} · ${admPartInfo(c.admission, "nur")!.at}` : "แรกรับพยาบาล: ประวัติ สัญญาณชีพ รอบการวัด คัดกรอง และอาหาร", keep: true, act: startAdm, label: "บันทึกแรกรับ", primary: true },
     { t: "ยาประจำตัว", done: activeMeds.length > 0 || !regMeds || /^ไม่มี/.test(regMeds), sub: activeMeds.length ? `ในแท็บยา ${activeMeds.length} รายการ` : regMeds && !/^ไม่มี/.test(regMeds) ? `สัญญาระบุ ${regMeds} · ยังไม่ได้เพิ่มในแท็บยา` : "สัญญาระบุว่าไม่มียาประจำ", keep: true, act: () => setTab("ยาและการให้ยา"), label: "เพิ่มยา" },
   ] : [];
   const intake = created >= INTAKE_SINCE && String(r?.status ?? "").startsWith("เข้าอยู่") && intakeSteps.some((s) => s.keep && !s.done) ? intakeSteps : null;
@@ -439,7 +439,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
           )}
 
           {CLINICAL[tab] && id && <ClinicalPanel id={id} tab={CLINICAL[tab]} c={c} reload={reload} name={r.full_name} autoEdit={autoAdm && tab === "แรกรับ/ประเมิน"} onAutoDone={() => setAutoAdm(false)} onAide={() => setTab(NOTE_TABS[1])}
-            needIntake={!!c && !c.admission && created >= INTAKE_SINCE && String(r.status ?? "").startsWith("เข้าอยู่")} onIntake={startAdm} />}
+            needIntake={!!c && !nurDone(c.admission) && created >= INTAKE_SINCE && String(r.status ?? "").startsWith("เข้าอยู่")} onIntake={startAdm} />}
 
           {tab === "สมุดส่งเวร" && (
             <DataTable search={false} columns={["หัวข้อ", "รายละเอียด", "ผู้เขียน", "เวลา"]} empty="ไม่มีบันทึกส่งเวร"

@@ -25,7 +25,9 @@ export type Clinic = { admission: { data: Record<string, string>; assessed_by: s
   /** เช็คอิน/รูปงานของบันทึกการฟื้นฟู (ผูกด้วย note_id) */
   visits?: { id: string; note_id: string; checkin: string | null; done: string | null; minutes: number | null; work_n: number }[];
   /** แพ้ยา / แพ้อาหารที่กรอกตอนเปิดสัญญา (ใช้เติมแบบประเมินแรกรับ) */
-  contractAllergy?: { drug_allergy: string | null; food_allergy: string | null; regular_meds?: string | null } | null;
+  contractAllergy?: { drug_allergy: string | null; food_allergy: string | null; regular_meds?: string | null;
+    /** โรงพยาบาลประจำและผู้ติดต่อฉุกเฉินจากสัญญา (แสดงในแรกรับพยาบาล ไม่ต้องกรอกซ้ำ) */
+    hospital?: string | null; employer_name?: string | null; relationship?: string | null; employer_phone?: string | null } | null;
   /** โรคประจำตัวในทะเบียน (ใช้หารอบการวัดที่แนะนำในแบบประเมินแรกรับ) */
   chronic?: string | null;
   /** ฝ่ายขาย/แคชเชียร์: บันทึกการฟื้นฟูไม่มีเนื้อหาการรักษาและรูป (api/clinic physioMeta) */
@@ -42,6 +44,8 @@ export type GridRow = [key: string, label: string, opts?: string[]];
 export type AdmGrid = { rows: GridRow[]; cols?: [key: string, label: string][]; opts?: string[]; total?: number };
 export type AdmField = { key: string; label: string; options?: string[]; area?: boolean; placeholder?: string; multi?: string[]; unit?: string; small?: boolean; calc?: boolean; gcs?: boolean;
   detail?: string[]; grid?: AdmGrid; showIf?: [key: string, has: string | string[]];
+  /** เลือก 1 ข้อแบบปุ่มใหญ่ (กดครั้งเดียวจบ เช่น ตรวจร่างกายปกติทั้งหมด) */
+  radio?: string[];
   /** ช่องแบบเดิมที่เลิกถามแล้ว: แสดงเฉพาะเมื่อมีข้อมูลเก่า (ไม่มี = ไม่ขึ้นในฟอร์ม) */
   legacy?: boolean };
 /** แสดงช่องนี้ไหม: showIf = แสดงเมื่อช่อง key (เลือก/ติ๊ก) มีข้อ has · เช่น โรคประจำตัวอื่น ๆ แสดงเมื่อติ๊ก "อื่น ๆ" */
@@ -125,7 +129,7 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
     { key: "admit_no", label: "รับเข้ารักษาที่ศูนย์ครั้งที่", placeholder: "เช่น 1" },
     { key: "admit_date", label: "เมื่อวันที่", placeholder: "เช่น 17/12/2569" },
     { key: "history_from", label: "ประวัติได้จาก", placeholder: "เช่น ผู้ป่วยและญาติ · ใบส่งตัว" },
-    { key: "hospital", label: "โรงพยาบาลที่รักษาประจำ / แพทย์เจ้าของไข้", placeholder: "เช่น รพ.ศิริราช · นพ.สมชาย" },
+    { key: "hospital", label: "โรงพยาบาลที่รักษาประจำ / แพทย์เจ้าของไข้", placeholder: "เช่น รพ.ศิริราช · นพ.สมชาย", legacy: true },
     { key: "arrive_by", label: "ผู้รับบริการมาโดย", options: ["ญาตินำส่งเอง", "รถพยาบาลไปรับจาก", "มาเอง", "อื่น ๆ"] },
     { key: "arrive_note", label: "รายละเอียดการมา", placeholder: "เช่น รถ รพ.กรุงเทพคริสเตียนมาส่ง" },
   ] },
@@ -179,6 +183,7 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
     { key: "vs_bmi", label: "BMI Index", small: true, calc: true },
   ] },
   { title: "Physical Examination (ตรวจร่างกาย)", fields: [
+    { key: "pe_quick", label: "HEENT · Heart · Lung · ระบบอื่น", radio: ["ปกติทั้งหมด", "มีผิดปกติ"] },
     { key: "pe_heent", label: "HEENT", placeholder: "เช่น not pale conjunctiva, no icteric sclera" },
     { key: "pe_heart", label: "Heart", placeholder: "เช่น regular rhythm, normal S1S2, no murmur" },
     { key: "pe_lung", label: "Lung", placeholder: "เช่น clear & equal both lungs" },
@@ -188,6 +193,7 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
   ] },
   { title: "Neurological examination (ระบบประสาท)", fields: [
     { key: "gcs", label: "Glasgow coma scale (GCS) 15 คะแนน", gcs: true },
+    { key: "neuro_on", label: "ระบบประสาท", radio: ["มีปัญหา", "ไม่มีปัญหา"] },
     { key: "neuro_note", label: "Pupil · EOM · Cranial nerves", area: true, placeholder: "เช่น pupil 2 mm RTLBE, full EOM, mild Rt. facial weakness (UMN type)" },
     { key: "motor", label: "Motor power (เกรด 0–5)", grid: { cols: RL, opts: MP, rows: [
       ["del", "Del · Deltoid (กางไหล่)"], ["bc", "BC · Biceps (งอศอก)"], ["tc", "TC · Triceps (เหยียดศอก)"], ["we", "WE · Wrist ext (กระดกข้อมือ)"], ["hg", "HG · Hand grip (กำมือ)"],
@@ -268,9 +274,9 @@ export const ADMISSION: { title: string; fields: AdmField[] }[] = [
     { key: "rehab_goal", label: "ความคาดหวังของผู้รับบริการและญาติ", area: true },
   ] },
   { title: "ผู้ติดต่อฉุกเฉิน", fields: [
-    { key: "emergency_name", label: "ชื่อผู้ติดต่อ" },
-    { key: "emergency_relation", label: "ความเกี่ยวข้อง" },
-    { key: "emergency_phone", label: "เบอร์โทร", placeholder: "08X-XXX-XXXX" },
+    { key: "emergency_name", label: "ชื่อผู้ติดต่อ", legacy: true },
+    { key: "emergency_relation", label: "ความเกี่ยวข้อง", legacy: true },
+    { key: "emergency_phone", label: "เบอร์โทร", placeholder: "08X-XXX-XXXX", legacy: true },
   ] },
   { title: "หมายเหตุ", fields: [{ key: "note", label: "หมายเหตุเพิ่มเติม", area: true }] },
 ];
@@ -349,6 +355,65 @@ export function tmseSummary(ok: string[]) {
 export type ResidentRecord = { id: string; kind: RecordKind; date: string | null; title: string | null; score: number | null; note: string | null; author: string | null; at: string; n: number; mine?: boolean; data?: AdlData | null };
 
 export const ADMISSION_FIELDS = ADMISSION.flatMap((s) => s.fields);
+
+/**
+ * บันทึกแรกรับแบบ 2 แท็บ กรอกทีละหมวด (18 ธ.ค. 2569) · ใช้ช่องเดิมทุก key (ข้อมูลเก่าแสดงต่อ · ไม่ต้องแก้ฐานข้อมูล)
+ *  nur = แรกรับพยาบาล (พยาบาล · ต้องบันทึกก่อนเขียน Nurse Note) · doc = Admission แพทย์ (พยาบาลและทีมฟื้นฟู)
+ *  ช่องที่อยู่ทั้ง 2 แท็บ (ประวัติ แพ้ยา GCS) = ช่องเดียวกัน ใครกรอกก่อนอีกแท็บเห็นทันที
+ *  core = ช่องหลัก · more = รายละเอียดเพิ่ม (พับไว้) · abn = แสดงเมื่อตรวจร่างกาย "มีผิดปกติ" · neuro = ซ่อนเมื่อระบบประสาท "ไม่มีปัญหา"
+ *  fa = ปัญหาที่พบ (Functional Assessment 7 ช่องเดิม) เป็นช่องติ๊กเดียว · plan = รอบการวัด · auto = ข้อมูลจากที่อื่น (สัญญา คอร์ส สัญญาณชีพแรกรับ)
+ */
+export type AdmPart = "nur" | "doc";
+export type AdmStep = { t: string; core: string[]; more?: string[]; abn?: string[]; neuro?: string[]; fa?: boolean; plan?: boolean; auto?: "contract" | "team" | "vitals" };
+export const FA_KEYS: [key: string, short: string][] = [["fa_dysphagia", "กลืนลำบาก"], ["fa_aphasia", "พูด / ออกเสียง"], ["fa_listen", "การฟัง"], ["fa_read", "การอ่าน"], ["fa_write", "การเขียน"], ["fa_void", "ขับถ่ายปัสสาวะ"], ["fa_fecal", "ขับถ่ายอุจจาระ"]];
+const HX = ["diagnosis", "chief_complaint", "chronic_list", "chronic_other", "present_illness", "allergy_drug", "allergy_food"];
+const VS_KEYS = ["vs_t", "vs_p", "vs_r", "vs_bp", "vs_o2", "vs_ht", "vs_bw", "vs_bmi"];
+export const ADM_PARTS: Record<AdmPart, { label: string; who: string; steps: AdmStep[] }> = {
+  nur: { label: "แรกรับพยาบาล", who: "พยาบาล", steps: [
+    { t: "รับเข้าและสภาพแรกรับ", auto: "contract", core: ["arrive_by", "consciousness", "mobility", "general_status"], more: ["arrive_note", "devices", "blood_group", "hospital", "emergency_name", "emergency_relation", "emergency_phone"] },
+    { t: "ประวัติและอาการ", core: [...HX, "gcs"], more: ["history", "surgery", "surgery_detail", "prior_treatment"] },
+    { t: "สัญญาณชีพและรอบการวัด", core: VS_KEYS, plan: true },
+    { t: "คัดกรองความเสี่ยง", core: ["fall_risk", "pressure_sore", "cognition"] },
+    { t: "อาหาร", core: ["diet_type", "feeding"], more: ["diet_detail", "diet_note"] },
+    { t: "ชีวิตประจำวันและจิตใจ", core: ["rehab_goal"], more: ["life_sleep", "life_eat", "life_excrete", "illness_perception", "note"] },
+  ] },
+  doc: { label: "Admission แพทย์", who: "พยาบาลและทีมฟื้นฟู", steps: [
+    { t: "ประวัติ", auto: "team", core: [...HX, "treat_goal", "treat_goal_other"],
+      more: ["premorbid", "preadmission", "history", "surgery", "surgery_detail", "prior_treatment", "reg_meds", "followup", "last_lab", "potential_risk", "allergy_sx", "smoke", "alcohol", "other_systems",
+        "family_hx", "home_env", "occupation", "education", "religion", "coverage", "history_from", "hometown", "address_now", "admit_no", "admit_date",
+        "team_doctor", "team_nurse", "team_pt", "team_ot", "team_st", "team_psy", "team_sw", "team_music"] },
+    { t: "ตรวจร่างกาย", auto: "vitals", core: ["general_appearance", "gcs", "pe_quick"], abn: ["pe_heent", "pe_heart", "pe_lung", "pe_other"], more: ["pe_ext"] },
+    { t: "ระบบประสาท", core: ["neuro_on"], neuro: ["motor", "brunnstrom", "neuro_note", "mas", "sensory", "reflex", "bbk", "jps", "balance"] },
+    { t: "กลืน พูด ความคิด", core: [], fa: true, more: ["swallow", "speech_lang", "neglect", "moca", "mood_2q9q"] },
+    { t: "Barthel ADL", core: ["bi"], more: ["adl_now"] },
+    { t: "เป้าหมาย", core: ["icf_impair", "goal_short", "goal_long"], more: ["icf_disab", "icf_handi"] },
+    { t: "โปรแกรมและความเสี่ยง", core: ["pt_ex", "ot", "risk", "risk_other", "cardiac_risk", "doctor_name"], more: ["pt_modal", "pt_detail", "ot_detail", "st", "psy", "music", "prog_detail", "doctor_license"] },
+  ] },
+};
+const ADM_BY_KEY = new Map(ADMISSION_FIELDS.map((f) => [f.key, f]));
+export const admField = (k: string) => ADM_BY_KEY.get(k);
+/** key ทั้งหมดของช่องที่ใช้เก็บข้อมูล (GCS 3 ช่อง · ตาราง · ช่องระบุเพิ่ม) */
+function storeKeys(f: AdmField): string[] {
+  if (f.gcs) return GCS.map((g) => g.key);
+  if (f.grid) return gridKeys(f);
+  return f.detail ? [f.key, `${f.key}_detail`] : [f.key];
+}
+/** key ที่แท็บนี้บันทึกได้ (ส่งเฉพาะของแท็บตัวเอง · ฐานข้อมูลรวมกับของอีกแท็บ) */
+export function partKeys(part: AdmPart): string[] {
+  const ks = ADM_PARTS[part].steps.flatMap((s) => [...s.core, ...(s.more ?? []), ...(s.abn ?? []), ...(s.neuro ?? []), ...(s.fa ? FA_KEYS.map(([k]) => k) : [])]);
+  return [...new Set(ks.flatMap((k) => { const f = ADM_BY_KEY.get(k); return f ? storeKeys(f) : []; }))];
+}
+/** ผู้บันทึกและเวลาของแต่ละแท็บ (_nur_by / _nur_at · _doc_by / _doc_at) · แบบเก่าที่ไม่มีป้าย = นับเป็นแรกรับพยาบาล */
+export function admPartInfo(adm: Clinic["admission"], part: AdmPart): { by: string; at: string } | null {
+  if (!adm) return null;
+  const d = adm.data ?? {};
+  if (d[`_${part}_at`]) return { by: d[`_${part}_by`] || "-", at: d[`_${part}_at`] };
+  return part === "nur" && !d._doc_at ? { by: adm.assessed_by ?? "-", at: adm.at } : null;
+}
+/** บันทึกแรกรับพยาบาลแล้ว (ปลดล็อก Nurse Note ของรับเข้าใหม่) */
+export const nurDone = (adm: Clinic["admission"]) => !!admPartInfo(adm, "nur");
+/** เงื่อนไข SQL คู่กัน (alias a = resident_admissions): มีแรกรับพยาบาลแล้ว */
+export const NUR_DONE_SQL = "(a.data->>'_nur_at' IS NOT NULL OR a.data->>'_doc_at' IS NULL)";
 
 export async function call<T>(url: string, body?: object): Promise<T> {
   const r = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });

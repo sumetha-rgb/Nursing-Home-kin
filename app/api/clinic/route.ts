@@ -7,7 +7,7 @@ import { audit } from "@/lib/audit";
 import { can, canAdmission, canNurseNote, NURSE_NOTE_KINDS } from "@/lib/perms";
 import { attention } from "@/lib/attention";
 import { discOf, isTherapist, THERAPIST_ROLES, type SessionUser } from "@/lib/roles";
-import { ADL_TESTS, NOTE_KINDS, NOTE_LABEL, NoteKind, RECORDS, RECORD_KINDS, TMSE_IDS, tmseSummary, type AdlData, type RecordKind } from "@/lib/clinic";
+import { ADL_TESTS, ADM_PARTS, NOTE_KINDS, NOTE_LABEL, NoteKind, partKeys, RECORDS, RECORD_KINDS, TMSE_IDS, tmseSummary, type AdlData, type AdmPart, type RecordKind } from "@/lib/clinic";
 import { hasDetail, scoreTest, TESTS } from "@/lib/rehabTests";
 import { ptMeasure } from "@/lib/rehabEval";
 import { cleanExam } from "@/lib/physioExam";
@@ -179,7 +179,7 @@ const INTAKE_FIRST = ["nurse", "problem", "aide"];
 /** รับเข้าใหม่ (เข้าอยู่ · เข้าทะเบียนตั้งแต่วันที่เปิดใช้) ที่ยังไม่มีแบบประเมินแรกรับ · เกณฑ์เดียวกับป้าย รอแรกรับ */
 async function needsIntake(rid: string) {
   const [x] = (await sql`SELECT 1 AS n FROM residents r WHERE r.id = ${rid} AND coalesce(r.status, '') LIKE 'เข้าอยู่%'
-    AND r.created_at >= (${INTAKE_SINCE}::date::timestamp AT TIME ZONE 'Asia/Bangkok') AND NOT EXISTS (SELECT 1 FROM resident_admissions a WHERE a.resident_id = r.id)`) as { n: number }[];
+    AND r.created_at >= (${INTAKE_SINCE}::date::timestamp AT TIME ZONE 'Asia/Bangkok') AND NOT EXISTS (SELECT 1 FROM resident_admissions a WHERE a.resident_id = r.id AND (a.data->>'_nur_at' IS NOT NULL OR a.data->>'_doc_at' IS NULL))`) as { n: number }[];
   return !!x;
 }
 /** ผลตรวจรายบุคคล (TMSE ผลแลป X-ray): บันทึกได้ = พยาบาล (เขียนบันทึกพยาบาล) หรือนักบำบัด */
@@ -385,7 +385,7 @@ export async function GET(req: NextRequest) {
         const visits = await sql(`SELECT id, note_id, ${HM("checkin_at")} AS checkin, ${HM("done_at")} AS done, round(extract(epoch FROM done_at - checkin_at) / 60)::int AS minutes, ${WORK_N("work_photo")} AS work_n
             FROM physio_visits WHERE resident_id = $1 AND note_id IS NOT NULL`, [id]);
         // ค่าเริ่มต้นช่องแพ้ยา/แพ้อาหารในแบบประเมินแรกรับ จากสัญญาล่าสุด
-        const [fromContract] = (await sql(`SELECT drug_allergy, food_allergy, regular_meds FROM contracts WHERE (resident_id = $1 OR (resident_id IS NULL AND resident_name = $2)) AND coalesce(status, '') <> 'ยกเลิกสัญญา' ORDER BY created_at DESC LIMIT 1`, [id, o.r.full_name])) as { drug_allergy: string | null; food_allergy: string | null; regular_meds: string | null }[];
+        const [fromContract] = (await sql(`SELECT drug_allergy, food_allergy, regular_meds, hospital, employer_name, relationship, employer_phone FROM contracts WHERE (resident_id = $1 OR (resident_id IS NULL AND resident_name = $2)) AND coalesce(status, '') <> 'ยกเลิกสัญญา' ORDER BY created_at DESC LIMIT 1`, [id, o.r.full_name])) as { drug_allergy: string | null; food_allergy: string | null; regular_meds: string | null; hospital: string | null; employer_name: string | null; relationship: string | null; employer_phone: string | null }[];
         return NextResponse.json({ admission: adm ?? null, notes, courses: await withInvoice(courses as { id: string; invoice_id: string | null }[]), supplies, visits, contractAllergy: fromContract ?? null, chronic: o.r.chronic_diseases ?? null });
       }
       case "courses": {
@@ -532,12 +532,22 @@ ${free}` : "") : free).slice(0, 4000);
         if (!canRead(me)) return forbidden();
         // บันทึกแรกรับ: พยาบาล (สิทธิ์ เขียนบันทึกพยาบาล · หัวหน้าพยาบาล ผู้จัดการ) และทีมฟื้นฟู (สิทธิ์ บันทึกการฟื้นฟู)
         if (!canAdmission(me)) return forbidden("บันทึกแรกรับได้เฉพาะพยาบาลและทีมฟื้นฟู");
+        // 2 แท็บ (18 ธ.ค. 2569): part = nur แรกรับพยาบาล (เฉพาะพยาบาล) · doc = Admission แพทย์ · ส่งเฉพาะช่องของแท็บตัวเอง แล้วรวมกับข้อมูลเดิม (อีกแท็บไม่หาย)
+        //  ไม่ส่ง part = หน้าเว็บรุ่นก่อน (ส่งทั้งฟอร์ม) → นับเป็นแรกรับพยาบาล
+        const part: AdmPart | null = b.part === "nur" || b.part === "doc" ? b.part : null;
+        if ((part ?? "nur") === "nur" && !canNurseNote(me)) return forbidden("แรกรับพยาบาลบันทึกได้เฉพาะพยาบาล (สิทธิ์ เขียนบันทึกพยาบาล)");
         const o = await residentOf(me, String(b.residentId ?? ""));
         if (!o.r) return o.res;
-        const data = JSON.stringify(obj(b.data)).slice(0, 60000);
-        await sql`INSERT INTO resident_admissions (resident_id, branch_name, data, assessed_by, updated_at) VALUES (${o.r.id}, ${o.r.branch_name}, ${data}::jsonb, ${me.name}, now())
-                  ON CONFLICT (resident_id) DO UPDATE SET data = EXCLUDED.data, assessed_by = EXCLUDED.assessed_by, updated_at = now()`;
-        await audit(req, me, [{ area: "admissions", action: "update", recordId: o.r.id, summary: `ประวัติและประเมินแรกรับ · ${o.r.full_name}`, branch: o.r.branch_name }]);
+        const raw = obj(b.data) as Record<string, unknown>, allow = part ? new Set(partKeys(part)) : null;
+        const clean = Object.fromEntries(Object.entries(raw).filter(([k, v]) => !k.startsWith("_") && (!allow || allow.has(k)) && (typeof v === "string" || typeof v === "number")).map(([k, v]) => [k, String(v).slice(0, 4000)]));
+        const data = JSON.stringify(clean);
+        if (data.length > 60000) return bad("ข้อมูลยาวเกินไป");
+        const p = part ?? "nur";
+        await sql(`INSERT INTO resident_admissions (resident_id, branch_name, data, assessed_by, updated_at)
+            VALUES ($1, $2, $3::jsonb || jsonb_build_object('_${p}_at', ${TH_AT("now()")}, '_${p}_by', $4::text), $4, now())
+          ON CONFLICT (resident_id) DO UPDATE SET data = ${part ? "resident_admissions.data || " : ""}EXCLUDED.data, assessed_by = EXCLUDED.assessed_by, updated_at = now()`,
+          [o.r.id, o.r.branch_name, data, me.name]);
+        await audit(req, me, [{ area: "admissions", action: "update", recordId: o.r.id, summary: `${ADM_PARTS[p].label} · ${o.r.full_name}`, branch: o.r.branch_name }]);
         return NextResponse.json({ ok: true });
       }
       case "note": {

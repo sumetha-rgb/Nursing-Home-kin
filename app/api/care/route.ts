@@ -7,6 +7,7 @@ import { isTherapist, type SessionUser } from "@/lib/roles";
 import { can, canVitalPlan, seesCare } from "@/lib/perms";
 import { SHARED_BRANCHES } from "@/lib/schema";
 import { INTAKE_SINCE, planOf, presetLabel, VITAL_ITEMS } from "@/lib/vitalPlan";
+import { NUR_DONE_SQL } from "@/lib/clinic";
 import { vitalDueRows } from "@/lib/vitalDue";
 import { vitalRounds } from "@/lib/vitalRound";
 import { dueAll } from "@/lib/vitalPlan";
@@ -150,7 +151,7 @@ export async function GET(req: NextRequest) {
             ((now() AT TIME ZONE 'Asia/Bangkok')::date - (r.created_at AT TIME ZONE 'Asia/Bangkok')::date)::int AS days
           FROM residents r
           WHERE coalesce(r.status, '') LIKE 'เข้าอยู่%' AND r.created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Bangkok')
-            AND NOT EXISTS (SELECT 1 FROM resident_admissions a WHERE a.resident_id = r.id) ${scoped(me) ? "AND r.branch_name = $2" : ""}
+            AND NOT EXISTS (SELECT 1 FROM resident_admissions a WHERE a.resident_id = r.id AND ${NUR_DONE_SQL}) ${scoped(me) ? "AND r.branch_name = $2" : ""}
           ORDER BY r.created_at`, scoped(me) ? [INTAKE_SINCE, me.branch] : [INTAKE_SINCE]);
         return NextResponse.json({ items });
       }
