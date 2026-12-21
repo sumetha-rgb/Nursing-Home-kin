@@ -220,6 +220,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
         <p className="auth-or"><span>ยังไม่มีบัญชี?</span></p>
         <button type="button" className="auth-signup-btn" onClick={() => switchView("register")}><Icon name="user" className="h-[18px] w-[18px]" />สมัครใช้งาน</button>
         <p className="auth-signup-note">สำหรับพนักงานใหม่ของ KIN · ผู้จัดการสาขาอนุมัติแล้วจึงเข้าใช้งานได้</p>
+        <p className="auth-signup-note">พยาบาลและทีมวิชาชีพที่สมัครที่ KIN HR แล้ว ไม่ต้องสมัครซ้ำ เข้าสู่ระบบด้วยอีเมลและรหัสผ่านเดียวกันได้เลย</p>
       </div>
       {SHOW_DEMO && <details className="auth-demo">
         <summary>บัญชีทดลองตามตำแหน่ง (สำหรับทดสอบ)</summary>
