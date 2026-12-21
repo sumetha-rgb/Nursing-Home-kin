@@ -592,7 +592,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
             <p className="mt-1 text-xs text-gold-500">ซื้อเมื่อ {k.at} · โดย {k.created_by ?? "-"}{k.price ? ` · ${money(k.price)} บาท · ${payText(k)}` : ""}</p>
             {life && <p className={`pc-life is-${life.tone}`}><Icon name="clock" className="h-3.5 w-3.5" />{life.text}
               {canExtend && k.expires_on && <button type="button" className="row-action" onClick={() => setExtT({ id: k.id, name: k.name, from: k.expires_on!, until: plusMonths(k.expires_on! < todayIso ? todayIso : k.expires_on!, 1), why: "" })}>ต่ออายุ</button>}</p>}
-            <div className="pc-bar" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง${dn.map(([x, n]) => ` · ${DISC_TH[x]} ${n}`).join("")}`}>{dn.map(([x, n]) => <i key={x} className={`is-${x.toLowerCase()}`} style={{ width: `${Math.round((n / all) * 100)}%` }} />)}</div>
+            <div className="pc-use" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง${dn.map(([x, n]) => ` · ${DISC_TH[x]} ${n}`).join("")}`}>{dn.map(([x, n]) => <i key={x} className={`is-${x.toLowerCase()}`} style={{ width: `${Math.round((n / all) * 100)}%` }} />)}</div>
             <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{all} ครั้ง{dn.length ? <> · {dn.map(([x, n]) => <span key={x} className={`pc-key is-${x.toLowerCase()}`} title={DISC_TH[x]}>{x} {n}</span>)}</> : null}{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
             {cl && <div className="pc-closed">
               <p><b>ปิดคอร์สแล้ว</b>{cl.by ? <> · โดย <b>{cl.by}</b></> : null}</p>
@@ -600,7 +600,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
               <p>เหตุผล: {cl.why}</p>
             </div>}
             {left > 0 && <div className="pa-own">
-              <span>{k.therapist_name ? <><b>{teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }, k.team_roles)}</b> · {schedText({ plan_days: k.plan_days ?? null, plan_dates: k.plan_dates })} {k.plan_time}{k.plan_minutes ? ` (${k.plan_minutes} นาที)` : ""}</> : <em>ยังไม่มีผู้รับผิดชอบ (ทีมฟื้นฟู)</em>}</span>
+              <span>{k.therapist_name ? <><b>{teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }, k.team_roles)}</b> · {schedText({ plan_days: k.plan_days ?? null, plan_dates: k.plan_dates })} {k.plan_time}{k.plan_minutes ? ` (${k.plan_minutes} นาที)` : ""}</> : <em>งานของทีมฟื้นฟู</em>}</span>
               {canAssign && <button type="button" className="row-action" onClick={() => openAssign(k.id)}>{k.therapist_name ? "เปลี่ยน" : "จ่ายเคส"}</button>}
             </div>}
             {nOf(k.id) > 0 && <button type="button" className="row-action mt-2 inline-flex items-center gap-1" onClick={() => viewCourse(k.id)}><Icon name="doc" className="h-3.5 w-3.5" /> ดูบันทึกของคอร์สนี้ ({nOf(k.id)} ครั้ง)</button>}

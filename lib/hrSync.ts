@@ -63,7 +63,37 @@ export async function hrManages(branch: string | null): Promise<boolean> {
 /** สีประจำกะ เหมือน KIN HR: 24 ชม. = เหลือง · ข้ามเที่ยงคืน = ม่วง · เริ่มก่อน 08:00 = ฟ้า · อื่น ๆ = เขียว */
 const toneOf = (s: string, e: string) => (s === e ? "amber" : e < s ? "violet" : s < "08:00" ? "sky" : "emerald");
 export type HrShift = { id: number; label: string; name: string; time: string; tone: "amber" | "violet" | "sky" | "emerald" };
-export type HrRow = { id: number; name: string; sub: string; dept: string | null; email: string | null; cells: Record<string, number>; offs: Record<string, "must" | "prefer"> };
+export type HrRow = { id: number; name: string; sub: string; dept: string | null; email: string | null; cells: Record<string, number>; offs: Record<string, "must" | "prefer">;
+  /** ทำงานได้ทั้ง 2 ฝ่าย: อยู่ทั้งตารางการพยาบาลและตารางกายภาพ */ dual?: boolean };
+
+/**
+ * ช่อง employees.dual_team ของ KIN HR (migration 0039) · ยังไม่ได้รัน migration = คอลัมน์ยังไม่มี → ถือว่าไม่มีใครติ๊ก
+ * ลองครั้งแรกแล้วจำผลไว้ 5 นาที (กันคำค้นล้มทุกครั้ง)
+ */
+let dualCol: { at: number; ok: boolean } | null = null;
+async function withDual<T>(run: (col: string) => Promise<T>): Promise<T> {
+  if (dualCol && !dualCol.ok && Date.now() - dualCol.at < 300_000) return run("false");
+  try { const r = await run("e.dual_team"); dualCol = { at: Date.now(), ok: true }; return r; }
+  catch (e) {
+    if (!/dual_team/.test(String((e as Error)?.message ?? e))) throw e;
+    dualCol = { at: Date.now(), ok: false };
+    return run("false");
+  }
+}
+/** อีเมล (ตัวพิมพ์เล็ก) ของพนักงาน KIN HR ที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" และยังไม่ลาออก · จำไว้ 1 นาที · ดึงไม่ได้ = ใช้ของเดิม (ไม่มี = ไม่มีใคร) */
+let duals: { at: number; emails: Set<string> } | null = null;
+export async function hrDualEmails(): Promise<Set<string>> {
+  if (!hrEnabled()) return new Set();
+  if (duals && Date.now() - duals.at < 60_000) return duals.emails;
+  try {
+    const rows = await withDual((col) => hr()(`SELECT lower(trim(e.email)) AS email FROM employees e WHERE ${col} AND e.status <> 'resigned' AND coalesce(trim(e.email), '') <> ''`)) as { email: string }[];
+    duals = { at: Date.now(), emails: new Set(rows.map((r) => r.email)) };
+  } catch (e) {
+    console.error("[hrDualEmails]", e);
+    duals = { at: Date.now(), emails: duals?.emails ?? new Set() };
+  }
+  return duals.emails;
+}
 export type HrRoster = { shifts: HrShift[]; rows: HrRow[]; holidays: Record<string, string>; branch: string | null };
 
 /** ตารางเวรของ KIN HR ช่วง from–to ของสาขา (KIN Care) · branch null = ทุกสาขา */
@@ -76,11 +106,11 @@ export async function hrRoster(branch: string | null, from: string, to: string):
   ]) as [{ id: number; name: string }[], { id: number; code: string | null; name: string; start_time: string; end_time: string }[], { date: string; name: string }[]];
   const ids = branch ? brs.filter((b) => sameBranch(b.name, branch)).map((b) => Number(b.id)) : null;
   if (ids && !ids.length) return { shifts: [], rows: [], holidays: {}, branch };
-  const emps = (await q(
-    `SELECT e.id, e.first_name, e.last_name, e.nickname, e.email, p.name AS position, d.name AS dept
+  const emps = (await withDual((col) => q(
+    `SELECT e.id, e.first_name, e.last_name, e.nickname, e.email, p.name AS position, d.name AS dept, ${col} AS dual
      FROM employees e LEFT JOIN positions p ON p.id = e.position_id LEFT JOIN departments d ON d.id = e.department_id LEFT JOIN branches b ON b.id = e.branch_id
      WHERE ${ROSTER_STAFF} ${ids ? "AND e.branch_id = ANY($1)" : ""}
-     ORDER BY e.department_id NULLS LAST, e.position_id NULLS LAST, e.code`, ids ? [ids] : [])) as { id: number; first_name: string; last_name: string; nickname: string | null; email: string | null; position: string | null; dept: string | null }[];
+     ORDER BY e.department_id NULLS LAST, e.position_id NULLS LAST, e.code`, ids ? [ids] : []))) as { id: number; first_name: string; last_name: string; nickname: string | null; email: string | null; position: string | null; dept: string | null; dual: boolean }[];
   const empIds = emps.map((e) => Number(e.id));
   const [asg, offs] = empIds.length ? await Promise.all([
     q`SELECT employee_id, date::text AS date, shift_id FROM shift_assignments WHERE employee_id = ANY(${empIds}) AND date BETWEEN ${from}::date AND ${to}::date AND shift_id IS NOT NULL`,
@@ -91,7 +121,7 @@ export async function hrRoster(branch: string | null, from: string, to: string):
     shifts: shifts.map((s) => ({ id: Number(s.id), label: s.code || `${s.start_time.slice(0, 2)}-${s.end_time.slice(0, 2)}`, name: s.name, time: `${s.start_time}–${s.end_time}`, tone: toneOf(s.start_time, s.end_time) })),
     holidays: Object.fromEntries(hol.map((h) => [h.date, h.name])),
     rows: emps.map((e) => ({
-      id: Number(e.id), name: e.nickname ? `${e.first_name} (${e.nickname})` : `${e.first_name} ${e.last_name}`, sub: `${e.position ?? e.dept ?? "-"} · ตามตารางเวร`, dept: e.dept, email: e.email,
+      id: Number(e.id), name: e.nickname ? `${e.first_name} (${e.nickname})` : `${e.first_name} ${e.last_name}`, sub: `${e.position ?? e.dept ?? "-"} · ตามตารางเวร${e.dual ? " · 2 ฝ่าย" : ""}`, dept: e.dept, email: e.email, dual: !!e.dual,
       cells: Object.fromEntries(asg.filter((a) => Number(a.employee_id) === Number(e.id)).map((a) => [a.date, Number(a.shift_id)])),
       offs: Object.fromEntries(offs.filter((o) => Number(o.employee_id) === Number(e.id)).map((o) => [o.date, o.kind])),
     })),
@@ -115,8 +145,10 @@ export async function syncHr(req: NextRequest, from: string, to: string, force =
   if (!force && Date.now() - (last.get(k) ?? 0) < 60_000) return null;
   last.set(k, Date.now());
   try {
+    // พยาบาล + นักบำบัดที่ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" ใน KIN HR (ทำงานพยาบาลด้วย จึงต้องอยู่ในเวร)
+    const dual = [...(await hrDualEmails())];
     const staff = (await sql`SELECT id, full_name, branch_name, lower(trim(email)) AS email FROM staff_users
-      WHERE status = 'ทำงาน' AND branch_name IS NOT NULL AND access_level = ANY(${ROSTER_ROLES}) AND coalesce(trim(email), '') <> ''`) as { id: string; full_name: string; branch_name: string; email: string }[];
+      WHERE status = 'ทำงาน' AND branch_name IS NOT NULL AND (access_level = ANY(${ROSTER_ROLES}) OR lower(trim(email)) = ANY(${dual})) AND coalesce(trim(email), '') <> ''`) as { id: string; full_name: string; branch_name: string; email: string }[];
     if (!staff.length) return { changed: 0 };
     const emps = (await hr()(
       `SELECT e.id, lower(trim(e.email)) AS email, b.name AS branch FROM employees e LEFT JOIN positions p ON p.id = e.position_id JOIN branches b ON b.id = e.branch_id

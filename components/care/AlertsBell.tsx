@@ -11,14 +11,14 @@ import dynamic from "next/dynamic";
 // หน้าประวัติผู้รับบริการ (โค้ดใหญ่ + แบบฟอร์มพิมพ์) โหลดเมื่อกดเปิดจากกระดิ่ง ไม่โหลดตั้งแต่เปิดเว็บ
 const ResidentProfile = dynamic(() => import("./ResidentProfile"), { ssr: false });
 import { useSession } from "@/lib/session";
-import { isTherapist } from "@/lib/roles";
+import { rehabOnly } from "@/lib/roles";
 import { stockAlertText, useStockAlerts } from "@/lib/stockAlerts";
 
 /** กระดิ่งแจ้งเตือนสัญญาณชีพผิดปกติ: นับรายการที่ยังไม่มีคนรับทราบ กดเปิดรายการ รับทราบ หรือดูประวัติผู้รับบริการ */
 /** กระดิ่งแจ้งเตือน: นักบำบัดเห็นเฉพาะงานกายภาพของตัวเอง · ตำแหน่งอื่นเห็นสัญญาณชีพผิดปกติ (และคลังยากลางสำหรับผู้จัดการ) */
 export default function AlertsBell({ compact = false }: { compact?: boolean }) {
   const { user } = useSession();
-  return isTherapist(user?.role) ? <PhysioBell compact={compact} userId={user.id} /> : <CareBell compact={compact} />;
+  return user && rehabOnly(user) ? <PhysioBell compact={compact} userId={user.id} /> : <CareBell compact={compact} />;
 }
 
 /** กระดิ่งของนักบำบัด: นัดวันนี้ที่ยังไม่บันทึก · เคสของฉันที่ใกล้หมดคอร์ส (เหลือ ≤ 2 ครั้ง) */

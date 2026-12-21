@@ -15,8 +15,6 @@ export type HomeData = {
   monthDue?: { no: string; name: string; due: string }[]; quoteCall?: { no: string; name: string; due: string }[]; deposit?: { no: string; name: string; billed: boolean }[];
   stock?: { meds: number; supplies: number; central: number }; noRoom?: { name: string }[]; checkin?: { name: string; shift: string; branch?: string }[];
   rosterGap?: { n: number; first: string | null; soon: number; branches: number };
-  /** คอร์สทีมฟื้นฟูที่ยังไม่มีผู้รับผิดชอบ (คนที่มีสิทธิ์จ่ายเคส) */
-  physioOpen?: { name: string }[];
   /** เมื่อวานมีนัดทีมฟื้นฟูแต่ไม่มีบันทึก */
   physioMissed?: { name: string; who: string }[];
   /** คอร์สทีมฟื้นฟูเหลือ 1–2 ครั้ง */
@@ -48,7 +46,7 @@ export type TodoItem = { key: string; title: string; short: string; meta?: strin
 
 /** ด้านของงาน (ใช้ทั้งหน้าแรกและแถบต้องจัดการ) · ตำแหน่งที่ไม่มีสิทธิ์ด้านนั้นจะไม่เห็นกล่อง */
 export const TODO_AREAS = [
-  { name: "การดูแลและทีม", keys: ["alerts", "incidents", "late", "vitalDue", "intake", "complaints", "review", "gap", "checkin", "signup", "physioReq", "physioCase", "physioMissed"] },
+  { name: "การดูแลและทีม", keys: ["alerts", "incidents", "late", "vitalDue", "intake", "complaints", "review", "gap", "checkin", "signup", "physioReq", "physioMissed"] },
   { name: "การเงิน", keys: ["bills", "debt60", "monthDue", "drafts", "courses", "deposit", "quoteCall", "physio", "physioLow"] },
   { name: "ห้อง ยา และคลัง", keys: ["room", "stock"] },
 ];
@@ -56,7 +54,7 @@ export const TODO_AREAS = [
 export const SAFETY_KEYS = ["alerts", "incidents", "late", "checkin"];
 /** ปุ่มสั้นด้านขวาของแต่ละเรื่อง */
 export const TODO_ACT: Record<string, string> = {
-  alerts: "ดูรายการ", vitalDue: "ไปวัด", intake: "แรกรับ", complaints: "ดูเรื่อง", signup: "อนุมัติ", physioCase: "จ่ายเคส", physioMissed: "ดูงาน", physioReq: "จัดคนแทน", physioLow: "เสนอต่อ", late: "ตามงาน", review: "ตรวจงาน", gap: "จัดเวร", checkin: "ดูเวร", bills: "รับชำระ", debt60: "ดูลูกหนี้",
+  alerts: "ดูรายการ", vitalDue: "ไปวัด", intake: "แรกรับ", complaints: "ดูเรื่อง", signup: "อนุมัติ", physioMissed: "ดูงาน", physioReq: "จัดคนแทน", physioLow: "เสนอต่อ", late: "ตามงาน", review: "ตรวจงาน", gap: "จัดเวร", checkin: "ดูเวร", bills: "รับชำระ", debt60: "ดูลูกหนี้",
   monthDue: "ออกใบ", quoteCall: "โทรติดตาม", incidents: "รับทราบ", drafts: "ตรวจยอด", courses: "ออกใบ", deposit: "ดูสัญญา", physio: "ใส่ราคา", room: "จัดห้อง", stock: "ห้องยา",
 };
 
@@ -143,7 +141,6 @@ export function buildTodos(d: HomeData, user: SessionUser | null | undefined): T
     c.push({ key: "physioLow", short: "คอร์สทีมฟื้นฟูใกล้หมด", title: "คอร์สทีมฟื้นฟูใกล้หมด (เหลือ 1–2 ครั้ง)", brief: l.length ? namesOf(l.map((x) => x.name)) : undefined, n: l.length, unit: "คอร์ส",
       detail: l.length ? `${l.slice(0, 3).map((x) => `${x.name} (เหลือ ${x.left} ครั้ง)`).join(", ")}${l.length > 3 ? ` และอีก ${l.length - 3} คอร์ส` : ""} · แจ้งญาติเรื่องต่อคอร์สก่อนครบ` : "ไม่มีคอร์สใกล้หมด", cta: "ไปที่ตารางทีมฟื้นฟู", view: "physio" });
   }
-  if (d.physioOpen) { const ps = d.physioOpen.map((x) => x.name); c.push({ key: "physioCase", short: "เคสทีมฟื้นฟูรอจ่าย", title: "เคสทีมฟื้นฟูยังไม่มีผู้รับผิดชอบ", brief: namesOf(ps), n: ps.length, unit: "เคส", detail: ps.length ? `${namesOf(ps, 3)} · เลือกนักบำบัด วัน และเวลา ที่เมนูตารางทีมฟื้นฟู` : "ทุกเคสมีนักบำบัดรับผิดชอบแล้ว", cta: "ไปที่ตารางทีมฟื้นฟู", warn: true, view: "physio" }); }
   if (d.signups) {
     const s = d.signups, oldest = s.reduce((m, x) => Math.max(m, x.days), 0);
     c.push({ key: "signup", short: "สมัครใหม่รออนุมัติ", title: "สมัครใหม่รออนุมัติ", n: s.length, unit: "คน", warn: true,

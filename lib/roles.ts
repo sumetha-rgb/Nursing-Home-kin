@@ -6,7 +6,8 @@ export type Role = (typeof ROLES)[number];
 export type BranchCheck = "all" | "ok" | "upcoming" | "closed" | "missing";
 /** perms: สิทธิ์จริงของบัญชี (ค่าเริ่มต้นของตำแหน่ง หรือที่ติ๊กกำหนดรายคน) */
 /** viewAs = ตำแหน่งจริงเมื่อผู้บริหารเลือก "ดูในฐานะสาขา" (role ถูกตั้งเป็นผู้จัดการสาขาของสาขาที่เลือกชั่วคราว · lib/auth currentUser) */
-export type SessionUser = { id: string; name: string; email: string; role: Role; branch: string; branchCheck?: BranchCheck; perms?: string[]; viewAs?: Role };
+export type SessionUser = { id: string; name: string; email: string; role: Role; branch: string; branchCheck?: BranchCheck; perms?: string[]; viewAs?: Role;
+  /** ทำงานได้ทั้ง 2 ฝ่าย (การพยาบาล + ทีมฟื้นฟู) · ติ๊กที่หน้าพนักงานใน KIN HR (employees.dual_team · จับคู่ด้วยอีเมล) */ dual?: boolean };
 
 export const ROLE_INFO: Record<Role, { th: string; sees: string; app: string }> = {
   Nurse: { th: "พยาบาล", sees: "KinApp และห้องยาเท่านั้น เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
@@ -60,6 +61,8 @@ export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "Physio Ai
  */
 export const THERAPIST_ROLES = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"] as const;
 export const isTherapist = (r?: string | null): r is (typeof THERAPIST_ROLES)[number] => (THERAPIST_ROLES as readonly string[]).includes(r ?? "");
+/** ทีมฟื้นฟูอย่างเดียว (ไม่ได้ติ๊ก 2 ฝ่ายใน KIN HR) · ใช้กันงานพยาบาล (แจ้งเตือนสัญญาณชีพ งานดูแลผู้รับบริการ) */
+export const rehabOnly = (u?: { role?: string | null; dual?: boolean } | null) => isTherapist(u?.role) && !u?.dual;
 /** สาขาวิชาของบันทึกการฟื้นฟู: ตามตำแหน่งคนบันทึก · บันทึกเก่าไม่มีป้าย / ตำแหน่งอื่น = PT */
 export type Disc = "PT" | "OT" | "ST" | "TCM" | "SS";
 export const DISCS: Disc[] = ["PT", "OT", "ST", "TCM", "SS"];

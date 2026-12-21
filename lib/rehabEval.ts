@@ -43,20 +43,7 @@ const BS_ARM: [number, string][] = [[1, "I · ไม่มีการเคล�
 const BS_HAND: [number, string][] = [[1, "I · ไม่มีการเคลื่อนไหว"], [2, "II · เริ่มจับวัตถุชิ้นใหญ่ และเบาได้ ยังปล่อยวัตถุไม่ได้"], [3, "III · จับชิ้นใหญ่ได้ดี และวัตถุแบบห่วงได้ ยังปล่อยวัตถุไม่ได้"],
   [4, "IV · จับแบบด้านข้างของนิ้วได้ ปล่อยได้ โดยเหยียดนิ้วได้เล็กน้อย"], [5, "V · จับวัตถุทรงกลม ทรงกระบอกได้ ปล่อยวัตถุได้ดี"], [6, "VI · จับวัตถุได้ทุกรูปแบบ มีการเคลื่อนไหวนิ้วและมือได้ตามความตั้งใจ"]];
 const roman = (v: number) => ROMAN[v] ?? String(v);
-/** Hoehn and Yahr (แบบฟอร์ม "แบบประเมินระดับของผู้ป่วยโรคพากินสัน" · ระยะ 0 จากคำอธิบายหัวฟอร์ม · 1–5 จากคอลัมน์ Hoehn and Yahr scale ที่มี 1.5 / 2.5) */
-const HY: [number, string][] = [[0, "0 · ไม่มีอาการแสดงของโรค"], [1, "1 · Unilateral involvement only"], [1.5, "1.5 · Unilateral and axial involvement"], [2, "2 · Bilateral involvement without impairment of balance"],
-  [2.5, "2.5 · Mild bilateral disease with recovery on pull test"], [3, "3 · Mild to moderate bilateral disease; some postural instability; physically independent"],
-  [4, "4 · Severe disability; still able to walk or stand unassisted"], [5, "5 · Wheelchair bound or bedridden unless aided"]];
-/** ASIA Impairment Scale (แบบฟอร์ม ASIA / ISNCSCI) · เก็บเป็น 1–5 = A–E */
-const AIS = ["", "A", "B", "C", "D", "E"];
-const ASIA: [number, string][] = [[1, "A · Complete: No sensory or motor function is preserved in the sacral segments S4-5"],
-  [2, "B · Sensory Incomplete: Sensory but not motor function is preserved below the neurological level and includes the sacral segments S4-5"],
-  [3, "C · Motor Incomplete: less than half of key muscle functions below the single NLI have a muscle grade ≥ 3"],
-  [4, "D · Motor Incomplete: at least half of key muscle functions below the single NLI having a muscle grade ≥ 3"],
-  [5, "E · Normal: sensation and motor function graded as normal in all segments"]];
-
-/** ระดับ NLI ตาม ISNCSCI: C1–C8 · T1–T12 · L1–L5 · S1–S3 · S4-5 */
-const NLI = [...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `C${n}`), ...Array.from({ length: 12 }, (_, i) => `T${i + 1}`), ...[1, 2, 3, 4, 5].map((n) => `L${n}`), "S1", "S2", "S3", "S4-5"];
+// เลิกใช้ Hoehn and Yahr · ASIA Impairment Scale · ASIA NLI · Berg Balance Scale ของกายภาพ (21 ธ.ค. 2569) · ค่าเก่าใน scores ยังอยู่แต่ไม่แสดง
 
 /** ค่าปกติ (normal) = คอลัมน์ "แปลผล Normal" ใน Sheet แบบประเมิน PT · การแปลผล = ตารางแปลผลใต้ Sheet / แบบฟอร์มกระดาษ */
 export const PT_GROUPS: Group[] = [
@@ -66,10 +53,6 @@ export const PT_GROUPS: Group[] = [
         : v <= 70 ? { text: "สามารถปฏิบัติกิจวัตรประจำวันได้ปานกลาง", tone: "warn" } : v < 100 ? { text: "สามารถประกอบกิจวัตรประจำวันได้มาก", tone: "warn" } : { text: "สามารถประกอบกิจวัตรประจำวันได้ด้วยตนเองทั้งหมด", tone: "ok" } },
     { k: "morse", label: "MORSE fall risk", type: "num", min: 0, max: 125, step: 5, normal: "< 24", better: "down",
       interp: (v) => v <= 24 ? { text: "ไม่มีความเสี่ยงที่จะล้ม", tone: "ok" } : v <= 50 ? { text: "มีความเสี่ยงที่จะหกล้มต่ำ", tone: "warn" } : { text: "มีความเสี่ยงที่จะหกล้มสูง", tone: "bad" } },
-  ] },
-  { title: "Balance ความสามารถในการทรงตัว", items: [
-    { k: "berg", label: "Berg Balance Scale", type: "num", min: 0, max: 56, outOf: true, normal: "> 41", better: "up",
-      interp: (v) => v <= 20 ? { text: "เสี่ยงต่อการล้มมาก", tone: "bad" } : v <= 40 ? { text: "เสี่ยงต่อการล้มปานกลาง", tone: "warn" } : { text: "เสี่ยงต่อการล้มน้อย", tone: "ok" } },
   ] },
   { title: "Mobility ความสามารถในการเคลื่อนไหว", items: [
     // เกณฑ์ 14 วินาทีจากแบบฟอร์มกระดาษ TUG (Shumway-Cook et al., 2000) · MDC 4 วินาทีจาก Sheet
@@ -81,10 +64,6 @@ export const PT_GROUPS: Group[] = [
   ] },
   { title: "แบบประเมินเฉพาะกลุ่มโรค", items: [
     { k: "sstream", label: "S-STREAM (โรคหลอดเลือดสมอง)", type: "num", min: 0, max: 35, outOf: true, better: "up" },
-    // แบบฟอร์ม: ระยะ 0 ไม่มีอาการ · ระยะ 5 มีอาการมากที่สุด
-    { k: "hy", label: "Hoehn and Yahr (โรคพาร์กินสัน)", type: "stage", options: HY, better: "down" },
-    { k: "asia", label: "ASIA Impairment Scale (บาดเจ็บไขสันหลัง)", type: "stage", options: ASIA, better: "up", abbr: (v) => AIS[v] ?? String(v) },
-    { k: "asia_lv", label: "ASIA · Neurological level of injury (NLI)", type: "text", choices: NLI },
     { k: "tmse", label: "TMSE (ภาวะสมองเสื่อม)", type: "num", min: 0, max: 30, outOf: true, normal: "> 23", better: "up",
       interp: (v) => v < 23 ? { text: "มีภาวะสมองเสื่อม (น้อยกว่า 23 คะแนน)", tone: "bad" } : null },
   ] },
@@ -193,12 +172,9 @@ export const GUIDE: Record<Disc, [string, string][]> = {
   PT: [
     ["Barthel Index", "คะแนนเต็ม 100 · 0–20 ไม่สามารถปฏิบัติกิจวัตรประจำวันได้เลย · 25–45 สามารถปฏิบัติกิจวัตรประจำวันได้เล็กน้อย · 50–70 ได้ปานกลาง · 75–95 สามารถประกอบกิจวัตรประจำวันได้มาก · 100 สามารถประกอบกิจวัตรประจำวันได้ด้วยตนเองทั้งหมด"],
     ["MORSE", "0–24 ไม่มีความเสี่ยงที่จะล้ม · 25–50 มีความเสี่ยงที่จะหกล้มต่ำ · มากกว่า 50 มีความเสี่ยงที่จะหกล้มสูง"],
-    ["Berg Balance Scale", "0–20 เสี่ยงต่อการล้มมาก · 21–40 เสี่ยงต่อการล้มปานกลาง · 41–56 เสี่ยงต่อการล้มน้อย"],
     ["Timed Up and Go", "แบบฟอร์ม TUG: ผู้สูงอายุที่ใช้เวลาในการทดสอบมากกว่า 14 วินาที มีความเสี่ยงในการหกล้มสูง (Shumway-Cook et al., 2000) · ใน Sheet: ผู้สูงอายุที่อาศัยอยู่ในชุมชน > 13.5 · พักรักษาในโรงพยาบาล > 15 · ข้อสะโพกเสื่อม (> 6 เดือน) > 10 · โรคหลอดเลือดสมอง > 14 · ใช้เวลามากกว่า 30 วินาที มีความเสี่ยงล้ม (MDC = 4 วินาที)"],
     ["10 meters walk test", "ความเร็วเฉลี่ยตามอายุ 20–29 = 1.36–1.34 · 30–39 = 1.43–1.34 · 40–49 = 1.43–1.39 · 50–59 = 1.43–1.31 · 60–69 = 1.34–1.24 · 70–79 = 1.26–1.13 · 80–99 = 0.97–0.94 m/s · Household Ambulator < 0.40 · Limited Community Ambulator 0.40 ถึง < 0.80 · Community Ambulator ≥ 0.80 m/s (เปลี่ยนแปลงอย่างน้อย 0.1 m/s ถือว่ามีการเปลี่ยนแปลง)"],
     ["Modified Rivermead Mobility Index", "MDC = 4.5 คะแนน"],
-    ["Hoehn and Yahr", "บ่งบอกระดับของโรคพาร์กินสัน แบ่งเป็นระดับตั้งแต่ 0–5 โดยระยะ 0 เป็นระยะที่ไม่มีอาการแสดงของโรค และระยะ 5 เป็นระยะที่มีอาการของโรคมากที่สุด"],
-    ["ASIA Impairment Scale", "A = Complete · B = Sensory Incomplete · C = Motor Incomplete (less than half of key muscle functions below the single NLI have a muscle grade ≥ 3) · D = Motor Incomplete (at least half … grade ≥ 3) · E = Normal"],
     ["TMSE", "แบบฟอร์ม TMSE: มีภาวะสมองเสื่อม < 23 คะแนน · ใน Sheet: จุดตัด 23 จากเต็ม 30 · ไม่ได้เรียนหนังสือ ≤ 14 จาก 23 (ไม่ต้องทำข้อ 4, 9, 10) · เรียนระดับประถมศึกษา ≤ 17 จาก 30 · สูงกว่าประถมศึกษา ≤ 22 จาก 30"],
   ],
   OT: [

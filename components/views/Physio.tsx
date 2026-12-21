@@ -3,6 +3,7 @@ import { usePushRefresh } from "@/lib/pushRefresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DataTable, PageHeader, Section, Select, Tabs } from "@/components/ui";
 import CsvIcon from "@/components/CsvIcon";
+import { SearchSelect } from "@/components/SearchSelect";
 import { OptionSettings } from "@/components/OptionSettings";
 import PhysioAssign from "@/components/care/PhysioAssign";
 import PhysioHistoryModal from "@/components/care/PhysioHistoryModal";
@@ -81,7 +82,6 @@ export function Physio() {
   const cases = useMemo(() => d?.cases ?? [], [d]);
   const today = d?.date ? dowOf(d.date) : -1;
   const doneIds = new Set((d?.today ?? []).map((x) => x.course_id));
-  const open = cases.filter((c) => !c.therapist_id);
   const low = cases.filter((c) => leftOf(c) <= 2);
   const unpaid = cases.filter((c) => payOf(c) === "none");
   const tIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
@@ -108,9 +108,9 @@ export function Physio() {
     if (c && canAssign) { if (x.date >= (d?.date ?? "")) setSlot({ c, date: x.date }); else setPick(c); }
   };
   const todayIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
-  /** สถานะเคส (แยกจากใบแจ้งหนี้): ยังไม่มีผู้รับผิดชอบ / ใกล้หมด / อยู่ระหว่างคอร์ส */
-  const caseState = (c: PhysioCase) => !c.therapist_id ? "ยังไม่มีผู้รับผิดชอบ" : leftOf(c) <= 2 ? `ใกล้หมด · เหลือ ${leftOf(c)} ครั้ง` : "อยู่ระหว่างคอร์ส";
-  const statusOf = (c: PhysioCase) => payOf(c) === "none" ? "ยังไม่ออกใบแจ้งหนี้" : leftOf(c) <= 2 ? `ใกล้หมด (เหลือ ${leftOf(c)})` : !c.therapist_id ? "ยังไม่มีผู้รับผิดชอบ" : "อยู่ระหว่างคอร์ส";
+  /** สถานะเคส (แยกจากใบแจ้งหนี้): ใกล้หมด / อยู่ระหว่างคอร์ส · คอร์สเป็นงานของทีม ไม่มีการจ่ายเคสรายคน */
+  const caseState = (c: PhysioCase) => leftOf(c) <= 2 ? `ใกล้หมด · เหลือ ${leftOf(c)} ครั้ง` : "อยู่ระหว่างคอร์ส";
+  const statusOf = (c: PhysioCase) => payOf(c) === "none" ? "ยังไม่ออกใบแจ้งหนี้" : leftOf(c) <= 2 ? `ใกล้หมด (เหลือ ${leftOf(c)})` : "อยู่ระหว่างคอร์ส";
 
   const exportMonth = () => {
     downloadCsv(`ทีมฟื้นฟู-ผลงานเดือนนี้${br ? `-${br}` : ""}`, ["นักบำบัด / ผู้บันทึก", "จำนวนครั้งที่บันทึกเดือนนี้", "เคสที่รับผิดชอบ", "ชั่วโมงตามแผนต่อสัปดาห์"],
@@ -124,7 +124,7 @@ export function Physio() {
 
   return (
     <>
-      <PageHeader title="ตารางทีมฟื้นฟู" sub={canAssign ? "จ่ายเคสให้นักบำบัด · กดเคสในตารางเพื่อเปลี่ยนคน วัน หรือเวลา" : "เคสและตารางของนักบำบัด"}
+      <PageHeader title="ตารางทีมฟื้นฟู" sub={canAssign ? "คอร์สที่ซื้อแล้วเป็นงานของทีม · กดช่องว่างในตารางเพื่อลงนัดให้นักบำบัด" : "เคสและตารางของนักบำบัด"}
         actions={<>
           {canAssign && <button className="btn-soft" title="ย้ายเคสทั้งหมดของนักบำบัดคนหนึ่งไปให้อีกคน (ลา ลาออก ย้ายสาขา)" onClick={() => setMv(true)}>⇄ ย้ายเคส</button>}
           <button className="btn-soft" onClick={exportCases}><CsvIcon /> เคสทั้งหมด</button>
@@ -134,7 +134,7 @@ export function Physio() {
       {global && <div className="mb-4 max-w-xs"><Select aria-label="เลือกสาขา" placeholder="ทุกสาขา" options={branches} value={branch} onChange={setBranch} /></div>}
       {!d ? <p className="py-10 text-center text-sm text-gold-500">กำลังโหลด…</p> : <div className="space-y-5">
         <div className="pt-stats">
-          <div className={open.length ? "is-warn" : ""}><b>{open.length}</b><span>เคสยังไม่มีผู้รับผิดชอบ</span></div>
+          <div><b>{cases.filter((c) => leftOf(c) > 0).length}</b><span>คอร์สของทีมที่ยังเหลือครั้ง</span></div>
           <div className={low.length ? "is-warn" : ""}><b>{low.length}</b><span>คอร์สใกล้หมด (เหลือ ≤ 2) · แจ้งญาติ</span></div>
           <div className={unpaid.length ? "is-warn" : ""}><b>{unpaid.length}</b><span>คอร์สที่แคชเชียร์ยังไม่ออกใบแจ้งหนี้ · ทำได้แล้ว</span></div>
           <div className="is-good"><b>{d.today.length}<small> / {todayPlan.length}</small></b><span>ทำแล้ววันนี้ / ตามแผนวัน{DAY_FULL[today] ?? ""}</span></div>
@@ -147,15 +147,6 @@ export function Physio() {
         </div>
 
         {pg === "ตารางงานทีมฟื้นฟู" && <>
-        {open.length > 0 && <Section title={`ยังไม่มีผู้รับผิดชอบ (${open.length})`} sub={canAssign ? "เลือกนักบำบัด วัน และเวลา" : "รอผู้จัดการหรือฝ่ายขายจ่ายเคส"}>
-          <ul className="pt-open">{open.map((c) => (
-            <li key={c.id}>
-              <span><b>{c.resident_name}</b><small>{c.name} · เหลือ {leftOf(c)}/{c.total}{c.room ? ` · ห้อง ${c.room}` : ""}{!br ? ` · ${c.branch_name}` : ""}{payOf(c) === "none" ? " · ยังไม่ออกใบแจ้งหนี้" : ""}</small></span>
-              {canAssign && <button className="btn-primary !min-h-0 shrink-0 whitespace-nowrap !py-1.5" onClick={() => setPick(c)}>จ่ายเคส</button>}
-            </li>
-          ))}</ul>
-        </Section>}
-
         <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · กดค้างที่นัดแล้วลากเพื่อย้ายวันหรือเวลา · กดนัดเพื่อดูรายละเอียด เปลี่ยนคน หรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>
           <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set(rows.map((r) => r.id)) : null}
             onAdd={(date, time) => setBook({ mode: "add", date, time })}
@@ -189,8 +180,8 @@ export function Physio() {
                 <span className="is-done"><b>{doneN}</b> ทำแล้ว</span>
                 <span className={missN ? "is-miss" : ""}><b>{missN}</b> ไม่ได้ทำ / ไม่บันทึก</span>
                 <span><b>{pct === null ? "-" : `${pct}%`}</b> ทำตามนัด</span>
-                <select aria-label="นักบำบัด" value={trkWho} onChange={(e) => setTrkWho(e.target.value)} className="!w-auto"><option value="">นักบำบัดทุกคน</option>{rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
-                <select aria-label="ผู้รับบริการ" value={trkRes} onChange={(e) => setTrkRes(e.target.value)} className="!w-auto"><option value="">ผู้รับบริการทุกคน</option>{resNames.map((n) => <option key={n} value={n}>{n}</option>)}</select>
+                <span className="pc-pick"><SearchSelect ariaLabel="นักบำบัด" placeholder="นักบำบัดทุกคน · พิมพ์ค้นหา" value={trkWho} onChange={setTrkWho} items={rows.map((r) => ({ value: r.id, label: r.name }))} /></span>
+                <span className="pc-pick"><SearchSelect ariaLabel="ผู้รับบริการ" placeholder="ผู้รับบริการทุกคน · พิมพ์ค้นหา" value={trkRes} onChange={setTrkRes} items={resNames.map((n) => ({ value: n, label: n }))} /></span>
                 <select aria-label="สถานะ" value={trkSt} onChange={(e) => setTrkSt(e.target.value)} className="!w-auto"><option value="">ทุกสถานะ</option>{(Object.keys(TRACK_TEXT) as TrackStatus[]).map((k) => <option key={k} value={k}>{TRACK_TEXT[k]}</option>)}</select>
               </div>
               <DataTable search={false} columns={["วันที่", "เวลา", "ผู้รับบริการ", "นักบำบัด", "สถานะ", "ผู้บันทึก"]}

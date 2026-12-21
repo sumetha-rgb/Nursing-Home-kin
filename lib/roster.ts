@@ -33,7 +33,8 @@ export const assignBulk = (items: { staffId: string; date: string; shifts: strin
 
 /** ตารางเวรของ KIN HR (แสดงตรง ๆ ในหน้าตารางเวร · lib/hrSync hrRoster) · cells = วันที่ → id กะ · offs = คำขอหยุด ดำ/เทา */
 export type HrShift = { id: number; label: string; name: string; time: string; tone: "amber" | "violet" | "sky" | "emerald" };
-export type HrRow = { id: number; name: string; sub: string; dept: string | null; email: string | null; cells: Record<string, number>; offs: Record<string, "must" | "prefer"> };
+export type HrRow = { id: number; name: string; sub: string; dept: string | null; email: string | null; cells: Record<string, number>; offs: Record<string, "must" | "prefer">;
+  /** ทำงานได้ทั้ง 2 ฝ่าย (ติ๊กใน KIN HR): อยู่ทั้งตารางการพยาบาลและตารางกายภาพ */ dual?: boolean };
 export type HrRoster = { shifts: HrShift[]; rows: HrRow[]; holidays: Record<string, string>; branch: string | null; syncError: string | null };
 export const fetchHrRoster = (from: string, to: string, branch?: string) => call<HrRoster>(`/api/roster?op=hr_roster&from=${from}&to=${to}${branch ? `&branch=${encodeURIComponent(branch)}` : ""}`);
 /** หน้าจัดตารางเวรของ KIN HR (แก้เวรที่นี่) */

@@ -11,7 +11,7 @@ import { RESIDENTS } from "@/lib/mock";
 import { syncPackageCourses, voidQuery } from "@/lib/physioPackages";
 import { DEFAULT_SHIFT } from "@/lib/shifts";
 import { shiftCfgs } from "@/lib/shiftsServer";
-import { isTherapist, seesAllBranches, type SessionUser } from "@/lib/roles";
+import { rehabOnly, seesAllBranches, type SessionUser } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -238,7 +238,7 @@ async function list(key: string, s: Spec, branch: string | null, me?: SessionUse
   ]);
   let items = rows.map((r) => rowToItem(s, r));
   // นักบำบัด: งานประจำวันเห็นเฉพาะงานที่ระบุชื่อตัวเอง (ไม่เห็นงานดูแลผู้รับบริการคนอื่นในสาขา)
-  if (isTherapist(me?.role) && key.startsWith("daily-")) {
+  if (me && rehabOnly(me) && key.startsWith("daily-")) {
     const ai = s.cols.findIndex((c) => c.col === "assignee");
     items = items.filter((it) => String(values(s, it.data)[ai] ?? "") === me.name);
   }

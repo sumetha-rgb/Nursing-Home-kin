@@ -160,10 +160,7 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
         WHERE (SELECT count(DISTINCT shift) FROM staff_shifts s WHERE s.branch_name = b.name AND s.shift_date = d::date) < 2) x`), (v) => { out.rosterGap = v[0]; });
   }
   if (physio) {
-    // คอร์สทีมฟื้นฟูที่ยังเหลือครั้ง แต่ยังไม่มีผู้รับผิดชอบ (ทีมฟื้นฟู) (ทำได้ทันทีหลังซื้อ ไม่ต้องรอใบแจ้งหนี้)
-    job(() => q(`SELECT c.resident_name AS name FROM physio_courses c LEFT JOIN residents r ON r.id = c.resident_id
-        WHERE c.used < c.total AND c.therapist_id IS NULL AND coalesce(r.status, '') NOT LIKE 'ย้ายออก%' ${w("c.branch_name")}
-        ORDER BY c.created_at LIMIT 50`), (v) => { out.physioOpen = v; });
+    // คอร์สทีมฟื้นฟูเป็นงานของทีม (ไม่มีการจ่ายเคสรายคน) · ไม่มีรายการ เคสรอจ่าย แล้ว
     // เมื่อวานมีนัดตามแผน แต่ไม่มีบันทึกการฟื้นฟูของคอร์สนั้น (เกณฑ์เดียวกับหน้าติดตามการส่งงาน: นับตั้งแต่วันจ่ายเคส/แก้แผนล่าสุด · แก้แผนวันนี้ = ไม่นับ)
     job(() => q(`SELECT c.resident_name AS name, coalesce(c.plan_slots->'date'->((${TODAY} - 1)::text)->>'name', c.plan_slots->'dow'->(extract(dow FROM ${TODAY} - 1)::int::text)->>'name', c.therapist_name, '-') AS who FROM physio_courses c LEFT JOIN residents r ON r.id = c.resident_id
         WHERE c.therapist_id IS NOT NULL AND c.used < c.total AND coalesce(r.status, '') NOT LIKE 'ย้ายออก%' ${w("c.branch_name")}

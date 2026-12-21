@@ -7,7 +7,7 @@ import Login from "@/components/Login";
 import AppSwitcher from "@/components/AppSwitcher";
 import PasswordDialog from "@/components/PasswordDialog";
 import { useSession, SessionUser } from "@/lib/session";
-import { isTherapist, ROLE_INFO, type Role } from "@/lib/roles";
+import { isTherapist, rehabOnly, ROLE_INFO, type Role } from "@/lib/roles";
 import { apptIso, upcomingAppts } from "@/lib/appointments";
 import CashierOnly from "@/components/CashierOnly";
 import { can, canNurseNote } from "@/lib/perms";
@@ -77,7 +77,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
 const PHYSIO_TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "ptoday", label: "วันนี้", icon: "pulse" },
   { id: "pweek", label: "ตาราง", icon: "calendar" },
-  { id: "pcases", label: "เคสของฉัน", icon: "user" },
+  { id: "pcases", label: "ผู้รับบริการ", icon: "user" },
   { id: "tasks", label: "งานอื่น", icon: "check" },
   { id: "perf", label: "ฉัน", icon: "me" },
 ];
@@ -172,9 +172,18 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
     : hidden.includes("kin-push-hide") ? null
     : push.state === "off" ? "enable" : push.state === "denied" ? "denied" : null;
   // นักบำบัดเปิดแอปมาเจอคิวทีมฟื้นฟูวันนี้ · ตำแหน่งอื่นเจองานวันนี้
-  const physio = isTherapist(user.role);
+  // ทำงานได้ทั้ง 2 ฝ่าย (ติ๊กใน KIN HR): สลับ งานพยาบาล / ทีมฟื้นฟู ที่แถบบนสุด · จำค่าที่เลือกไว้ในเครื่อง
+  const dual = !!user.dual;
+  const [side, setSide] = useState<"nurse" | "rehab">(isTherapist(user.role) ? "rehab" : "nurse");
+  const physio = dual ? side === "rehab" : isTherapist(user.role);
   const tabs = physio ? PHYSIO_TABS : TABS;
   const [tab, setTab] = useState<Tab>(physio ? "ptoday" : "tasks");
+  const sideKey = `kin.app.side.${user.id}`;
+  const pickSide = (v: "nurse" | "rehab") => { setSide(v); setTab(v === "rehab" ? "ptoday" : "tasks"); try { localStorage.setItem(sideKey, v); } catch {} };
+  useEffect(() => {
+    if (!dual) return;
+    try { const v = localStorage.getItem(sideKey); if ((v === "nurse" || v === "rehab") && v !== side) { setSide(v); setTab(v === "rehab" ? "ptoday" : "tasks"); } } catch {}
+  }, [dual]); // eslint-disable-line react-hooks/exhaustive-deps
   // เปลี่ยนแท็บ: เนื้อหาค่อย ๆ ขึ้น (ไม่โผล่ทั้งก้อน)
   const mainRef = useRef<HTMLElement>(null), firstTab = useRef(true);
   useEffect(() => {
@@ -257,7 +266,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   type Fac = { id: string; name: string; category: string | null; schedule: string; instruction?: string | null; manual: boolean; assignee: string | null; done: boolean; late: boolean; last: { id: string; by: string; at: string; note: string | null } | null };
   const [fac, setFac] = useState<Fac[]>([]);
   // นักบำบัด: เห็นเฉพาะงานส่วนกลางที่ระบุชื่อตัวเอง (งานส่วนกลางทั่วไปเป็นของทีมดูแล)
-  const loadFac = () => { fetch("/api/care?op=facility&mine=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(isTherapist(user.role) ? (d.items as Fac[]).filter((x) => x.assignee === user.name) : d.items)).catch(() => {}); };
+  const loadFac = () => { fetch("/api/care?op=facility&mine=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setFac(rehabOnly(user) ? (d.items as Fac[]).filter((x) => x.assignee === user.name) : d.items)).catch(() => {}); };
   usePoll(loadFac, 60_000);
   const [facPick, setFacPick] = useState<Fac | null>(null);
   const [facBusy, setFacBusy] = useState(false);
@@ -561,6 +570,13 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         )}
         <div className="absolute inset-x-0 top-full"><OfflineBar /></div>
       </header>
+      {dual && (
+        <div className="ka-side" role="radiogroup" aria-label="เลือกงาน">
+          {([["nurse", "check", "งานพยาบาล"], ["rehab", "pulse", "ทีมฟื้นฟู"]] as const).map(([v, ic, t]) => (
+            <button key={v} type="button" role="radio" aria-checked={side === v} className={side === v ? "is-on" : ""} onClick={() => pickSide(v)}><Icon name={ic} className="h-4 w-4" />{t}</button>
+          ))}
+        </div>
+      )}
 
       <main ref={mainRef} className="space-y-4 px-4 py-5" style={big ? { zoom: 1.12 } : undefined}>
         <BranchNotice user={user} />
@@ -804,7 +820,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         {/* ให้ยา: ไม่มีจัดซอง/QA แล้ว · ยาตามมื้อของทุกคน กดให้ยาทีละคน (แบบผสม) · บันทึกเป็นการเบิกชุดเดียวกับ KINmed */}
         {tab === "meds" && <GiveMeds drugs={drugs} people={RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "") }))} stockLink={can(user, "app.pharmacy")} />}
 
-        {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} />}
+        {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} />}
 
         {/* ผู้รับบริการ (แบบใหม่): แถวละคน จัดกลุ่มตามห้อง · ป้ายสถานะสั้น 1–3 อัน · กดแถว = หน้ารายคน */}
         {tab === "residents" && (() => {

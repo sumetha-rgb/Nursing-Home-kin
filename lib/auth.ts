@@ -3,8 +3,12 @@ import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "no
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "./db";
-import { seesAllBranches, ROLES, Role, SessionUser } from "./roles";
-import { permsFor } from "./perms";
+import { seesAllBranches, ROLES, Role, SessionUser, isTherapist, THERAPIST_ROLES, NURSE_TEAM_ROLES } from "./roles";
+import { permsFor, ROLE_PERMS, type Perm } from "./perms";
+import { hrDualEmails } from "./hrSync";
+
+/** ตำแหน่งที่ติ๊ก 2 ฝ่ายได้ (KIN HR): ทีมพยาบาล + ทีมฟื้นฟู */
+const DUAL_ROLES: Role[] = [...NURSE_TEAM_ROLES, "Head Nurse", ...THERAPIST_ROLES];
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 export const COOKIE = "kin_session";
@@ -66,6 +70,11 @@ export async function currentUser(req: NextRequest): Promise<SessionUser | null>
     WHERE s.id = ${tokenId(token)} AND s.expires_at > now() AND u.status = 'ทำงาน'`;
   if (!u || !ROLES.includes(u.access_level as Role)) return null;
   const me: SessionUser = { id: u.id, name: u.full_name, email: u.email, role: u.access_level as Role, branch: u.branch_name ?? "", perms: permsFor(u.access_level as Role, u.permissions, u.role_perms) };
+  // ทำงานได้ทั้ง 2 ฝ่าย (ติ๊กใน KIN HR · จับคู่อีเมล): นักบำบัดได้สิทธิ์งานพยาบาลแบบผู้ช่วยพยาบาล · พยาบาลได้สิทธิ์บันทึกการฟื้นฟู
+  if (DUAL_ROLES.includes(me.role) && me.email && (await hrDualEmails()).has(me.email.trim().toLowerCase())) {
+    me.dual = true;
+    me.perms = [...new Set([...(me.perms ?? []), ...(isTherapist(me.role) ? ROLE_PERMS["Nurse Aide"] : ["physio.record" as Perm])])];
+  }
   // ผู้บริหารเลือก "ดูในฐานะสาขา": ทุก API เห็นและบันทึกเหมือนผู้จัดการสาขานั้น (ตรวจชื่อสาขาตอนตั้งค่าแล้ว) · สิทธิ์เมนูคงเดิม
   const view = me.role === "Global Admin" ? unpackView(req.cookies.get(VIEW_COOKIE)?.value ?? "") : "";
   return view ? { ...me, role: "Branch Admin", branch: view, viewAs: "Global Admin" } : me;

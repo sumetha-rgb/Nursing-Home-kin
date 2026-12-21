@@ -7,10 +7,10 @@ import type { HrRoster as Data, HrRow, HrShift } from "@/lib/roster";
  * ตารางเวรจาก KIN HR (ดูอย่างเดียว · 8 ธ.ค. 2569) หน้าตาเดียวกับ KIN HR
  *  ชื่อพนักงาน รหัสเวร สี วันหยุดนักขัตฤกษ์ และคำขอหยุด (จุดดำ/เทา) มาจาก KIN HR ทั้งหมด · จัดหรือย้ายเวรที่ KIN HR แล้วหน้านี้อัปเดตตาม
  *  คอม: ตารางทั้งรอบ (คน × วัน) · มือถือ: เลือกวัน แล้วดูว่าใครขึ้นเวรไหน (จัดกลุ่มตามเวร)
- *  ตัวกรอง (21 ธ.ค. 2569): ทั้งหมด / การพยาบาล / วิชาชีพ ตามแผนกใน KIN HR · ทั้งหมด = ตารางแยก 2 กลุ่มในหน้าเดียว · จำค่าที่เลือกไว้ในเครื่อง
+ *  ตัวกรอง (21 ธ.ค. 2569): ทั้งหมด / ตารางการพยาบาล / ตารางกายภาพ ตามแผนกใน KIN HR · ติ๊ก ทำงานได้ทั้ง 2 ฝ่าย = อยู่ทั้งสองตาราง · ทั้งหมด = ตารางแยก 2 กลุ่มในหน้าเดียว · จำค่าที่เลือกไว้ในเครื่อง
  */
 type Group = "all" | "nurse" | "pro";
-const GROUP_TH: Record<Exclude<Group, "all">, string> = { nurse: "การพยาบาล", pro: "วิชาชีพ" };
+const GROUP_TH: Record<Exclude<Group, "all">, string> = { nurse: "ตารางการพยาบาล", pro: "ตารางกายภาพ" };
 /** กลุ่มของพนักงาน: แผนกการพยาบาล = พยาบาล · แผนกวิชาชีพ/ทีมฟื้นฟู (กายภาพ กิจกรรมบำบัด ฯลฯ) = วิชาชีพ · ไม่รู้แผนก = พยาบาล
  *  ดูแผนกก่อน เพราะตำแหน่ง "พยาบาลวิชาชีพ" มีคำว่า วิชาชีพ แต่อยู่ฝ่ายการพยาบาล */
 const groupOf = (r: HrRow): Exclude<Group, "all"> => {
@@ -18,6 +18,8 @@ const groupOf = (r: HrRow): Exclude<Group, "all"> => {
   if (/พยาบาล/.test(d)) return "nurse";
   return /วิชาชีพ|กายภาพ|ฟื้นฟู|กิจกรรมบำบัด|แก้ไขการพูด|แผนจีน|การกีฬา/.test(d) || (!d && /กายภาพ|ฟื้นฟู|กิจกรรมบำบัด/.test(r.sub)) ? "pro" : "nurse";
 };
+/** อยู่ในตารางนี้ไหม · ติ๊ก "ทำงานได้ทั้ง 2 ฝ่าย" ใน KIN HR = อยู่ทั้งสองตาราง */
+const inGroup = (r: HrRow, grp: Exclude<Group, "all">) => r.dual || groupOf(r) === grp;
 const GROUP_KEY = "kin.roster.group";
 const TONE: Record<HrShift["tone"] | "off", string> = {
   amber: "bg-amber-100 text-amber-900", violet: "bg-violet-100 text-violet-800", sky: "bg-sky-100 text-sky-800", emerald: "bg-emerald-100 text-emerald-800", off: "bg-stone-100 text-stone-500",
@@ -32,17 +34,20 @@ export function HrRoster({ data, dates, today }: { data: Data; dates: string[]; 
   const [group, setGroup] = useState<Group>("all");
   useEffect(() => { try { const v = window.localStorage.getItem(GROUP_KEY); if (v === "nurse" || v === "pro") setGroup(v); } catch { /* เครื่องไม่ให้อ่าน */ } }, []);
   const pick = (g: Group) => { setGroup(g); try { window.localStorage.setItem(GROUP_KEY, g); } catch { /* เครื่องไม่ให้เก็บ */ } };
-  const counts = { nurse: data.rows.filter((r) => groupOf(r) === "nurse").length, pro: data.rows.filter((r) => groupOf(r) === "pro").length };
+  const counts = { nurse: data.rows.filter((r) => inGroup(r, "nurse")).length, pro: data.rows.filter((r) => inGroup(r, "pro")).length };
   // มีกลุ่มเดียวในสาขา = ไม่ต้องกรอง
   const both = counts.nurse > 0 && counts.pro > 0;
   const g: Group = both ? group : "all";
-  // ทั้งหมด: เรียงพยาบาลก่อน แล้ววิชาชีพ (ลำดับในกลุ่มตาม KIN HR)
-  const rows = g === "all" ? [...data.rows.filter((r) => groupOf(r) === "nurse"), ...data.rows.filter((r) => groupOf(r) === "pro")] : data.rows.filter((r) => groupOf(r) === g);
+  // ทั้งหมด: ตารางการพยาบาลก่อน แล้วตารางกายภาพ (ลำดับในกลุ่มตาม KIN HR) · คนที่ทำ 2 ฝ่ายอยู่ทั้งสองกลุ่ม
+  const tag = (grp: Exclude<Group, "all">) => data.rows.filter((r) => inGroup(r, grp)).map((r) => ({ ...r, _g: grp }));
+  const rows = g === "all" ? (both ? [...tag("nurse"), ...tag("pro")] : data.rows.map((r) => ({ ...r, _g: groupOf(r) }))) : tag(g);
+  // นับคน/เวรรายวัน และมุมมองมือถือ: คนที่อยู่ 2 ตาราง นับครั้งเดียว
+  const uniq = rows.filter((r, i) => rows.findIndex((x) => x.id === r.id) === i);
   const tabs = [`ทั้งหมด ${data.rows.length}`, `${GROUP_TH.nurse} ${counts.nurse}`, `${GROUP_TH.pro} ${counts.pro}`];
   const tabKeys: Group[] = ["all", "nurse", "pro"];
   const shiftOf = (r: (typeof rows)[number], d: string) => (r.cells[d] ? byId.get(r.cells[d]) ?? null : null);
-  const perDay = dates.map((d) => rows.filter((r) => shiftOf(r, d)).length);
-  const offDay = dates.map((d) => rows.filter((r) => r.offs[d]).length);
+  const perDay = dates.map((d) => uniq.filter((r) => shiftOf(r, d)).length);
+  const offDay = dates.map((d) => uniq.filter((r) => r.offs[d]).length);
   const [mDay, setMDay] = useState(dates.includes(today) ? today : dates[0]);
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => { strip.current?.querySelector<HTMLElement>("[data-selected]")?.scrollIntoView({ inline: "center", block: "nearest" }); }, [mDay]);
@@ -53,11 +58,11 @@ export function HrRoster({ data, dates, today }: { data: Data; dates: string[]; 
 
   // มือถือ: ใครขึ้นเวรวันนั้น จัดกลุ่มตามเวร
   const md = dates.includes(mDay) ? mDay : dates[0];
-  const groups = used.map((s) => ({ s, people: rows.filter((r) => r.cells[md] === s.id) })).filter((g) => g.people.length);
-  const off = rows.filter((r) => !shiftOf(r, md));
+  const groups = used.map((s) => ({ s, people: uniq.filter((r) => r.cells[md] === s.id) })).filter((g) => g.people.length);
+  const off = uniq.filter((r) => !shiftOf(r, md));
 
   /** หัวกลุ่มในตาราง (โหมดทั้งหมด) แสดงก่อนคนแรกของแต่ละกลุ่ม */
-  const headAt = (i: number) => g === "all" && both && (i === 0 || groupOf(rows[i - 1]) !== groupOf(rows[i])) ? groupOf(rows[i]) : null;
+  const headAt = (i: number) => g === "all" && both && (i === 0 || rows[i - 1]._g !== rows[i]._g) ? rows[i]._g : null;
 
   return (
     <div>
@@ -122,7 +127,7 @@ export function HrRoster({ data, dates, today }: { data: Data; dates: string[]; 
               head && <tr key={`h-${head}`} className="border-t-2 border-cream-300 bg-cream-100/70">
                 <td colSpan={dates.length + 2} className="sticky left-0 px-3 py-1.5 text-[11px] font-semibold text-gold-800">{GROUP_TH[head]} <span className="font-normal text-gold-500">· {counts[head]} คน</span></td>
               </tr>,
-              <tr key={r.id} className="border-t border-cream-200">
+              <tr key={`${r._g}-${r.id}`} className="border-t border-cream-200">
                 <td className="sticky left-0 z-10 truncate bg-white px-3 py-1.5">
                   <span className="block truncate font-medium text-gold-900" title={r.name}>{r.name}</span>
                   <span className="block truncate text-[10px] text-gold-500">{r.sub}</span>

@@ -82,11 +82,21 @@ export type PlanSlots = { dow?: Record<string, Slot>; date?: Record<string, Slot
   add?: string[];
   /** เวลานัดเฉพาะวัน (HH:MM) · ไม่มี = plan_time */
   at?: Record<string, string>;
+  /** ห้องที่ทำประจำคอร์ส (บนห้อง · ห้อง OT ชั้น 2 · ห้องธาราบำบัด …) แบบตารางทีมใน Google Sheet */
+  place?: string;
+  /** ห้องที่ทำเฉพาะวัน (วันที่ → ห้อง) · ไม่มี = place */
+  placeAt?: Record<string, string>;
+  /** หมายเหตุเฉพาะนัด (วันที่ → ข้อความ) เช่น ญาติมาด้วย · ใส่ splint */
+  memo?: Record<string, string>;
   /** ทีมประจำเคส (รวมผู้รับผิดชอบหลัก) · ผู้จัดการ/ฝ่ายขายส่งใครในทีมไปแต่ละนัดก็ได้ · คนในทีมเห็นเคสและประวัติ */
   team?: Slot[] };
 type SlotCase = { therapist_id: string | null; therapist_name: string | null; plan_slots?: PlanSlots | null };
 /** เวลานัดของวันที่ date (ย้ายเวลาเฉพาะวัน > เวลาตามแผน) */
 export const timeOn = (c: { plan_time: string | null; plan_slots?: PlanSlots | null }, date: string) => c.plan_slots?.at?.[date] ?? c.plan_time ?? "";
+/** ห้องที่ทำนัดวันที่ date (เฉพาะวัน > ประจำคอร์ส) */
+export const placeOn = (c: { plan_slots?: PlanSlots | null } | null | undefined, date: string) => c?.plan_slots?.placeAt?.[date] ?? c?.plan_slots?.place ?? "";
+/** ห้องที่ใช้บ่อย (ตัวเลือกในหน้าต่างนัด · พิมพ์เองได้) */
+export const PLACES = ["บนห้อง", "ห้องกายภาพ", "ห้อง OT ชั้น 2", "ห้องธาราบำบัด", "ห้อง TMS ชั้น 2"];
 /** plan_slots ที่เอาช่องว่างออก (เก็บทุกช่องที่มี · ใช้ตอนแก้ทีละส่วน) */
 export function packSlots(s: PlanSlots): PlanSlots | null {
   const o: Record<string, unknown> = {};
@@ -161,7 +171,8 @@ export type TrackStatus = "done" | "missed" | "noRecord" | "live" | "todo" | "pl
 export const TRACK_TEXT: Record<TrackStatus, string> = { done: "ทำแล้ว", missed: "ไม่ได้ทำ", noRecord: "เช็คอินแล้ว ไม่บันทึก", live: "กำลังทำ (เช็คอินแล้ว)", todo: "รอทำวันนี้", planned: "นัดไว้" };
 export type TrackRow = { date: string; time: string; resident: string; therapist: string; therapistId: string | null; status: TrackStatus; at?: string; author?: string; caseId: string | null;
   /** นัดนี้มีคนทำแทน (เฉพาะวัน) */ cover?: boolean;
-  /** นักบำบัดขอคนแทนนัดนี้ (เหตุผล) */ req?: string };
+  /** นักบำบัดขอคนแทนนัดนี้ (เหตุผล) */ req?: string;
+  /** ครั้งที่ของคอร์ส (นัดข้างหน้า = ตามลำดับนัด · ทำแล้ว = นับจากบันทึก) · ไม่ทราบ = ไม่มี */ n?: number };
 /**
  * นัดทุกนัดในช่วง from–to พร้อมสถานะ · วันที่ผ่านมา: ตามแผนตั้งแต่วันจ่ายเคส (เทียบบันทึกจริง) · วันนี้/ข้างหน้า: ตามแผนจนครบคอร์ส
  *  บันทึกทุกครั้งนับเป็น "ทำแล้ว" (รวมที่ไม่ตรงวันนัด) · ประวัติทุกบันทึกจึงอยู่ในรายการนี้
@@ -184,13 +195,17 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
       if (doneToday && onDate(s, today) && today >= from) dates.add(today);
       for (const p of projectDates(c, today, doneToday)) if (p.date >= from && p.date <= to) dates.add(p.date);
     }
+    // ครั้งที่: นัดข้างหน้า = ลำดับจาก projectDates · ทำแล้ว = ครั้งที่ใช้ทั้งหมด − บันทึกที่ทำหลังจากนั้น
+    const pn = new Map(to >= today ? projectDates(c, today, (d.log ?? []).some((r) => r.course_id === c.id && r.date === today)).map((p) => [p.date, p.n]) : []);
+    const mine = (d.log ?? []).filter((r) => r.course_id === c.id);
     for (const date of [...dates].sort()) {
       const rec = recs.find((r) => r.course_id === c.id && r.date === date && !used.has(r.id));
       if (rec) used.add(rec.id);
+      const n = rec ? c.used - mine.filter((r) => r.date > rec.date || (r.date === rec.date && r.at > rec.at)).length : pn.get(date);
       const stale = (d.stale ?? []).find((v) => v.course_id === c.id && v.date === date);
       const status: TrackStatus = rec ? "done" : date < today ? (stale ? "noRecord" : "missed") : date === today ? (live.has(c.id) ? "live" : "todo") : "planned";
       const w = whoOn(c, date);
-      rows.push({ date, time: rec?.at ?? timeOn(c, date), resident: c.resident_name, therapist: rec ? rec.author ?? "-" : w?.name ?? "-", therapistId: rec ? recBy(d, rec) : w?.id ?? null, status, cover: !rec && !!c.plan_slots?.date?.[date], req: rec ? undefined : c.plan_slots?.req?.[date]?.reason, at: rec?.at ?? stale?.at, author: rec?.author ?? undefined, caseId: c.id });
+      rows.push({ date, time: rec?.at ?? timeOn(c, date), resident: c.resident_name, therapist: rec ? rec.author ?? "-" : w?.name ?? "-", therapistId: rec ? recBy(d, rec) : w?.id ?? null, status, cover: !rec && !!c.plan_slots?.date?.[date], req: rec ? undefined : c.plan_slots?.req?.[date]?.reason, at: rec?.at ?? stale?.at, author: rec?.author ?? undefined, caseId: c.id, n: n && n > 0 ? n : undefined });
     }
   }
   for (const r of recs) if (!used.has(r.id)) {
