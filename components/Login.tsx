@@ -4,14 +4,14 @@ import { useBranchNames } from "@/lib/branches";
 import Image from "next/image";
 import Icon from "./Icon";
 import { api, SessionUser } from "@/lib/session";
-import { DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_INFO, ROLES, Role, SHOW_DEMO } from "@/lib/roles";
+import { BRANCH_ROLES, DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_INFO, ROLES, Role, SHOW_DEMO } from "@/lib/roles";
 import { permsFor } from "@/lib/perms";
 import { APP_ORDER, APPS, AppId, appAt, appsFor, autoApp, isPhone, openApp, rememberApp, setHint, suggestedApp } from "@/lib/apps";
 import { Modal, Tabs } from "./ui";
 import { thDateText } from "@/lib/servicePeriod";
 import { usePwa } from "./Pwa";
 
-const ROLE_ICON: Record<Role, string> = { "Global Admin": "grid", "Branch Admin": "building", "Head Nurse": "pill", Cashier: "receipt", Finance: "chart", Physio: "pulse", OT: "walk", Speech: "walk", TCM: "walk", "Sports Sci": "walk", Nurse: "heart", "Nurse Aide": "user" };
+const ROLE_ICON: Record<Role, string> = { "Global Admin": "grid", "Branch Admin": "building", "Head Nurse": "pill", Cashier: "receipt", Finance: "chart", Physio: "pulse", "Physio Aide": "pulse", OT: "walk", Speech: "walk", TCM: "walk", "Sports Sci": "walk", Nurse: "heart", "Nurse Aide": "user" };
 /** ขั้นตอนสมัครใช้งาน (ลำดับจริง) */
 const STEPS: [string, string][] = [["กรอกข้อมูลสมัคร", "ชื่อ อีเมล สาขา และตั้งรหัสผ่าน"], ["ผู้จัดการสาขาอนุมัติ", "ตรวจชื่อ และกำหนดตำแหน่งให้ตรงงาน"], ["เข้าสู่ระบบได้", "ใช้อีเมลและรหัสผ่านที่ตั้งไว้"]];
 /** "2026-11-12 14:20" → "12 พ.ย. 14:20" */
@@ -54,7 +54,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
   const [error, setError] = useState("");
   const [forgot, setForgot] = useState(false);
   const [waiting, setWaiting] = useState<{ name: string; branch: string; since: string } | null>(null);
-  const [sent, setSent] = useState<{ name: string; email: string; branch: string; at: string } | null>(null);
+  const [sent, setSent] = useState<{ name: string; email: string; branch: string; role: string; at: string } | null>(null);
   const [picker, setPicker] = useState<SessionUser | null>(null);
   /** บัญชีทดลองที่เปิดดู (อีเมล) · ปุ่มตามตำแหน่ง = บัญชีแรกของตำแหน่งนั้น */
   const [demoEmail, setDemoEmail] = useState<string | null>(null);
@@ -63,7 +63,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
   const demo: Role | null = demoAcc?.role ?? null;
   const setDemo = (v: null) => setDemoEmail(v);
   const demoOf = (role: Role) => DEMO_ACCOUNTS.find((d) => d.role === role && !d.label);
-  const [f, setF] = useState({ name: "", email: "", password: "", confirm: "", branch: "" });
+  const [f, setF] = useState({ name: "", email: "", password: "", confirm: "", branch: "", role: "" });
   const [trap, setTrap] = useState(""); // ช่องกับดักบอทของฟอร์มสมัคร (คนมองไม่เห็น)
   // จดจำฉันไว้: อยู่ในระบบ 30 วัน + จำอีเมลไว้ให้ · รหัสผ่านให้เบราว์เซอร์เป็นคนจำ (ระบบไม่เก็บรหัสผ่านในเครื่อง)
   const [remember, setRemember] = useState(true);
@@ -107,13 +107,14 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (view === "login") return login(f.email, f.password);
+    if (!f.role) return setError("กรุณาเลือกตำแหน่ง");
     if (f.password !== f.confirm) return setError("รหัสผ่านทั้งสองช่องไม่ตรงกัน");
     setBusy(true); setError("");
     try {
-      const r = await api.register({ name: f.name, email: f.email, password: f.password, branch: f.branch, website: trap });
+      const r = await api.register({ name: f.name, email: f.email, password: f.password, branch: f.branch, role: f.role, website: trap });
       if (!r.pending && r.user) return route(r.user);
       const now = new Date(Date.now() + 7 * 36e5).toISOString();
-      setSent({ name: f.name.trim(), email: f.email.trim(), branch: f.branch, at: sentAt(`${now.slice(0, 10)} ${now.slice(11, 16)}`) });
+      setSent({ name: f.name.trim(), email: f.email.trim(), branch: f.branch, role: f.role, at: sentAt(`${now.slice(0, 10)} ${now.slice(11, 16)}`) });
       setF({ ...f, password: "", confirm: "" });
       switchView("sent");
     } catch (err) { setError((err as Error).message); }
@@ -170,6 +171,7 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
         <div><dt>ชื่อ</dt><dd>{sent.name}</dd></div>
         <div><dt>อีเมลที่ใช้เข้าสู่ระบบ</dt><dd>{sent.email}</dd></div>
         <div><dt>สาขา</dt><dd>{sent.branch}</dd></div>
+        {sent.role && <div><dt>ตำแหน่ง</dt><dd>{ROLE_INFO[sent.role as Role]?.th ?? sent.role}</dd></div>}
       </dl>
       <p className="auth-help">ระบบแจ้งเตือนผู้จัดการสาขาให้แล้ว ผู้จัดการเห็นคำขอที่เมนู <b>ทีมและสิทธิ์การใช้งาน</b> สถานะ &quot;รออนุมัติ&quot;</p>
       <button type="button" className="btn-primary auth-submit !justify-center" onClick={() => { setF((x) => ({ ...x, email: sent.email })); switchView("login"); }}>กลับไปหน้าเข้าสู่ระบบ</button>
@@ -184,13 +186,14 @@ export default function Login({ onLogin, staff = false }: { onLogin: (u: Session
         <div className="mt-4"><label className="label" htmlFor="reg-name">ชื่อ-นามสกุล</label><div className="input-with-icon"><Icon name="user" /><input id="reg-name" value={f.name} onChange={set("name")} placeholder="เช่น สมหญิง ใจดี" autoComplete="name" required /></div></div>
         <div className="mt-4"><label className="label" htmlFor="reg-email">อีเมล</label><div className="input-with-icon"><Icon name="mail" /><input id="reg-email" type="email" value={f.email} onChange={set("email")} placeholder="name@kinhomecare.com" autoComplete="email" required /></div><p className="auth-help">ใช้อีเมลนี้เข้าสู่ระบบทุกครั้ง</p></div>
         <div className="mt-4"><label className="label" htmlFor="reg-branch">สาขาที่ปฏิบัติงาน</label><select id="reg-branch" value={f.branch} onChange={set("branch")} required><option value="">-- เลือกสาขา --</option>{branchNames.map((b) => <option key={b}>{b}</option>)}</select><p className="auth-help">ผู้จัดการสาขานี้จะเป็นคนอนุมัติ</p></div>
+        <div className="mt-4"><label className="label" htmlFor="reg-role">ตำแหน่ง</label><select id="reg-role" value={f.role} onChange={set("role")} required><option value="">-- เลือกตำแหน่ง --</option>{BRANCH_ROLES.map((r) => <option key={r} value={r}>{ROLE_INFO[r].th}</option>)}</select><p className="auth-help">ผู้จัดการสาขาตรวจและเปลี่ยนตำแหน่งให้ได้ตอนอนุมัติ</p></div>
         <div className="mt-4"><label className="label" htmlFor="reg-password">ตั้งรหัสผ่าน (อย่างน้อย 8 ตัวอักษร)</label><div className="input-with-icon"><Icon name="lock" /><input id="reg-password" type={show ? "text" : "password"} value={f.password} onChange={set("password")} placeholder="ตั้งรหัสผ่าน" autoComplete="new-password" required /><button type="button" className="password-eye" onClick={() => setShow(!show)} aria-pressed={show} aria-label={show ? "ซ่อนรหัสผ่าน" : "แสดงรหัสผ่าน"}><Icon name="eye" /></button></div></div>
         <div className="mt-4"><label className="label" htmlFor="reg-confirm">ยืนยันรหัสผ่าน</label><div className="input-with-icon"><Icon name="lock" /><input id="reg-confirm" type={show ? "text" : "password"} value={f.confirm} onChange={set("confirm")} placeholder="กรอกรหัสผ่านอีกครั้ง" autoComplete="new-password" required /></div></div>
         <input className="hidden" name="website" tabIndex={-1} autoComplete="off" aria-hidden="true" value={trap} onChange={(e) => setTrap(e.target.value)} />
         {errBox}
         <button className="btn-primary auth-submit" disabled={busy}>{busy ? "กำลังส่ง…" : "ส่งคำขอสมัคร"} <Icon name="arrow" className="h-5 w-5" /></button>
       </form>
-      <p className="auth-note"><Icon name="user" className="h-4 w-4 shrink-0" /><span>สมัครเองได้ในตำแหน่งพยาบาล · นักบำบัด ฝ่ายขาย หรือตำแหน่งอื่น ผู้จัดการสาขาปรับตำแหน่งให้ตอนอนุมัติ หรือสร้างบัญชีให้แทนได้</span></p>
+      <p className="auth-note"><Icon name="user" className="h-4 w-4 shrink-0" /><span>ตำแหน่งผู้จัดการสาขาและผู้บริหาร สมัครเองไม่ได้ · ให้ผู้บริหารสร้างบัญชีให้</span></p>
     </>;
   } else {
     panel = <>

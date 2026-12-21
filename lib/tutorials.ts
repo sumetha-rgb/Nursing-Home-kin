@@ -15,7 +15,7 @@ export const TUTORIALS: Tutorial[] = [
     topics: ["เช็คชื่อ", "ส่งงานพร้อมรูป", "วัดสัญญาณชีพ", "ให้ยา", "บันทึกพยาบาล", "ส่งข่าวญาติ"] },
   { no: 5, title: "ใช้ KinApp ในหนึ่งเวร", who: "ผู้ช่วยพยาบาล", youtube: "https://youtu.be/7Apz3AeOf_4", roles: ["Global Admin", "Branch Admin", "Head Nurse", "Nurse Aide"],
     topics: ["เช็คชื่อ", "ส่งงานพร้อมรูป", "วัดสัญญาณชีพ", "ให้ยา", "บันทึกผู้ช่วยพยาบาล", "ส่งข่าวญาติ"] },
-  { no: 6, title: "ใช้ KinApp ทุกวัน", who: "ทีมฟื้นฟู (นักกายภาพบำบัด · นักกิจกรรมบำบัด)", youtube: "https://youtu.be/e4okKKw7fqk", roles: ["Global Admin", "Branch Admin", "Physio", "OT"],
+  { no: 6, title: "ใช้ KinApp ทุกวัน", who: "ทีมฟื้นฟู (นักกายภาพบำบัด · นักกิจกรรมบำบัด)", youtube: "https://youtu.be/e4okKKw7fqk", roles: ["Global Admin", "Branch Admin", "Physio", "Physio Aide", "OT"],
     topics: ["คิววันนี้", "เช็คอินข้างเตียง", "บันทึกการฟื้นฟู", "ตารางสัปดาห์และเดือน", "เคสของฉัน"] },
   { no: 7, title: "เปิดสัญญา ออกใบแจ้งหนี้ และรับชำระ", who: "แคชเชียร์", youtube: "https://youtu.be/jHnpD6Nik8w", roles: ["Global Admin", "Branch Admin", "Cashier"],
     topics: ["ห้องว่าง", "เปิดสัญญาใหม่", "ใบแจ้งหนี้", "รับชำระและใบเสร็จ", "ตารางทีมฟื้นฟู", "ส่งออกข้อมูล"] },

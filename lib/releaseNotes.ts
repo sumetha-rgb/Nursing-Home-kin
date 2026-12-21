@@ -18,7 +18,7 @@ const NURSE: Role[] = ["Nurse", "Head Nurse"];
 const BOSS: Role[] = ["Branch Admin", "Head Nurse"];
 const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 
-const REHAB: Role[] = ["Physio", "OT", "Speech", "TCM", "Sports Sci"];
+const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"];
 
 export const RELEASE: Release = {
   date: "17 ธ.ค. 2569",

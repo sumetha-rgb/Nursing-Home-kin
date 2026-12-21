@@ -1,5 +1,5 @@
 /** ระดับสิทธิ์และบัญชีทดลอง ใช้ได้ทั้งฝั่งหน้าเว็บและ server · สิทธิ์รายเมนู/รายการทำงานดู lib/perms */
-export const ROLES = ["Nurse", "Nurse Aide", "Physio", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Head Nurse", "Finance", "Branch Admin", "Global Admin"] as const;
+export const ROLES = ["Nurse", "Nurse Aide", "Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Head Nurse", "Finance", "Branch Admin", "Global Admin"] as const;
 export type Role = (typeof ROLES)[number];
 
 /** branchCheck: ผลตรวจสาขาของบัญชีกับหน้า "ข้อมูลสาขา" ตอนเข้าสู่ระบบ (Global Admin = all) */
@@ -12,6 +12,7 @@ export const ROLE_INFO: Record<Role, { th: string; sees: string; app: string }> 
   Nurse: { th: "พยาบาล", sees: "KinApp และห้องยาเท่านั้น เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   "Nurse Aide": { th: "ผู้ช่วยพยาบาล", sees: "KinApp และห้องยาเหมือนพยาบาล · บันทึกพยาบาลดูได้อย่างเดียว เขียนบันทึกผู้ช่วยพยาบาล เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   Physio: { th: "นักกายภาพบำบัด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (PT) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
+  "Physio Aide": { th: "ผู้ช่วยนักกายภาพบำบัด", sees: "เหมือนนักกายภาพบำบัดทุกอย่าง · KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (PT) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   OT: { th: "นักกิจกรรมบำบัด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (OT) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   Speech: { th: "นักแก้ไขการพูด", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (ST) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
   TCM: { th: "แพทย์แผนจีน", sees: "KinApp: คิวทีมฟื้นฟูวันนี้ ตารางสัปดาห์ เคสที่รับผิดชอบ และบันทึกการฟื้นฟู (TCM) เห็นเฉพาะข้อมูลสาขาตัวเอง", app: "/staff" },
@@ -49,13 +50,13 @@ export const readOnlyRole = (r?: string | null) => r === "Finance";
 /** ผู้จัดการสาขาและผู้บริหาร (ใช้กับงานที่ยังผูกกับตำแหน่ง เช่น จัดการบัญชีในสาขา) */
 export const isAdmin = (r?: Role) => r === "Branch Admin" || r === "Global Admin";
 /** ระดับที่ผู้จัดการสาขาสร้าง/แก้บัญชีให้คนในสาขาได้ */
-export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Head Nurse"];
+export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Head Nurse"];
 
 /**
- * ทีมฟื้นฟู = นักกายภาพบำบัด (PT) · นักกิจกรรมบำบัด (OT) · นักแก้ไขการพูด (ST) · แพทย์แผนจีน (TCM) · นักวิทยาศาสตร์การกีฬา (SS)
+ * ทีมฟื้นฟู = นักกายภาพบำบัด (PT) · ผู้ช่วยนักกายภาพบำบัด (PT เหมือนนักกายภาพทุกอย่าง · 21 ธ.ค. 2569) · นักกิจกรรมบำบัด (OT) · นักแก้ไขการพูด (ST) · แพทย์แผนจีน (TCM) · นักวิทยาศาสตร์การกีฬา (SS)
  *  ใช้ KinApp หน้าเดียวกัน ใช้คอร์สร่วมกัน บันทึกและตัดคอร์สเหมือนกัน · บันทึกติดป้ายวิชาชีพตามตำแหน่งคนบันทึก (ST TCM SS เพิ่ม 11 ธ.ค. 2569)
  */
-export const THERAPIST_ROLES = ["Physio", "OT", "Speech", "TCM", "Sports Sci"] as const;
+export const THERAPIST_ROLES = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"] as const;
 export const isTherapist = (r?: string | null): r is (typeof THERAPIST_ROLES)[number] => (THERAPIST_ROLES as readonly string[]).includes(r ?? "");
 /** สาขาวิชาของบันทึกการฟื้นฟู: ตามตำแหน่งคนบันทึก · บันทึกเก่าไม่มีป้าย / ตำแหน่งอื่น = PT */
 export type Disc = "PT" | "OT" | "ST" | "TCM" | "SS";

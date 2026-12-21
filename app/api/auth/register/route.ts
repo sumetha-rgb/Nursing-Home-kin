@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { hashPassword, normEmail, passwordProblem, startSession, validEmail } from "@/lib/auth";
 import { audit, ipOf } from "@/lib/audit";
 import { permsFor } from "@/lib/perms";
+import { BRANCH_ROLES, type Role } from "@/lib/roles";
 import { pushTo } from "@/lib/push";
 
 /**
@@ -28,8 +29,9 @@ export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
 
 /**
- * สมัครสมาชิกเอง: ได้สิทธิ์พยาบาล (Nurse) เสมอ
- * ค่าเริ่มต้นต้องรอผู้ดูแลอนุมัติก่อนเข้าสู่ระบบ ตั้ง AUTO_APPROVE_SIGNUP=true เพื่อให้เข้าได้ทันที
+ * สมัครสมาชิกเอง: เลือกตำแหน่งได้เฉพาะตำแหน่งในสาขา (BRANCH_ROLES · ไม่มีผู้จัดการสาขา ผู้บริหาร การเงิน · 21 ธ.ค. 2569)
+ *  ผู้จัดการสาขาเห็นตำแหน่งที่เลือกเป็นค่าเริ่มต้นในหน้าต่างอนุมัติ และเปลี่ยนได้
+ * ค่าเริ่มต้นต้องรอผู้ดูแลอนุมัติก่อนเข้าสู่ระบบ ตั้ง AUTO_APPROVE_SIGNUP=true เพื่อให้เข้าได้ทันที (เฉพาะพยาบาล · ตำแหน่งอื่นยังต้องรออนุมัติ)
  * กันบอท: ช่องกับดัก website (คนมองไม่เห็น กรอกมา = ตอบเหมือนสำเร็จแต่ไม่บันทึก) · สาขาต้องมีจริงและไม่ปิด
  *  · IP เดียวกันสมัครสำเร็จได้ไม่เกิน SIGNUP_PER_HOUR ครั้งต่อชั่วโมง (นับจากประวัติการใช้งาน action register)
  */
@@ -46,6 +48,8 @@ export async function POST(req: NextRequest) {
   if (name.length > NAME_MAX) return NextResponse.json({ error: `ชื่อ-นามสกุลยาวเกินไป (ไม่เกิน ${NAME_MAX} ตัวอักษร)` }, { status: 400 });
   if (!validEmail(email) || email.length > 200) return NextResponse.json({ error: "รูปแบบอีเมลไม่ถูกต้อง" }, { status: 400 });
   if (!branch) return NextResponse.json({ error: "กรุณาเลือกสาขาที่ปฏิบัติงาน" }, { status: 400 });
+  const role = BRANCH_ROLES.find((r) => r === body.role) as Role | undefined;
+  if (!role) return NextResponse.json({ error: "กรุณาเลือกตำแหน่ง" }, { status: 400 });
   const pwErr = passwordProblem(body.password);
   if (pwErr) return NextResponse.json({ error: pwErr }, { status: 400 });
 
@@ -62,18 +66,18 @@ export async function POST(req: NextRequest) {
   const [dup] = await sql`SELECT 1 FROM staff_users WHERE lower(email) = ${email}`;
   if (dup) return NextResponse.json({ error: "อีเมลนี้มีบัญชีอยู่แล้ว" }, { status: 409 });
 
-  const auto = process.env.AUTO_APPROVE_SIGNUP === "true";
+  const auto = process.env.AUTO_APPROVE_SIGNUP === "true" && role === "Nurse";
   const id = randomUUID();
   await sql`
     INSERT INTO staff_users (id, full_name, email, password_hash, contract_type, access_level, branch_name, status, sort_order)
-    VALUES (${id}, ${name}, ${email}, ${await hashPassword(body.password)}, null, 'Nurse', ${branch}, ${auto ? "ทำงาน" : "รออนุมัติ"}, ${Date.now()})`;
-  await audit(req, null, [{ area: "users", action: "register", recordId: id, summary: `${name} (${email})`, branch, after: { full_name: name, email, access_level: "Nurse", branch_name: branch, status: auto ? "ทำงาน" : "รออนุมัติ" } }], name);
+    VALUES (${id}, ${name}, ${email}, ${await hashPassword(body.password)}, null, ${role}, ${branch}, ${auto ? "ทำงาน" : "รออนุมัติ"}, ${Date.now()})`;
+  await audit(req, null, [{ area: "users", action: "register", recordId: id, summary: `${name} (${email})`, branch, after: { full_name: name, email, access_level: role, branch_name: branch, status: auto ? "ทำงาน" : "รออนุมัติ" } }], name);
 
   if (!auto) {
     await notifyApprovers(branch).catch(() => {}); // แจ้งเตือนไม่สำเร็จ ไม่ทำให้การสมัครล้ม
     return NextResponse.json({ pending: true });
   }
-  const res = NextResponse.json({ pending: false, user: { id, name, email, role: "Nurse", branch, perms: permsFor("Nurse") } });
+  const res = NextResponse.json({ pending: false, user: { id, name, email, role, branch, perms: permsFor(role) } });
   await startSession(res, id);
   return res;
 }

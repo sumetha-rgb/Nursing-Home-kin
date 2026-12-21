@@ -23,7 +23,7 @@ const scoped = (me: SessionUser) => me.role !== "Global Admin";
 const canRead = (me: SessionUser) => can(me, "residents") || can(me, "health_logs") || can(me, "app.staff") || can(me, "careplan") || can(me, "physio.record");
 const isBoss = (me: SessionUser) => me.role === "Branch Admin" || me.role === "Global Admin";
 /** สาขาวิชาที่บันทึกได้: นักกายภาพ = PT · นักกิจกรรมบำบัด = OT · ผู้จัดการ/ผู้บริหาร = ทั้งสอง · อื่น ๆ = ไม่ได้ */
-const discsOf = (me: SessionUser): Disc[] => !can(me, "physio.record") && !isBoss(me) ? [] : me.role === "Physio" ? ["PT"] : me.role === "OT" ? ["OT"] : isTherapist(me.role) ? [] : ["PT", "OT"];
+const discsOf = (me: SessionUser): Disc[] => !can(me, "physio.record") && !isBoss(me) ? [] : me.role === "Physio" || me.role === "Physio Aide" ? ["PT"] : me.role === "OT" ? ["OT"] : isTherapist(me.role) ? [] : ["PT", "OT"];
 const missing = (e: unknown) => (e as { code?: string })?.code === "42P01";
 const TH_AT = (col: string) => `to_char(${col} AT TIME ZONE 'Asia/Bangkok', 'DD/MM/') || (extract(year FROM ${col} AT TIME ZONE 'Asia/Bangkok')::int + 543) || to_char(${col} AT TIME ZONE 'Asia/Bangkok', ' HH24:MI')`;
 
