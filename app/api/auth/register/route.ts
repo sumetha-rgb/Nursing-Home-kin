@@ -4,16 +4,17 @@ import { sql } from "@/lib/db";
 import { hashPassword, normEmail, passwordProblem, startSession, validEmail } from "@/lib/auth";
 import { audit, ipOf } from "@/lib/audit";
 import { permsFor } from "@/lib/perms";
-import { BRANCH_ROLES, type Role } from "@/lib/roles";
+import { BRANCH_ROLES, NURSE_TEAM_ROLES, type Role } from "@/lib/roles";
 import { pushTo } from "@/lib/push";
 
 /**
  * แจ้งเตือนบนมือถือถึงคนที่อนุมัติได้ของสาขานั้น (ผู้จัดการสาขา หรือคนที่ได้สิทธิ์เมนูทีมเพิ่ม) · ผู้บริหารไม่ได้แจ้งเตือน เห็นในแถบต้องจัดการ
+ *  สมัครเป็นทีมพยาบาล (nurseTeam) = แจ้งหัวหน้าพยาบาลของสาขาด้วย (อนุมัติใน KinApp ได้ · 21 ธ.ค. 2569)
  * tag เดียวต่อสาขา: หลายคนสมัครติดกัน แจ้งเตือนเดิมถูกแทนด้วยยอดล่าสุด "สมัครใหม่รออนุมัติ 3 คน"
  */
-async function notifyApprovers(branch: string) {
+async function notifyApprovers(branch: string, nurseTeam: boolean) {
   const ids = (await sql`SELECT id FROM staff_users WHERE branch_name = ${branch} AND coalesce(status, 'ทำงาน') = 'ทำงาน' AND access_level <> 'Global Admin'
-      AND CASE WHEN permissions IS NULL THEN access_level = 'Branch Admin' ELSE 'staff' = ANY(permissions) END`) as { id: string }[];
+      AND (CASE WHEN permissions IS NULL THEN access_level = 'Branch Admin' ELSE 'staff' = ANY(permissions) END OR (${nurseTeam} AND access_level = 'Head Nurse'))`) as { id: string }[];
   if (!ids.length) return;
   const wait = (await sql`SELECT full_name FROM staff_users WHERE status = 'รออนุมัติ' AND branch_name = ${branch} ORDER BY created_at DESC LIMIT 20`) as { full_name: string }[];
   const names = wait.slice(0, 2).map((x) => x.full_name).join(", ") + (wait.length > 2 ? ` และอีก ${wait.length - 2} คน` : "");
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
   await audit(req, null, [{ area: "users", action: "register", recordId: id, summary: `${name} (${email})`, branch, after: { full_name: name, email, access_level: role, branch_name: branch, status: auto ? "ทำงาน" : "รออนุมัติ" } }], name);
 
   if (!auto) {
-    await notifyApprovers(branch).catch(() => {}); // แจ้งเตือนไม่สำเร็จ ไม่ทำให้การสมัครล้ม
+    await notifyApprovers(branch, (NURSE_TEAM_ROLES as string[]).includes(role)).catch(() => {}); // แจ้งเตือนไม่สำเร็จ ไม่ทำให้การสมัครล้ม
     return NextResponse.json({ pending: true });
   }
   const res = NextResponse.json({ pending: false, user: { id, name, email, role, branch, perms: permsFor(role) } });

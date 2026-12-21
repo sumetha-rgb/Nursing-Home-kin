@@ -50,6 +50,8 @@ export const readOnlyRole = (r?: string | null) => r === "Finance";
 /** ผู้จัดการสาขาและผู้บริหาร (ใช้กับงานที่ยังผูกกับตำแหน่ง เช่น จัดการบัญชีในสาขา) */
 export const isAdmin = (r?: Role) => r === "Branch Admin" || r === "Global Admin";
 /** ระดับที่ผู้จัดการสาขาสร้าง/แก้บัญชีให้คนในสาขาได้ */
+/** ตำแหน่งที่หัวหน้าพยาบาลอนุมัติคนสมัครใหม่จาก KinApp ได้ (ทีมพยาบาล) · ตำแหน่งอื่น = ผู้จัดการสาขา (21 ธ.ค. 2569) */
+export const NURSE_TEAM_ROLES: Role[] = ["Nurse", "Nurse Aide"];
 export const BRANCH_ROLES: Role[] = ["Nurse", "Nurse Aide", "Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci", "Cashier", "Head Nurse"];
 
 /**

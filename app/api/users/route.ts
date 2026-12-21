@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, hashPassword, normEmail, passwordProblem, unauthorized, validEmail } from "@/lib/auth";
-import { BRANCH_ROLES, ROLES, Role, SessionUser } from "@/lib/roles";
+import { BRANCH_ROLES, NURSE_TEAM_ROLES, ROLES, ROLE_INFO, Role, SessionUser } from "@/lib/roles";
 import { ALL_PERMS, can, PERM_LABEL, permsFor } from "@/lib/perms";
 import { audit } from "@/lib/audit";
 
@@ -40,10 +40,13 @@ async function guard(req: NextRequest) {
 }
 
 /**
- * หัวหน้าพยาบาล (และผู้มีสิทธิ์เมนูทีม) อนุมัติคนสมัครใหม่ของสาขาตัวเองจาก KinApp ได้ · ตำแหน่งตั้งเป็น "พยาบาล" เท่านั้น
+ * หัวหน้าพยาบาล (และผู้มีสิทธิ์เมนูทีม) อนุมัติคนสมัครใหม่ของสาขาตัวเองจาก KinApp ได้ · ตามตำแหน่งที่เลือกตอนสมัคร (21 ธ.ค. 2569)
+ *  หัวหน้าพยาบาล = เฉพาะทีมพยาบาล (NURSE_TEAM_ROLES) · ผู้มีสิทธิ์เมนูทีม = ทุกตำแหน่งระดับสาขา
  *  ตำแหน่งอื่น / ไม่อนุมัติ / เปลี่ยนสาขา ทำที่หน้า ทีมและสิทธิ์การใช้งาน (ผู้จัดการสาขาขึ้นไป)
  */
 const nurseApprover = (me: SessionUser) => me.role === "Head Nurse" || can(me, "staff");
+/** อนุมัติตำแหน่งนี้จาก KinApp ได้ไหม */
+const approvableBy = (me: SessionUser, role: string) => (can(me, "staff") ? branchRole(role) : (NURSE_TEAM_ROLES as string[]).includes(role));
 const daysSince = (s: string | null) => (s ? Math.max(0, Math.floor((Date.now() - new Date(s).getTime()) / 864e5)) : 0);
 
 export async function GET(req: NextRequest) {
@@ -52,9 +55,9 @@ export async function GET(req: NextRequest) {
     if (!me) return unauthorized();
     if (!nurseApprover(me)) return forbidden();
     const rows = (me.role === "Global Admin" && !me.viewAs
-      ? await sql`SELECT id, full_name AS name, email, branch_name AS branch, created_at::text AS at FROM staff_users WHERE status = 'รออนุมัติ' ORDER BY created_at`
-      : await sql`SELECT id, full_name AS name, email, branch_name AS branch, created_at::text AS at FROM staff_users WHERE status = 'รออนุมัติ' AND branch_name = ${me.branch} ORDER BY created_at`) as { id: string; name: string; email: string | null; branch: string | null; at: string | null }[];
-    return NextResponse.json({ items: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, branch: r.branch, days: daysSince(r.at) })) });
+      ? await sql`SELECT id, full_name AS name, email, access_level AS role, branch_name AS branch, created_at::text AS at FROM staff_users WHERE status = 'รออนุมัติ' ORDER BY created_at`
+      : await sql`SELECT id, full_name AS name, email, access_level AS role, branch_name AS branch, created_at::text AS at FROM staff_users WHERE status = 'รออนุมัติ' AND branch_name = ${me.branch} ORDER BY created_at`) as { id: string; name: string; email: string | null; role: string | null; branch: string | null; at: string | null }[];
+    return NextResponse.json({ items: rows.map((r) => ({ id: r.id, name: r.name, email: r.email, branch: r.branch, role: r.role ?? "Nurse", canApprove: approvableBy(me, r.role ?? "Nurse"), days: daysSince(r.at) })) });
   }
   const g = await guard(req);
   if (!g.me) return g.res;
@@ -79,9 +82,11 @@ export async function POST(req: NextRequest) {
     if (!t) return err("ไม่พบคำขอนี้", 404);
     if (t.status !== "รออนุมัติ") return err("คำขอนี้ได้รับการอนุมัติหรือยกเลิกไปแล้ว");
     if (!(me.role === "Global Admin" && !me.viewAs) && t.branch_name !== me.branch) return forbidden("อนุมัติได้เฉพาะคนที่สมัครเข้าสาขาของคุณ");
-    await sql`UPDATE staff_users SET status = 'ทำงาน', access_level = 'Nurse', updated_at = now() WHERE id = ${t.id} AND status = 'รออนุมัติ'`;
-    await audit(req, me, [{ area: "users", action: "approve", recordId: t.id, summary: `${t.full_name}${t.email ? ` (${t.email})` : ""} · อนุมัติเป็นพยาบาล (KinApp)`, branch: t.branch_name,
-      before: { status: t.status, access_level: t.access_level }, after: { status: "ทำงาน", access_level: "Nurse" } }]);
+    const role = (t.access_level || "Nurse") as Role;
+    if (!approvableBy(me, role)) return forbidden(`ตำแหน่ง${ROLE_INFO[role]?.th ?? role} ผู้จัดการสาขาเป็นคนอนุมัติในระบบจัดการ`);
+    await sql`UPDATE staff_users SET status = 'ทำงาน', access_level = ${role}, updated_at = now() WHERE id = ${t.id} AND status = 'รออนุมัติ'`;
+    await audit(req, me, [{ area: "users", action: "approve", recordId: t.id, summary: `${t.full_name}${t.email ? ` (${t.email})` : ""} · อนุมัติเป็น${ROLE_INFO[role]?.th ?? role} (KinApp)`, branch: t.branch_name,
+      before: { status: t.status, access_level: t.access_level }, after: { status: "ทำงาน", access_level: role } }]);
     return NextResponse.json({ ok: true });
   }
   const g = await guard(req);
