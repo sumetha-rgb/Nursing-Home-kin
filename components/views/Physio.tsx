@@ -3,7 +3,7 @@ import { usePushRefresh } from "@/lib/pushRefresh";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DataTable, PageHeader, Section, Select, Tabs } from "@/components/ui";
 import CsvIcon from "@/components/CsvIcon";
-import { SearchSelect } from "@/components/SearchSelect";
+import { SearchMulti, SearchSelect } from "@/components/SearchSelect";
 import { OptionSettings } from "@/components/OptionSettings";
 import PhysioAssign from "@/components/care/PhysioAssign";
 import PhysioHistoryModal from "@/components/care/PhysioHistoryModal";
@@ -49,7 +49,7 @@ export function Physio() {
   const [pg, setPg] = useState("ตารางงานทีมฟื้นฟู");
   /** ติดตามการส่งงาน: ช่วงวัน · นักบำบัด · สถานะ · ประวัติที่เปิดดู */
   const [trk, setTrk] = useState("สัปดาห์นี้");
-  const [trkWho, setTrkWho] = useState("");
+  const [trkWho, setTrkWho] = useState<string[]>([]);
   const [trkSt, setTrkSt] = useState("");
   /** กรองตามผู้รับบริการ (ชื่อ) */
   const [trkRes, setTrkRes] = useState("");
@@ -177,7 +177,7 @@ export function Physio() {
         </>}
 
         {pg === "ตารางว่างทีมฟื้นฟู" && <Section title="ตารางว่างทีมฟื้นฟู" sub="ดูว่านักบำบัดคนไหนว่างวันไหน · ตั้งวันลาล่วงหน้าได้ · เลือกเคสเพื่อดูเฉพาะคนที่ว่าง">
-          <PhysioAvail cases={cases} therapists={rows} today={todayIso} branch={br || undefined} canAssign={canAssign} blocks={d.blocks} onBook={(date, time, cid, tid) => setBook({ mode: "add", date, time, cid, tid })}
+          <PhysioAvail cases={cases} therapists={rows} today={todayIso} branch={br || undefined} canAssign={canAssign} blocks={d.blocks} hrIds={d.hrIds} onBook={(date, time, cid, tid) => setBook({ mode: "add", date, time, cid, tid })}
             onBlock={(tid, tname, date) => setBlk({ tid, tname, date })} hours={d.hours} onHours={(tid, tname) => setHrsT({ tid, tname })} />
         </Section>}
 
@@ -186,7 +186,8 @@ export function Physio() {
           const range = trk === "วันนี้" ? [tIso, tIso] : trk === "สัปดาห์ก่อน" ? [addDays(wk0[0], -7), addDays(wk0[0], -1)] : trk === "30 วันล่าสุด" ? [addDays(tIso, -29), tIso] : [wk0[0], wk0[6]];
           const inRange = trackRows(d, range[0], range[1]);
           const resNames = [...new Set(inRange.map((x) => x.resident))].sort((a, b) => a.localeCompare(b, "th"));
-          const all = inRange.filter((x) => (!trkWho || x.therapistId === trkWho) && (!trkRes || x.resident === trkRes));
+          const trkIn = trkWho.filter((id) => rows.some((r) => r.id === id));
+          const all = inRange.filter((x) => (!trkIn.length || (!!x.therapistId && trkIn.includes(x.therapistId))) && (!trkRes || x.resident === trkRes));
           const list = all.filter((x) => !trkSt || x.status === trkSt);
           // ที่ถึงกำหนด = ทำแล้ว + ไม่ได้ทำ + เช็คอินไม่บันทึก (ไม่นับนัดวันนี้ที่ยังรอทำ และนัดข้างหน้า)
           const due = all.filter((x) => x.status === "done" || x.status === "missed" || x.status === "noRecord");
@@ -202,7 +203,7 @@ export function Physio() {
                 <span className="is-done"><b>{doneN}</b> ทำแล้ว</span>
                 <span className={missN ? "is-miss" : ""}><b>{missN}</b> ไม่ได้ทำ / ไม่บันทึก</span>
                 <span><b>{pct === null ? "-" : `${pct}%`}</b> ทำตามนัด</span>
-                <span className="pc-pick"><SearchSelect ariaLabel="นักบำบัด" placeholder="นักบำบัดทุกคน · พิมพ์ค้นหา" value={trkWho} onChange={setTrkWho} items={rows.map((r) => ({ value: r.id, label: r.name }))} /></span>
+                <span className="pc-pick"><SearchMulti ariaLabel="นักบำบัด (เลือกได้หลายคน)" placeholder="นักบำบัดทุกคน · พิมพ์ค้นหา" unit="คน" value={trkIn} onChange={setTrkWho} items={rows.map((r) => ({ value: r.id, label: r.name }))} /></span>
                 <span className="pc-pick"><SearchSelect ariaLabel="ผู้รับบริการ" placeholder="ผู้รับบริการทุกคน · พิมพ์ค้นหา" value={trkRes} onChange={setTrkRes} items={resNames.map((n) => ({ value: n, label: n }))} /></span>
                 <select aria-label="สถานะ" value={trkSt} onChange={(e) => setTrkSt(e.target.value)} className="!w-auto"><option value="">ทุกสถานะ</option>{(Object.keys(TRACK_TEXT) as TrackStatus[]).map((k) => <option key={k} value={k}>{TRACK_TEXT[k]}</option>)}</select>
               </div>
@@ -239,7 +240,7 @@ export function Physio() {
       <PhysioCloseCourse target={closeT} onClose={() => setCloseT(null)} onDone={load} />
       <ResidentProfile id={prof} initialTab="ทีมฟื้นฟู" onClose={() => { setProf(null); load(); }} />
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.name ?? ""} onClose={() => setHist(null)} />
-      <PhysioSlot target={slot} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
+      <PhysioSlot target={slot} blocks={d?.blocks} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
       <PhysioBook target={book} branch={br} doneIds={new Set((d?.today ?? []).flatMap((x) => (x.course_id ? [x.course_id] : [])))} cases={cases} therapists={d?.therapists ?? []} today={todayIso} blocks={d?.blocks} hours={d?.hours} onClose={() => setBook(null)} onSaved={load} />
       <PhysioBlockDialog target={blk} blocks={d?.blocks ?? []} today={todayIso} onClose={() => setBlk(null)} onSaved={load} />
       <PhysioHoursDialog target={hrsT} hours={d?.hours ?? []} onClose={() => setHrsT(null)} onSaved={load} />

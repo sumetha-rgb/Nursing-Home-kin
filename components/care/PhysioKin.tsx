@@ -213,11 +213,11 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   };
 
   /** ช่วงไม่ว่างของฉันวันนั้น ที่หัวหน้า/ผู้จัดการตั้งไว้ (ราวน์วอร์ด ประชุม ลา) · ทั้งวันขึ้นก่อน */
-  const blks = (date: string) => (d?.blocks ?? []).filter((b) => b.therapist_id === user.id && b.date === date).sort((a, b) => (a.s ?? -1) - (b.s ?? -1));
+  const blks = (date: string) => (d?.blocks ?? []).filter((b) => !b.wish && b.therapist_id === user.id && b.date === date).sort((a, b) => (a.s ?? -1) - (b.s ?? -1));
   const taskId = (b: PhysioBlock) => b.id.replace(/^task:/, "");
   const blkRow = (b: PhysioBlock) => {
     const all = b.s == null || b.e == null, tm = <b>{all ? "ทั้งวัน" : <>{hm(b.s!)}<small>ถึง {hm(b.e!)}</small></>}</b>;
-    if (!b.task) return <li key={`blk${b.id}`} className="pk-blk">{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>ไม่รับนัดช่วงนี้{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
+    if (!b.task) return <li key={`blk${b.id}`} className="pk-blk">{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>{b.off ? "ตามตารางเวร KIN HR" : "ไม่รับนัดช่วงนี้"}{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
     // งานทั่วไป: กดชื่องานดูรายละเอียด · กดส่ง = ถ่ายรูปส่งให้หัวหน้าตรวจ (เฉพาะงานของวันนี้)
     const t = taskOf?.(taskId(b)) ?? null, dn = t ? t.done : !!b.done, late = !!t?.late && !dn;
     const body = <><strong>{b.reason}</strong><small>งานทั่วไป{dn ? " · ส่งงานแล้ว ✓" : late ? " · เลยเวลาแล้ว" : t?.send ? " · เสร็จแล้วถ่ายรูปส่ง" : ""}</small></>;
@@ -290,7 +290,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         const rows = trackRows(d, from, to).filter((x) => (rWho === "team" || x.therapistId === user.id) && hit(cases.find((c) => c.id === x.caseId), `${x.resident} ${x.therapist}`));
         /** ช่วงไม่ว่างของฉัน (เฉพาะมุมมอง นัดของฉัน ที่ไม่ได้กรอง) */
         const showB = rWho === "me" && !on;
-        const days = [...new Set([...rows.map((x) => x.date), ...(showB ? (d.blocks ?? []).filter((b) => b.therapist_id === user.id && b.date >= from && b.date <= to).map((b) => b.date) : [])])].sort();
+        const days = [...new Set([...rows.map((x) => x.date), ...(showB ? (d.blocks ?? []).filter((b) => !b.wish && b.therapist_id === user.id && b.date >= from && b.date <= to).map((b) => b.date) : [])])].sort();
         const openRow = (x: TrackRow) => {
           const c = cases.find((k) => k.id === x.caseId);
           if (!c) return;

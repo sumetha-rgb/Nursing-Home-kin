@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Modal } from "../ui";
 import { useApp } from "@/lib/app";
 import { hm, noBad, NoField, noOut, PlacePick, toMin } from "./PhysioFields";
-import { autoNo, busyCases, discTag, staffTag, dayLabel, dowOf, DAY_FULL, DAY_TH, minOn, PhysioCase, placeOn, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { autoNo, blockHit, blockText, busyCases, PhysioBlock, discTag, staffTag, dayLabel, dowOf, DAY_FULL, DAY_TH, minOn, PhysioCase, placeOn, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -11,8 +11,8 @@ const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค."
  * นัดเดียว: ให้คนอื่นทำแทนเฉพาะวันนั้น (ลา / สลับเวร) · วันอื่นของคอร์สไม่เปลี่ยน
  *  เปิดจากการกดนัดที่ยังไม่ได้ทำในตารางสัปดาห์ · แก้วัน เวลา หรือทีมทั้งคอร์ส → ปุ่ม "แก้แผนทั้งคอร์ส"
  */
-export default function PhysioSlot({ target, cases, therapists, today, doneToday = false, onClose, onSaved, onEditPlan, onMove }: {
-  target: { c: PhysioCase; date: string } | null; cases: PhysioCase[]; therapists: Therapist[]; today: string; doneToday?: boolean;
+export default function PhysioSlot({ target, cases, therapists, today, blocks, doneToday = false, onClose, onSaved, onEditPlan, onMove }: {
+  target: { c: PhysioCase; date: string } | null; cases: PhysioCase[]; therapists: Therapist[]; today: string; /** ลา / ไม่ว่าง / วันหยุดจาก KIN HR */ blocks?: PhysioBlock[]; doneToday?: boolean;
   onClose: () => void; onSaved: () => void; onEditPlan: (c: PhysioCase) => void;
   /** ย้ายนัดนี้ไปวัน/เวลาอื่น (ปฏิทิน · PhysioBook) */ onMove?: (c: PhysioCase, date: string) => void;
 }) {
@@ -120,12 +120,12 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
             <div key={g.title} className="pa-group">
               <p className="pa-group-h">{g.title}</p>
               <div className="pa-team">{g.list.map((t) => {
-                const b = t.id === now?.id ? [] : busyOf(t.id);
+                const b = t.id === now?.id ? [] : busyOf(t.id), off = blockHit(blocks, t.id, date, Number.isNaN(a0) ? undefined : a0, Number.isNaN(a0) ? undefined : a0 + len);
                 return (
                   <label key={t.id} className={pick === t.id ? "is-on" : ""}>
                     <input type="radio" name="ps-t" checked={pick === t.id} onChange={() => setPick(t.id)} />
                     <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{staffTag(t.role)}</i>}</b>
-                    <small>{t.id === base?.id ? "คนประจำ" : ""}{t.id === now?.id && covered ? "ทำแทนอยู่" : ""}{b.length ? `${t.id === base?.id ? " · " : ""}ไม่ว่าง: ${b.map((x) => `${x.resident_name} ${timeOn(x, date)}`).join(", ")}` : t.id === base?.id || t.id === now?.id ? "" : "ว่าง"}</small>
+                    <small>{t.id === base?.id ? "คนประจำ" : ""}{t.id === now?.id && covered ? "ทำแทนอยู่" : ""}{off.length ? `${t.id === base?.id || (t.id === now?.id && covered) ? " · " : ""}ไม่ว่าง: ${off.map(blockText).join(", ")}` : b.length ? `${t.id === base?.id ? " · " : ""}ไม่ว่าง: ${b.map((x) => `${x.resident_name} ${timeOn(x, date)}`).join(", ")}` : t.id === base?.id || t.id === now?.id ? "" : "ว่าง"}</small>
                   </label>
                 );
               })}</div>

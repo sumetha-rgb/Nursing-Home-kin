@@ -155,12 +155,15 @@ export type PhysioRecord = { id: string; course_id: string | null; resident_name
 export const recBy = (d: Pick<PhysioBoard, "therapists">, r: Pick<PhysioRecord, "by_id" | "author">) => r.by_id ?? d.therapists.find((t) => t.name === r.author)?.id ?? null;
 /** นักบำบัดไม่ว่าง (ลา ป่วย ประชุม) · s/e = นาทีของวัน · ว่าง = ทั้งวัน */
 export type PhysioBlock = { id: string; therapist_id: string; therapist_name: string | null; date: string; s: number | null; e: number | null; reason: string | null; by?: string | null;
-  /** งานทั่วไปที่มอบให้คนนี้ (ตาราง daily_tasks · แก้หรือยกเลิกที่หน้า มอบหมายและตรวจงาน) */ task?: boolean; /** ส่งงานแล้ว */ done?: boolean };
+  /** งานทั่วไปที่มอบให้คนนี้ (ตาราง daily_tasks · แก้หรือยกเลิกที่หน้า มอบหมายและตรวจงาน) */ task?: boolean; /** ส่งงานแล้ว */ done?: boolean;
+  /** วันหยุดจากตารางเวร KIN HR (แก้ที่ KIN HR · lib/hrOff) */ off?: boolean; /** ขอหยุดใน KIN HR ยังรออนุมัติ = เตือนเท่านั้น ยังวางนัดได้ */ wish?: boolean };
 /** ป้ายของนัดที่ทับช่วงไม่ว่าง: มีลา/ไม่ว่าง = ชนวันลา · มีแต่งานทั่วไป = ชนงานอื่น */
-export const clashWord = (l: PhysioBlock[]) => (l.length && l.every((b) => b.task) ? "ชนงานอื่น" : "ชนวันลา");
+export const clashWord = (l: PhysioBlock[]) => (l.some((b) => !b.task && !b.off) ? "ชนวันลา" : l.some((b) => b.off) ? "ตรงวันหยุด" : "ชนงานอื่น");
 /** ช่วงไม่ว่างของนักบำบัดที่ทับเวลา a–e (นาที) ของวันนั้น · ทั้งวัน = ทับเสมอ */
 export const blockHit = (blocks: PhysioBlock[] | undefined, tid: string, date: string, a?: number, e?: number) =>
-  (blocks ?? []).filter((b) => b.therapist_id === tid && b.date === date && (b.s == null || b.e == null || a == null || e == null || (b.s < e && a < b.e)));
+  (blocks ?? []).filter((b) => !b.wish && b.therapist_id === tid && b.date === date && (b.s == null || b.e == null || a == null || e == null || (b.s < e && a < b.e)));
+/** ขอหยุดใน KIN HR วันนั้น (รออนุมัติ) = เตือน ไม่ห้าม */
+export const wishOn = (blocks: PhysioBlock[] | undefined, tid: string, date: string) => !!blocks?.some((b) => b.wish && b.therapist_id === tid && b.date === date);
 /** ข้อความช่วงไม่ว่าง เช่น "ลา · ทั้งวัน" "ประชุม · 13:00–15:00" */
 export const blockText = (b: PhysioBlock) => `${b.reason || "ไม่ว่าง"} · ${b.s == null || b.e == null ? "ทั้งวัน" : `${String(Math.floor(b.s / 60)).padStart(2, "0")}:${String(b.s % 60).padStart(2, "0")}–${String(Math.floor(b.e / 60)).padStart(2, "0")}:${String(b.e % 60).padStart(2, "0")}`}`;
 /** เวลางานนักบำบัด (นาทีของวัน) · days = วันที่เข้างาน (0 = อา. … 6 = ส.) · ไม่มี = ทุกวัน */
@@ -173,7 +176,7 @@ export const hoursOn = (hours: PhysioHours[] | undefined, tid: string, date: str
   if (!h) return DEFAULT_HOURS;
   return h.days?.length && !h.days.includes(dowOf(date)) ? null : { s: h.s, e: h.e };
 };
-export type PhysioBoard = { hours?: PhysioHours[]; blocks?: PhysioBlock[]; cases: PhysioCase[]; therapists: Therapist[]; today: PhysioDone[]; month: { author: string; n: number; hours?: number; cases?: number; sub?: number }[]; visits?: PhysioVisit[]; mylog?: PhysioLog[];
+export type PhysioBoard = { hours?: PhysioHours[]; blocks?: PhysioBlock[]; /** คนที่วันหยุดมาจากตารางเวร KIN HR */ hrIds?: string[]; /** ดึงวันหยุดจาก KIN HR ไม่สำเร็จ */ hrFailed?: boolean; cases: PhysioCase[]; therapists: Therapist[]; today: PhysioDone[]; month: { author: string; n: number; hours?: number; cases?: number; sub?: number }[]; visits?: PhysioVisit[]; mylog?: PhysioLog[];
   log?: PhysioRecord[];
   /** เช็คอินวันก่อน ๆ ที่ไม่ได้บันทึก */
   stale?: { course_id: string; resident_name: string; therapist_name: string | null; date: string; at: string }[];

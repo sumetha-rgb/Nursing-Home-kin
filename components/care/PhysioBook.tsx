@@ -5,7 +5,7 @@ import { useApp } from "@/lib/app";
 import Icon from "../Icon";
 import PickList from "../PickList";
 import { hm, noBad, NoField, noOut, PlacePick, TimeRange, toMin } from "./PhysioFields";
-import { autoNo, busyCases, courseMinutes, discTag, staffTag, blockHit, blockText, dayLabel, hoursOn, leftOf, minOn, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, teamOf, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { autoNo, busyCases, courseMinutes, discTag, staffTag, blockHit, wishOn, blockText, dayLabel, hoursOn, leftOf, minOn, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, teamOf, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 /**
  * วางนัด / ย้ายนัดทีมฟื้นฟู (ปฏิทินกายภาพ · 26 พ.ย. 2569)
@@ -124,7 +124,7 @@ export default function PhysioBook({ target, cases, therapists, today, branch: p
             {shown.map(({ t, b, k: kb, o }) => (
               <button key={t.id} type="button" role="radio" aria-checked={tid === t.id} className={`pb-tile ${b.length || kb.length || o ? "is-busy" : "is-free"}`} onClick={() => setTid(t.id)}>
                 <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{staffTag(t.role)}</i>}</b>
-                <small>{o ? `ไม่ว่าง · ${o}` : kb.length ? `ไม่ว่าง · ${kb.map(blockText).join(", ")}` : b.length ? `ไม่ว่าง · ${b.map((k) => `${k.resident_name.replace(/^(คุณ|นาย|นางสาว|นาง)\s*/, "")} ${timeOn(k, date)}`).join(", ")}` : "ว่าง"}</small>
+                <small>{o && !kb.some((x) => x.off) ? `ไม่ว่าง · ${o}` : kb.length ? `ไม่ว่าง · ${kb.map(blockText).join(", ")}` : b.length ? `ไม่ว่าง · ${b.map((k) => `${k.resident_name.replace(/^(คุณ|นาย|นางสาว|นาง)\s*/, "")} ${timeOn(k, date)}`).join(", ")}` : wishOn(blocks, t.id, date) ? "ว่าง · ขอหยุดไว้ (รออนุมัติ)" : "ว่าง"}</small>
                 {crew.includes(t.id) && <em>ทีมของเคส</em>}{!!br && t.branch !== br && <em>{t.branch}</em>}
               </button>
             ))}

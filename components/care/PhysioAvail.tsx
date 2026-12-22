@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { minOn, addDays, addMonth, blockHit, blockText, dayLabel, DAY_TH, DEFAULT_HOURS, dowOf, hoursOn, leftOf, monthCells, monthLabel, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, timeOn, WEEK, whoOn } from "@/lib/physio";
+import { minOn, addDays, addMonth, blockHit, blockText, wishOn, dayLabel, DAY_TH, DEFAULT_HOURS, dowOf, hoursOn, leftOf, monthCells, monthLabel, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, timeOn, WEEK, whoOn } from "@/lib/physio";
 import { fetchMonth, Month } from "@/lib/roster";
 import PickList from "../PickList";
 
@@ -11,7 +11,7 @@ import PickList from "../PickList";
  *  มุมมองเดือน = ปฏิทินจริง (จ.–อา.) แต่ละวันบอกนักบำบัดทุกคน: ว่างหมด / ว่างกี่ชั่วโมง / ลา / หยุด · กดชื่อ = วางนัดหรือตั้งลา · กดเลขวัน = ดูสัปดาห์นั้น
  *  ไม่เลือกเคส: แถว = นักบำบัด · ช่อง = วัน → แถบเวลา 08:00–18:00 (ช่วงที่มีนัด) + จำนวนนัด + ชั่วโมงว่าง · กดช่อง = วางนัด (เลือกคนนั้นไว้แล้ว)
  *  เลือกเคส + เวลา: แต่ละวันแสดงเฉพาะนักบำบัดที่ว่างช่วงนั้น · กดชื่อ = วางนัดเคสนี้ให้คนนั้นทันที (หน้าต่างยืนยัน)
- *  วันหยุด: นักบำบัดที่มีเวรในตารางเวรเดือนนั้น วันที่ไม่มีเวร = หยุด · ไม่มีเวรเลยทั้งเดือน = ถือว่าทำทุกวัน
+ *  วันหยุด: ตามตารางเวร KIN HR (lib/hrOff) · คนที่ไม่ได้อยู่ในตารางเวร KIN HR = นักบำบัดที่มีเวรในตารางเวรเดือนนั้น วันที่ไม่มีเวร = หยุด · ไม่มีเวรเลยทั้งเดือน = ถือว่าทำทุกวัน
  *  ว่าง = ไม่มีนัดทับช่วงเวลา (ตามวันเวลาจริงของแต่ละนัด รวมนัดที่ย้าย/เพิ่ม) และไม่ได้ตั้งไม่ว่าง (ลา ป่วย ประชุม)
  *  กดช่อง = เมนู วางนัด / ตั้งไม่ว่าง · ชั่วโมงว่าง = เวลางานของคนนั้น (ค่าเริ่มต้น 08:00–19:00) ลบเวลาที่มีนัดและที่ตั้งไม่ว่าง
  *  เวลางานรายคน: ปุ่ม "ตั้งเวลางาน" ใต้ชื่อ (ช่องซ้าย) → ตั้งเวลาเข้า–ออก และวันที่เข้างาน · วันที่ไม่เข้างาน = "ไม่เข้างาน"
@@ -29,9 +29,9 @@ const dur = (m: number) => { const h = Math.floor(m / 60), r = m % 60; return h 
 /** แบบย่อในช่อง: "10 ชม. 15 น." */
 const durS = (m: number) => dur(m).replace("นาที", "น.");
 
-export default function PhysioAvail({ cases, therapists, today, branch, canAssign, blocks = [], hours = [], onBook, onBlock, onHours }: {
+export default function PhysioAvail({ cases, therapists, today, branch, canAssign, blocks = [], hrIds = [], hours = [], onBook, onBlock, onHours }: {
   cases: PhysioCase[]; therapists: { id: string; name: string }[]; today: string; branch?: string; canAssign: boolean;
-  /** ช่วงไม่ว่างที่ตั้งไว้ (ลา ป่วย ประชุม) */ blocks?: PhysioBlock[];
+  /** ช่วงไม่ว่างที่ตั้งไว้ (ลา ป่วย ประชุม) · วันหยุดจาก KIN HR */ blocks?: PhysioBlock[]; /** คนที่วันหยุดมาจากตารางเวร KIN HR */ hrIds?: string[];
   /** วางนัด: วันที่ เวลา (เคส · นักบำบัด ที่เลือกไว้) */ onBook: (date: string, time: string, cid?: string, tid?: string) => void;
   /** ตั้งไม่ว่าง (นักบำบัด · วันที่) */ onBlock?: (tid: string, tname: string, date: string) => void;
   /** เวลางานรายคน */ hours?: PhysioHours[];
@@ -82,8 +82,10 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
     .concat(blockHit(blocks, tid, date).filter((b) => b.s != null && b.e != null).map((b) => ({ k: null, s: b.s!, e: b.e!, b }))).sort((a, b) => a.s - b.s);
   /** ตั้งไม่ว่างทั้งวัน */
   const allDay = (tid: string, date: string) => blockHit(blocks, tid, date).find((b) => b.s == null || b.e == null) ?? null;
-  /** หยุดวันนั้น (มีเวรในเดือนนั้นแต่ไม่มีเวรวันนี้) */
+  /** หยุดวันนั้น: ตามตารางเวร KIN HR · คนอื่น = มีเวรในเดือนนั้นแต่ไม่มีเวรวันนี้ */
   const off = (tid: string, date: string) => {
+    if (blockHit(blocks, tid, date).some((b) => b.off)) return true;
+    if (hrIds.includes(tid)) return false;
     const mine = roster.flatMap((r) => r.shifts).filter((s) => s.staff_id === tid && s.date.slice(0, 7) === date.slice(0, 7));
     return mine.length > 0 && !mine.some((s) => s.date.slice(0, 10) === date);
   };
@@ -245,7 +247,7 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
                       title={`${t.name} · ${dayLabel(dt)} · เวลางาน ${hm(wh.s)}–${hm(wh.e)}${appts.length ? ` · นัด: ${appts.map((x) => `${hm(x.s)}–${hm(x.e)} ${x.k!.resident_name}`).join(", ")}` : " · ยังไม่มีนัด"}${blks.length ? ` · ไม่ว่าง: ${blks.map((x) => blockText(x.b!)).join(", ")}` : ""}`}>
                       <span className="pv-bar2">{b.filter((x) => x.e > wh.s && x.s < wh.e).map((x, i) => <i key={i} className={x.b ? "is-blk" : ""} style={{ left: `${((Math.max(wh.s, x.s) - wh.s) / (wh.e - wh.s)) * 100}%`, width: `${((Math.min(wh.e, x.e) - Math.max(wh.s, x.s)) / (wh.e - wh.s)) * 100}%` }} />)}</span>
                       <b>{fm >= wh.e - wh.s ? "ว่างทั้งวัน" : fm <= 0 ? "เต็ม" : `ว่าง ${durS(fm)}`}</b>
-                      <small>{appts.length ? `${appts.length} นัด` : "ไม่มีนัด"}{blks.length ? ` · ${blks.map((x) => x.b!.reason || "ไม่ว่าง").join(", ")}` : ""}</small>
+                      <small>{wishOn(blocks, t.id, dt) ? "ขอหยุด (รออนุมัติ) · " : ""}{appts.length ? `${appts.length} นัด` : "ไม่มีนัด"}{blks.length ? ` · ${blks.map((x) => x.b!.reason || "ไม่ว่าง").join(", ")}` : ""}</small>
                     </button>
                   </td>
                 );

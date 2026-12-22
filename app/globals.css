@@ -5162,6 +5162,15 @@ button.pv-who small { color:#8B6E3E; text-decoration:underline; text-underline-o
 .pc-line.is-q { border-top:1px dashed #F7F2E9; }
 .pc-off { position:absolute; left:0; right:0; background:repeating-linear-gradient(135deg, #f3efe7 0 6px, #ece6da 6px 7px); pointer-events:none; }
 .pc-blk { position:absolute; left:2px; right:2px; z-index:1; display:flex; flex-direction:column; gap:1px; padding:4px 7px; border-radius:8px; background:#e9e4da; border:1px dashed #b9ad97; color:#5a4a33; overflow:hidden; pointer-events:none; }
+/* วันหยุดจากตารางเวร KIN HR: เต็มวัน สีเทาเข้มกว่าไม่ว่าง */
+.pc-blk.is-off { background:#e3e1de; border:1px solid #c9c5be; color:#3d3a36; }
+.pc-blk.is-off small { color:#5f5a53; }
+.pc-wish { color:#8a5a00; }
+.pc-hrfail { margin:0; padding:8px 12px; border-radius:10px; background:#fff4e0; color:#7a4a00; font-size:13px; }
+.pc-chosen { display:flex; flex-wrap:wrap; gap:6px; }
+.pc-chosen button { display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:4px 12px; border-radius:999px; border:1px solid #dcc9a3; background:#f6ecd8; color:#5b431b; font-size:13px; font-weight:600; }
+.pc-chosen button:hover { background:#efe0c2; }
+.pa-skip { margin:4px 0 8px; }
 .pc-blk b { font-size:12px; } .pc-blk small { font-size:11px; color:#7d6b4f; }
 .pc-day .pc-ev .pc-unit { font-weight:700; color:#6b4f1e; }
 

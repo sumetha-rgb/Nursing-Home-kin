@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../ui";
 import PickList from "../PickList";
 import { useApp } from "@/lib/app";
-import { discTag, staffTag, nameTag, addMonth, blockHit, blockText, clashes, courseMinutes, DAY_FULL, DAY_TH, dayLabel, dowOf, hoursOn, leftOf, loadOf, monthCells, monthLabel, PhysioBlock, PhysioCase, PhysioHours, projectDates, Sched, Therapist, WEEK } from "@/lib/physio";
+import { discTag, staffTag, nameTag, addDays, addMonth, blockHit, blockText, clashes, courseMinutes, DAY_FULL, DAY_TH, dayLabel, dowOf, hoursOn, leftOf, loadOf, monthCells, monthLabel, PhysioBlock, PhysioCase, PhysioHours, projectDates, Sched, Therapist, WEEK } from "@/lib/physio";
 import { useOptions } from "../OptionSettings";
 import { useSession } from "@/lib/session";
 
@@ -111,6 +111,14 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
     return null;
   };
   const leaveOf = (d: string) => { const x = leaveInfo(d); return x ? `${x.who}: ${x.why}` : ""; };
+  /** วางแผนใหม่โดยข้ามวันที่คนทำไม่ว่าง (วันหยุด ลา) จนครบครั้งที่เหลือ · เป็นแบบเลือกวันเอง */
+  const skipBusy = () => {
+    if (dates.length) return setDates(dates.filter((d) => !leaveInfo(d)));
+    const out: string[] = [], skip = c.plan_slots?.skip ?? [], add = c.plan_slots?.add ?? [];
+    for (let i = doneToday ? 1 : 0; i < 400 && out.length < leftOf(c); i++) { const d = addDays(today, i); if ((days.includes(dowOf(d)) || add.includes(d)) && !skip.includes(d) && !leaveInfo(d)) out.push(d); }
+    if (!out.length) return toast("ไม่มีวันที่ว่างตามวันที่เลือก · เลือกวันหรือคนอื่น");
+    setDates(out); setDays([]);
+  };
   const leave = tid ? plan.flatMap((p) => { const x = leaveInfo(p.date); return x ? [{ d: p.date, ...x }] : []; }) : [];
   const send = async () => {
     setBusy(true);
@@ -259,7 +267,8 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
           {leave.length > 0 && <div role="alert" className="pa-stop pa-leave">
             <b>⛔ บันทึกไม่ได้ · นักบำบัดไม่ว่าง {leave.length} วัน</b>
             <ul>{leave.slice(0, 4).map((x) => <li key={x.d}><strong>{dayLabel(x.d)}</strong> {x.why}<small>{x.who}</small></li>)}{leave.length > 4 && <li>และอีก {leave.length - 4} วัน</li>}</ul>
-            <p>แก้ได้ 3 ทาง</p>
+            <button type="button" className="btn-soft pa-skip" onClick={skipBusy}>ข้ามวันที่ไม่ว่างให้ทั้งหมด</button>
+            <p>หรือแก้เอง 3 ทาง</p>
             <ol><li>กดวันที่สีแดงเพื่อเอาออก</li><li>เลือกเวลาอื่น</li><li>เลือกนักบำบัดคนอื่น</li></ol>
           </div>}
           <p className="pa2-sum">{!tid ? "เลือกนักบำบัด วัน และเวลา เพื่อดูวันนัด"

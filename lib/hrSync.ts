@@ -15,6 +15,7 @@ import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import type { NextRequest } from "next/server";
 import { audit } from "./audit";
 import { sql } from "./db";
+import { offDays, type HrOffKind } from "./hrOff";
 
 export const ROSTER_ROLES = ["Nurse", "Nurse Aide", "Head Nurse"];
 export const hrEnabled = () => !!process.env.HR_DATABASE_URL;
@@ -126,6 +127,57 @@ export async function hrRoster(branch: string | null, from: string, to: string):
       offs: Object.fromEntries(offs.filter((o) => Number(o.employee_id) === Number(e.id)).map((o) => [o.date, o.kind])),
     })),
   };
+}
+
+/**
+ * วันหยุดของทีมฟื้นฟูจากตารางเวร KIN HR (อ่านอย่างเดียว · ไม่คัดลอกเวรลง staff_shifts ไม่แก้อะไรใน KIN HR) · กติกาอยู่ที่ lib/hrOff
+ *  ids = บัญชี KIN Care · จับคู่ด้วยอีเมลและสาขา (เหมือน syncHr) · linked = คนที่จับคู่ได้
+ *  จำไว้ 1 นาที · fresh = ดึงใหม่ (ตรวจก่อนวางนัด) · ดึงไม่ได้ = ใช้ของเดิม (ไม่มี = ไม่มีวันหยุด และ failed)
+ */
+export type HrOff = { linked: string[]; days: { staff: string; date: string; kind: HrOffKind }[]; failed?: boolean };
+const offCache = new Map<string, { at: number; v: HrOff }>();
+export async function hrOffDays(ids: string[], from: string, to: string, fresh = false): Promise<HrOff> {
+  if (!hrEnabled() || !ids.length) return { linked: [], days: [] };
+  const k = `${from}|${to}|${[...ids].sort().join()}`, had = offCache.get(k);
+  if (!fresh && had && Date.now() - had.at < 60_000) return had.v;
+  try {
+    const staff = (await sql`SELECT id, full_name, branch_name, lower(trim(email)) AS email FROM staff_users WHERE id = ANY(${ids}) AND branch_name IS NOT NULL AND coalesce(trim(email), '') <> ''`) as { id: string; full_name: string; branch_name: string; email: string }[];
+    const emps = staff.length ? (await hr()(
+      `SELECT e.id, lower(trim(e.email)) AS email, concat(e.first_name, ' ', e.last_name) AS name, b.name AS branch, e.branch_id, e.department_id FROM employees e LEFT JOIN positions p ON p.id = e.position_id JOIN branches b ON b.id = e.branch_id
+       WHERE ${ROSTER_STAFF} AND lower(trim(e.email)) = ANY($1)`, [staff.map((s) => s.email)])) as { id: number; email: string; name: string; branch: string; branch_id: number; department_id: number | null }[] : [];
+    // อีเมลเดียวกันหลายคนใน KIN HR = ใช้คนที่ชื่อตรงกับบัญชี (ไม่ตรง = ไม่จับคู่ ไม่เดา)
+    const nm = (x: string) => x.replace(/\s+/g, "");
+    const pairs = staff.flatMap((s) => { const m = emps.filter((x) => x.email === s.email), e = m.length > 1 ? m.filter((x) => nm(x.name) === nm(s.full_name)) : m; return e.length === 1 && sameBranch(e[0].branch, s.branch_name) ? [{ staff: s.id, hrId: Number(e[0].id), team: `${e[0].branch_id}|${e[0].department_id ?? ""}` }] : []; });
+    const v: HrOff = { linked: pairs.map((p) => p.staff), days: [] };
+    if (pairs.length) {
+      const hrIds = pairs.map((p) => p.hrId);
+      const [asg, reqs, lasts] = (await Promise.all([
+        // ดูเวรก่อนและหลังช่วงด้วย (รู้ว่าช่องว่างอยู่ระหว่างช่วงที่จัดเวรแล้วไหม)
+        hr()`SELECT employee_id, date::text AS date, shift_id FROM shift_assignments WHERE employee_id = ANY(${hrIds}) AND date BETWEEN ${from}::date - 60 AND ${to}::date + 60`,
+        hr()`SELECT employee_id, date::text AS date, kind::text AS kind, status::text AS status FROM day_off_requests WHERE employee_id = ANY(${hrIds}) AND date BETWEEN ${from}::date AND ${to}::date AND status <> 'rejected'`,
+        // วันสุดท้ายที่แผนกจัดเวรไว้ (มีเวรตั้งแต่ 2 คน · คนเดียวใส่ล่วงหน้าไม่นับ)
+        hr()`SELECT x.branch_id, x.department_id, max(x.date)::text AS last FROM (
+            SELECT e.branch_id, e.department_id, a.date FROM shift_assignments a JOIN employees e ON e.id = a.employee_id
+            WHERE a.shift_id IS NOT NULL AND e.branch_id = ANY(${[...new Set(emps.map((e) => Number(e.branch_id)))]}) AND a.date BETWEEN ${from}::date - 60 AND ${to}::date + 60
+            GROUP BY 1, 2, 3 HAVING count(*) >= 2) x GROUP BY 1, 2`,
+      ])) as [{ employee_id: number; date: string; shift_id: number | null }[], { employee_id: number; date: string; kind: "must" | "prefer"; status: string }[], { branch_id: number; department_id: number | null; last: string }[]];
+      const lastOf = new Map(lasts.map((l) => [`${l.branch_id}|${l.department_id ?? ""}`, l.last]));
+      for (const p of pairs) {
+        const a = asg.filter((x) => Number(x.employee_id) === p.hrId);
+        const days = offDays({
+          work: new Set(a.filter((x) => x.shift_id != null).map((x) => x.date)), none: new Set(a.filter((x) => x.shift_id == null).map((x) => x.date)),
+          req: new Map(reqs.filter((x) => Number(x.employee_id) === p.hrId).map((x) => [x.date, { kind: x.kind, approved: x.status === "approved" }])), last: lastOf.get(p.team) ?? null,
+        }, from, to);
+        for (const d of days) v.days.push({ staff: p.staff, ...d });
+      }
+    }
+    if (offCache.size > 200) offCache.clear();
+    offCache.set(k, { at: Date.now(), v });
+    return v;
+  } catch (e) {
+    console.error("[hrOffDays]", e);
+    return had ? { ...had.v, failed: true } : { linked: [], days: [], failed: true };
+  }
 }
 
 /** กะของ KIN HR → เวรของ KIN Care */

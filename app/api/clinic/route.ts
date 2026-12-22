@@ -6,7 +6,7 @@ import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { can, canAdmission, canNurseNote, NURSE_NOTE_KINDS } from "@/lib/perms";
 import { attention } from "@/lib/attention";
-import { hrDualEmails } from "@/lib/hrSync";
+import { hrDualEmails, hrOffDays } from "@/lib/hrSync";
 import { SHIFT_DAY_MIN_SQL } from "@/lib/shiftsServer";
 import { discOf, isTherapist, THERAPIST_ROLES, type SessionUser } from "@/lib/roles";
 import { ADL_TESTS, ADM_PARTS, NOTE_KINDS, NOTE_LABEL, NoteKind, partKeys, RECORDS, RECORD_KINDS, TMSE_IDS, tmseSummary, type AdlData, type AdmPart, type RecordKind } from "@/lib/clinic";
@@ -144,22 +144,29 @@ async function taskBlocks(ids: string[], from: string, to: string, br?: string |
     // เวลาจบก่อนเวลาเริ่ม = ข้ามเที่ยงคืน → นับถึงสิ้นวัน
     e: Math.min(1440, r.e == null ? r.s + 30 : r.e > r.s ? r.e : 1440), reason: r.task_name || "งานทั่วไป", by: null, task: true, done: !!r.status && r.status !== "รอทำ" }));
 }
+/** วันหยุดจากตารางเวร KIN HR = ไม่ว่างทั้งวันในตารางทีมฟื้นฟู (22 ธ.ค. 2569 · กติกา lib/hrOff) */
+async function offBlocks(ids: string[], from: string, to: string): Promise<{ blocks: PhysioBlock[]; hrIds: string[]; hrFailed: boolean }> {
+  const r = await hrOffDays(ids, from, to);
+  return { hrIds: r.linked, hrFailed: !!r.failed, blocks: r.days.map((x) => ({ id: `hr:${x.staff}:${x.date}`, therapist_id: x.staff, therapist_name: null, date: x.date, s: null, e: null, by: null,
+    ...(x.kind === "off" ? { reason: "หยุด", off: true } : { reason: "ขอหยุด (รออนุมัติ)", wish: true }) })) };
+}
 /**
  * นักบำบัดไม่ว่างช่วง a0–a1 (นาที) ของวันไหนบ้าง · ใช้ "ห้ามลงนัด" ทุกทาง (วางนัด ย้ายนัด จ่ายเคส คนทำแทน)
- *  ลา / ไม่ว่าง (ตั้งไว้) · ไม่เข้างานวันนั้น · นอกเวลางาน (เฉพาะคนที่ตั้งเวลางาน) · มีนัดอื่นที่ยังทำไม่จบทับเวลา
+ *  ลา / ไม่ว่าง (ตั้งไว้) · วันหยุดตามตารางเวร KIN HR · ไม่เข้างานวันนั้น · นอกเวลางาน (เฉพาะคนที่ตั้งเวลางาน) · มีนัดอื่นที่ยังทำไม่จบทับเวลา
  *  27 พ.ย. 2569: เดิมเตือนแล้วกดยืนยันลงทับได้ → เปลี่ยนเป็นลงไม่ได้ ต้องเลือกเวลา/วัน/คนอื่น
  */
 async function busyOn(who: { id: string; name: string }, dates: string[], a0: number, a1: number, skipCourse: string) {
   if (!dates.length || Number.isNaN(a0)) return [] as { date: string; why: string }[];
   const span = [...dates].sort();
-  const [blk0, hrs, ks, tasks] = await Promise.all([
+  const [blk0, hrs, ks, tasks, hrOff] = await Promise.all([
     sql(`SELECT date::text AS date, start_min AS s, end_min AS e, reason FROM physio_blocks WHERE therapist_id = $1 AND date = ANY($2::date[])`, [who.id, dates]).catch(() => []) as Promise<{ date: string; s: number | null; e: number | null; reason: string | null }[]>,
     sql(`SELECT start_min AS s, end_min AS e, days FROM physio_hours WHERE therapist_id = $1`, [who.id]).catch(() => []) as Promise<{ s: number; e: number; days: number[] | null }[]>,
     sql(`SELECT id, resident_name, therapist_id, therapist_name, plan_days, plan_dates, plan_time, plan_minutes, plan_slots FROM physio_courses
          WHERE id <> $1 AND used < total AND coalesce(status, '') <> 'ปิดคอร์ส' AND (therapist_id = $2 OR ${slotHas("plan_slots", "$2")})`, [skipCourse, who.id]) as unknown as Promise<BusyCase[]>,
     taskBlocks([who.id], span[0], span[span.length - 1]),
+    hrOffDays([who.id], span[0], span[span.length - 1], true),
   ]);
-  const blk = [...blk0, ...tasks];
+  const blk = [...hrOff.days.filter((x) => x.kind === "off").map((x) => ({ date: x.date, s: null, e: null, reason: "หยุดตามตารางเวร KIN HR" })), ...blk0, ...tasks];
   const wh = hrs[0], DAY = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
   const out: { date: string; why: string }[] = [];
   for (const d of dates) {
@@ -295,18 +302,20 @@ export async function GET(req: NextRequest) {
           // ช่วงไม่ว่างที่หัวหน้า/ผู้จัดการตั้งไว้ (ราวน์วอร์ด ประชุม ลา) · ส่งเฉพาะของตัวเอง ไม่เห็นวันลาของคนอื่น
           const blocks = await sql(`SELECT id, therapist_id, therapist_name, date::text AS date, start_min AS s, end_min AS e, reason, created_by AS by FROM physio_blocks
               WHERE therapist_id = $1 AND date BETWEEN ${BKK_TODAY} - 7 AND ${BKK_TODAY} + 400 ORDER BY date, start_min NULLS FIRST`, [me.id]).catch(() => []);
-          const tasks = await taskBlocks([me.id], shiftDate(d, -7), shiftDate(d, 90));
+          const [tasks, off] = await Promise.all([taskBlocks([me.id], shiftDate(d, -7), shiftDate(d, 90)), offBlocks([me.id], shiftDate(d, -7), shiftDate(d, 90))]);
           return NextResponse.json({ cases, therapists, today, month: (month as { author: string }[]).filter((m) => m.author === me.name),
-            visits, mylog, log, stale, assigned, blocks: [...blocks, ...tasks], date: d });
+            visits, mylog, log, stale, assigned, blocks: [...off.blocks, ...blocks, ...tasks], date: d });
         }
         // ช่วงไม่ว่างของนักบำบัด (ลา ป่วย ประชุม) · ยังไม่มีตาราง = ไม่มี
         const blocks = await sql(`SELECT id, therapist_id, therapist_name, date::text AS date, start_min AS s, end_min AS e, reason, created_by AS by FROM physio_blocks
             WHERE date BETWEEN ${BKK_TODAY} - 7 AND ${BKK_TODAY} + 400 ${br ? "AND (branch_name = $1 OR branch_name IS NULL)" : "AND $1::text IS NOT NULL"} ORDER BY date, start_min NULLS FIRST`, [br ?? "-"]).catch(() => []);
-        const [hours, tasks] = await Promise.all([
+        const tids = (therapists as { id: string }[]).map((t) => t.id);
+        const [hours, tasks, off] = await Promise.all([
           sql(`SELECT therapist_id, start_min AS s, end_min AS e, days FROM physio_hours`).catch(() => []),
-          taskBlocks((therapists as { id: string }[]).map((t) => t.id), shiftDate(d, -7), shiftDate(d, 90), br),
+          taskBlocks(tids, shiftDate(d, -7), shiftDate(d, 90), br),
+          offBlocks(tids, shiftDate(d, -7), shiftDate(d, 90)),
         ]);
-        return NextResponse.json({ cases, therapists, today, month, visits, mylog, log, stale, assigned, blocks: [...blocks, ...tasks], hours, date: d });
+        return NextResponse.json({ cases, therapists, today, month, visits, mylog, log, stale, assigned, blocks: [...off.blocks, ...blocks, ...tasks], hrIds: off.hrIds, hrFailed: off.hrFailed, hours, date: d });
       }
       case "physio_history": {
         if (!canRead(me) && !canPhysio(me)) return forbidden();

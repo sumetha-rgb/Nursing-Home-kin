@@ -23,12 +23,11 @@ const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports S
 export const RELEASE: Release = {
   date: "22 ธ.ค. 2569",
   items: [
-    { text: "ตารางทีมฟื้นฟู ลากนัดไปช่องใหม่แล้วย้ายให้ทันที เปลี่ยนเวลาหรือเปลี่ยนคนทำได้ กดเลิกทำได้", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "วางนัดทีมฟื้นฟู ตั้งเวลาเริ่มและจบเองได้ แก้เลขครั้งได้", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "เพิ่ม แก้ชื่อ หรือลบห้องที่ทำของแต่ละสาขาได้จากช่องเลือกห้อง", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "บันทึกการฟื้นฟูได้เลย ไม่ต้องเช็คอินข้างเตียง", where: "app", for: REHAB },
-    { text: "งานอื่นที่ได้รับมอบย้ายมาอยู่หน้าวันนี้ ถ่ายรูปส่งได้จากรายการเดียวกับนัด", where: "app", for: REHAB },
-    { text: "เห็นช่วงที่หัวหน้าตั้งไม่รับนัด เช่น ราวน์วอร์ด ประชุม ในตารางของตัวเอง", where: "app", for: REHAB },
+    { text: "ตารางทีมฟื้นฟู เลือกดูนักบำบัดได้หลายคนพร้อมกัน", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "วันหยุดจากตารางเวร KIN HR ขึ้นในตารางทีมฟื้นฟูให้เอง วางนัดวันหยุดไม่ได้", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "นัดเดิมที่ตรงกับวันหยุดขึ้นเตือนให้ย้าย", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "แก้แผนทั้งคอร์ส ข้ามวันที่นักบำบัดไม่ว่างให้ทั้งหมดได้ในปุ่มเดียว", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "เห็นวันหยุดของตัวเองจากตารางเวร KIN HR ในตารางนัด", where: "app", for: REHAB },
   ],
 };
 

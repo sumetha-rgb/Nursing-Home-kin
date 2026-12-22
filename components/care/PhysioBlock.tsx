@@ -99,7 +99,7 @@ export default function PhysioBlockDialog({ target, blocks, today, onClose, onSa
         </div>
         {mine.length > 0 && <div className="pb-sec">
           <p className="pb-h">ไม่ว่างวันนี้อยู่แล้ว</p>
-          <ul className="pbk-list">{mine.map((b) => <li key={b.id}><span>{blockText(b)}{b.by ? <small> · ตั้งโดย {b.by}</small> : null}</span>{b.task ? <small>งานทั่วไป · แก้ที่ มอบหมายและตรวจงาน</small> : <button type="button" className="row-action danger" onClick={() => del(b)}>ยกเลิก</button>}</li>)}</ul>
+          <ul className="pbk-list">{mine.map((b) => <li key={b.id}><span>{blockText(b)}{b.by ? <small> · ตั้งโดย {b.by}</small> : null}</span>{b.task ? <small>งานทั่วไป · แก้ที่ มอบหมายและตรวจงาน</small> : b.off || b.wish ? <small>แก้ที่ตารางเวร KIN HR</small> : <button type="button" className="row-action danger" onClick={() => del(b)}>ยกเลิก</button>}</li>)}</ul>
         </div>}
         <p className="pb-hint">{span.length > 1 ? `จะตั้ง ${span.length} วัน: ${dayLabel(span[0])} – ${dayLabel(span[span.length - 1])} · ` : ""}ตั้งแล้ว ตารางว่างไม่ขึ้นชื่อคนนี้ช่วงนั้น · หน้าต่างวางนัดขึ้นว่า ไม่ว่าง · ถ้าวางนัดทับ ระบบเตือนก่อน</p>
       </div>
