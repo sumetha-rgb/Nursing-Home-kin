@@ -2,7 +2,7 @@
 import { Fragment } from "react";
 import { PhysioHistory } from "@/lib/physio";
 import { PrintLetterhead } from "../ui";
-import { DISC_TH, DISC_WHO, DISCS, toDisc, type Disc } from "@/lib/roles";
+import { DISC_TH, DISC_WHO, DISCS, ROLE_INFO, toDisc, type Disc } from "@/lib/roles";
 
 export type CourseInfo = { name: string; total: number; used: number; branch: string; resident: string };
 type Pt = { n: number; v: number; at: string };
@@ -61,7 +61,7 @@ export function PhysioSummaryDoc({ items, course }: { items: PhysioHistory[]; co
   const lastOf = (k: "pain" | "adl" | "mobility") => items.find((h) => h[k])?.[k] ?? "-";
   const dOf = (h: PhysioHistory): Disc => toDisc(h.disc);
   const discs = DISCS.filter((x) => items.some((h) => dOf(h) === x));
-  const peopleOf = (x: Disc) => [...new Set(asc.filter((h) => dOf(h) === x).map((h) => h.author).filter(Boolean))].join(", ");
+  const peopleOf = (x: Disc) => [...new Set(asc.filter((h) => dOf(h) === x).map((h) => h.author && h.author_role === "Physio Aide" ? `${h.author} (${ROLE_INFO["Physio Aide"].th})` : h.author).filter(Boolean))].join(", ");
   const planOf = (x?: Disc) => items.find((h) => (!x || dOf(h) === x) && h.plan?.trim())?.plan ?? "";
   const nOf = (x: Disc) => items.filter((h) => dOf(h) === x).length;
   const both = discs.length > 1;

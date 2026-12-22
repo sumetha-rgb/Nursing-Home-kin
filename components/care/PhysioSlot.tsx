@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Modal } from "../ui";
 import { useApp } from "@/lib/app";
-import { discTag, clashes, dayLabel, dowOf, DAY_FULL, DAY_TH, PhysioCase, placeOn, PLACES, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { discTag, staffTag, clashes, dayLabel, dowOf, DAY_FULL, DAY_TH, PhysioCase, placeOn, PLACES, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -121,7 +121,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
                 return (
                   <label key={t.id} className={pick === t.id ? "is-on" : ""}>
                     <input type="radio" name="ps-t" checked={pick === t.id} onChange={() => setPick(t.id)} />
-                    <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}</b>
+                    <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{staffTag(t.role)}</i>}</b>
                     <small>{t.id === base?.id ? "คนประจำ" : ""}{t.id === now?.id && covered ? "ทำแทนอยู่" : ""}{b.length ? `${t.id === base?.id ? " · " : ""}ไม่ว่าง: ${b.map((x) => `${x.resident_name} ${x.plan_time}`).join(", ")}` : t.id === base?.id || t.id === now?.id ? "" : "ว่าง"}</small>
                   </label>
                 );

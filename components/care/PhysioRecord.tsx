@@ -17,8 +17,10 @@ export type RecordTarget = {
   courseId: string; courseName: string; used: number; total: number; residentName: string; hn?: string | null; room?: string | null;
   /** ค่าจากครั้งก่อน (ดึงมาเป็นค่าเริ่มต้น) */
   last?: { cc?: string | null; dx?: string | null; pain?: string | null; mobility?: string | null };
-  /** เช็คอินแล้ว (KinApp) = บังคับรูปงาน · ไม่มี = บันทึกจากระบบจัดการ ไม่มีส่วนรูป */
+  /** เช็คอินแล้ว (KinApp) = บังคับรูปงาน · นาทีนับจากเช็คอิน */
   visit?: PhysioVisit;
+  /** นักบำบัดบันทึกได้เลยโดยไม่เช็คอิน = บังคับรูปงาน + กรอกนาทีที่ทำ (เติมตามแผนให้) · ไม่มีทั้ง visit และ direct = บันทึกจากระบบจัดการ ไม่มีส่วนรูป */
+  direct?: { minutes: number };
   /** บันทึกแทนนักบำบัดคนนี้ */
   forName?: string | null;
   /** แก้ไขบันทึกเดิม (ภายใน 7 วัน) · ไม่ตัดคอร์สเพิ่ม ไม่เปลี่ยนรูป */
@@ -74,7 +76,7 @@ export const stampFor = (u: string, title: string, resident: string, room: strin
 
 /**
  * ฟอร์มบันทึกการฟื้นฟู (ตัดคอร์ส 1 ครั้ง · 8 ธ.ค. 2569): วันที่/เวลาที่ทำ · 1 สัญญาณชีพ BP PR O₂sat BT RR (เตือนค่าที่เป็นไปไม่ได้)
- *  · 2 บันทึกการตรวจรักษา Subjective Objective Diagnosis Intervention Goal Plan · 3 รูปงาน (เฉพาะเมื่อเช็คอิน)
+ *  · 2 บันทึกการตรวจรักษา Subjective Objective Diagnosis Intervention Goal Plan · 3 รูปงาน (นักบำบัด)
  *  เลิกใช้ส่วน "ผลการฟื้นฟู" (กิจกรรม การเคลื่อนไหว ความปวด ADL) · บันทึกเก่าที่มีค่าเหล่านี้ยังแสดงในประวัติ
  *  อาการสำคัญ/วินิจฉัยดึงจากครั้งก่อน · onSaved ได้ { used, total } จาก server
  *  คัดลอกจากบันทึกเดิม (26 พ.ย. 2569): เลือกวันที่ (ครั้งก่อน หรือวันไหนก็ได้ ทุกคอร์สของผู้รับบริการคนนี้) → เติมบันทึกการตรวจรักษา
@@ -112,13 +114,13 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     if (c) {
       // คัดลอก: บันทึกการตรวจรักษา · สัญญาณชีพวัดใหม่ · วันเวลา = ตอนนี้
       const plain = !(c.cc || c.pe || c.dx || c.plan);
-      setF({ photos: [], vit: {}, exam: c.exam ?? {}, cc: c.cc ?? "", pe: c.pe ?? (plain ? c.body ?? "" : ""), dx: c.dx ?? "", ix: c.ix ?? "", goal: c.goal ?? "", plan: c.plan ?? "", showVit: true, showTx: true, minutes: "", ...nowParts() });
+      setF({ photos: [], vit: {}, exam: c.exam ?? {}, cc: c.cc ?? "", pe: c.pe ?? (plain ? c.body ?? "" : ""), dx: c.dx ?? "", ix: c.ix ?? "", goal: c.goal ?? "", plan: c.plan ?? "", showVit: true, showTx: true, minutes: target.direct ? String(target.direct.minutes) : "", ...nowParts() });
       return;
     }
-    setF({ photos: [], vit: {}, exam: {}, cc: target.last?.cc ?? "", pe: "", dx: target.last?.dx ?? "", ix: "", goal: "", plan: "", showVit: true, showTx: true, minutes: "", ...nowParts() });
+    setF({ photos: [], vit: {}, exam: {}, cc: target.last?.cc ?? "", pe: "", dx: target.last?.dx ?? "", ix: "", goal: "", plan: "", showVit: true, showTx: true, minutes: target.direct ? String(target.direct.minutes) : "", ...nowParts() });
   }, [target]);
   if (!target || !f) return null;
-  const t = target, ed = t.edit, needPhoto = !!t.visit && !ed, left = ed ? editLeft(ed) : null;
+  const t = target, ed = t.edit, direct = !ed && !t.visit && !!t.direct, needPhoto = (!!t.visit || direct) && !ed, left = ed ? editLeft(ed) : null;
   const set = (p: Partial<F>) => setF({ ...f, ...p });
   // สาขาวิชาของบันทึก: แก้ไข = ตามบันทึกเดิม · ใหม่ = ตามตำแหน่งคนที่เข้าระบบ (นักกิจกรรมบำบัด = OT · คนอื่น = PT)
   const disc = ed ? toDisc(ed.disc) : discOf(user?.role);
@@ -132,7 +134,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   const warn = vitalWarnings(vitals());
   const txDone = [f.cc, f.pe, f.dx, f.ix, f.goal, f.plan].some((x) => x.trim()) || examFilled(f.exam);
   const when = `${f.date} ${f.time}`;
-  const miss = [needPhoto && !f.photos.length && "รูปงาน", !txDone && "บันทึกการตรวจรักษา"].filter(Boolean) as string[];
+  const miss = [needPhoto && !f.photos.length && "รูปงาน", !txDone && "บันทึกการตรวจรักษา", direct && !(Number(f.minutes) >= 1 && Number(f.minutes) <= 300) && "ระยะเวลาที่ทำ (1–300 นาที)"].filter(Boolean) as string[];
 
   const send = async () => {
     const v = vitals();
@@ -154,8 +156,8 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
       return void setTimeout(() => { setBusy(null); onSaved({ used: t.used, total: t.total }); }, SAVED_MS);
     }
     const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-      op: "course_use", courseId: t.courseId, ...(t.visit ? { visitId: t.visit.id, photos: f.photos } : {}), body,
-      data: { ...tx, minutes: t.visit ? since(t.visit.iso) || null : null },
+      op: "course_use", courseId: t.courseId, ...(t.visit ? { visitId: t.visit.id, photos: f.photos } : direct ? { direct: true, photos: f.photos } : {}), body,
+      data: { ...tx, minutes: t.visit ? since(t.visit.iso) || null : direct ? Number(f.minutes) : null },
     }) });
     const x = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(null); return toast({ ...fromText(x.error || "บันทึกไม่สำเร็จ"), type: "warn" }); }
@@ -200,9 +202,9 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
         </> : <p className="pk-who-line"><b>{t.residentName || t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`} title="ขึ้นตามตำแหน่งของคนที่เข้าระบบ">{DISC_TH[disc]}</i>{t.hn ? ` · ${t.hn}` : ""} · ครั้งที่ {t.used + 1}/{t.total}{t.visit ? ` · เช็คอิน ${t.visit.at} น.` : ""}{t.forName ? ` · บันทึกแทน ${t.forName}` : ""}</p>}
         {t.copy && !ed && <p className="pk-copied"><b>คัดลอกจากบันทึก {t.copy.at.slice(0, 16)}{t.copy.author ? ` · ${t.copy.author}` : ""}</b> ยังไม่บันทึก · ตรวจแก้ให้ตรงกับวันนี้ แล้วกด บันทึก เอง · สัญญาณชีพวัดใหม่</p>}
 
-        {/* วันเวลาที่ทำ = เวลาตอนกดบันทึก (ไม่มีช่องให้เลือก · 9 ธ.ค. 2569) · แก้ไขบันทึกเดิม = คงวันเวลาเดิม แก้ได้แค่นาทีที่ทำ */}
-        {ed && <div className="pk-dt">
-          {ed && <label className="pk-num"><span>ระยะเวลาที่ทำ (นาที)</span><span className="pk-num-in"><input type="number" inputMode="numeric" min={1} max={300} value={f.minutes} onChange={(e) => set({ minutes: e.target.value })} aria-label="ระยะเวลาที่ทำ (นาที)" /></span></label>}
+        {/* วันเวลาที่ทำ = เวลาตอนกดบันทึก (ไม่มีช่องให้เลือก · 9 ธ.ค. 2569) · แก้ไขบันทึกเดิม = คงวันเวลาเดิม แก้ได้แค่นาทีที่ทำ · ไม่ได้เช็คอิน = กรอกนาทีที่ทำ */}
+        {(ed || direct) && <div className="pk-dt">
+          <label className="pk-num"><span>ระยะเวลาที่ทำ (นาที)</span><span className="pk-num-in"><input type="number" inputMode="numeric" min={1} max={300} value={f.minutes} onChange={(e) => set({ minutes: e.target.value })} aria-label="ระยะเวลาที่ทำ (นาที)" /></span></label>
         </div>}
 
         <section className="pk-step is-opt">

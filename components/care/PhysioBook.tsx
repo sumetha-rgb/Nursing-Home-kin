@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Field, Modal, DateField } from "../ui";
 import { useApp } from "@/lib/app";
 import PickList from "../PickList";
-import { discTag, blockHit, blockText, dayLabel, hoursOn, leftOf, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, teamOf, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { discTag, staffTag, blockHit, blockText, dayLabel, hoursOn, leftOf, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, teamOf, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 /**
  * วางนัด / ย้ายนัดทีมฟื้นฟู (ปฏิทินกายภาพ · 26 พ.ย. 2569)
@@ -88,7 +88,7 @@ export default function PhysioBook({ target, cases, therapists, today, blocks = 
           <div className="pb-tiles" role="radiogroup" aria-label="นักบำบัด">
             {list.map(({ t, b, k: kb, o }) => (
               <button key={t.id} type="button" role="radio" aria-checked={tid === t.id} className={`pb-tile ${b.length || kb.length || o ? "is-busy" : "is-free"}`} onClick={() => setTid(t.id)}>
-                <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}</b>
+                <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{staffTag(t.role)}</i>}</b>
                 <small>{o ? `ไม่ว่าง · ${o}` : kb.length ? `ไม่ว่าง · ${kb.map(blockText).join(", ")}` : b.length ? `ไม่ว่าง · ${b.map((k) => `${k.resident_name.replace(/^(คุณ|นาย|นางสาว|นาง)\s*/, "")} ${timeOn(k, date)}`).join(", ")}` : "ว่าง"}</small>
                 {crew.includes(t.id) && <em>ทีมของเคส</em>}{t.branch !== branch && <em>{t.branch}</em>}
               </button>

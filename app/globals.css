@@ -3198,13 +3198,6 @@ button.pa2-day:disabled { cursor:default; } button.pa2-day:focus-visible { outli
 .ka-side button.is-on { background:#8a6a35; color:#fff; box-shadow:0 2px 8px -2px rgba(107,79,30,.35); }
 /* KinApp ทีมฟื้นฟู แท็บผู้รับบริการ: จัดกลุ่มคอร์สตามคน · วิธีบันทึกตัดคอร์ส */
 .pk-howto { margin:2px 0 8px; padding:9px 12px; border-radius:12px; background:#f6efe2; font-size:12.5px; line-height:1.5; color:#5d4a2a; }
-.pk-res { margin-top:14px; }
-.pk-res h2 { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 8px; margin:0 2px 8px; font-size:15px; font-weight:700; color:#302B24; }
-.pk-res h2 small { font-size:12px; font-weight:500; color:#8a6f45; }
-.pk-res-h { display:flex; align-items:center; gap:10px; width:100%; margin:0 0 8px; padding:10px 12px; text-align:left; border:1px solid #E5D9C2; border-radius:14px; background:#fff; }
-.pk-res-h:hover, .pk-res-h:focus-visible { border-color:#b89560; }
-.pk-res-h span { display:grid; min-width:0; flex:1; } .pk-res-h b { font-size:15px; color:#302B24; } .pk-res-h small { font-size:12px; color:#8a6f45; }
-.pk-res-h em { flex-shrink:0; font-style:normal; font-size:12.5px; font-weight:600; color:#8a6a35; }
 .pk-filter { display:grid; gap:8px; margin:4px 0 6px; }
 .pk-clear { margin-left:auto; font-size:20px; line-height:1; color:#A58E65; padding:4px 2px; }
 .pk-range { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
@@ -6658,3 +6651,22 @@ button.tw-pill:hover { border-color:#d3bb8c; background:#fff; }
 .pt-trk-sum > span.pc-pick { display:inline-block; background:none; border:0; padding:0; font-size:14px; }
 .pt-trk-sum > span:not(.pc-pick) + span.pc-pick { margin-left:auto; }
 .pt-trk-sum .pc-pick ~ select { margin-left:0; }
+/* KinApp ทีมฟื้นฟู · ผู้รับบริการ: คนละ 1 การ์ด แต่ละคอร์สมีปุ่มเดียวบอกสิ่งที่ต้องทำ */
+.pk-people { display:grid; gap:12px; }
+.pk-person { display:grid; gap:10px; padding:14px; background:#fff; border:1px solid #EDE5D6; border-radius:16px; }
+.pk-person.is-today, .pk-person.is-live { border-color:#b89560; }
+.pk-person-h { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; }
+.pk-person-h span { display:grid; min-width:0; } .pk-person-h b { font-size:16.5px; color:#302B24; } .pk-person-h small { font-size:13px; color:#786443; }
+.pk-person-h button { flex:none; min-height:44px; margin:-8px -6px -8px 0; padding:0 6px; font-size:13px; font-weight:600; color:#7a5c2b; }
+.pk-do { display:grid; gap:7px; padding:12px 0; border-top:1px solid #F1EADC; }
+.pk-do-h { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; font-size:14px; color:#302B24; } .pk-do-h b { font-weight:600; }
+.pk-do-next { color:#4a3b17; }
+.pk-do .pk-go { min-height:48px; }
+.pk-do-ok { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:44px; padding:0 14px; border-radius:12px; background:#e3f1e8; color:#2f6b4f; font-size:14px; font-weight:600; text-align:left; }
+.pk-do-ok em { flex:none; font-style:normal; font-size:13px; }
+/* แถบแบบประเมินรายเดือน (เดิมเป็นลิงก์ขีดเส้นใต้ตัวเล็ก มองไม่เห็น) */
+.pk-eval { display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:7px 14px; border:1.5px solid #C9A86A; border-radius:12px; background:#fff; color:#4a3b17; text-align:left; }
+.pk-eval svg { flex:none; color:#8a6a35; } .pk-eval span { display:grid; flex:1; min-width:0; }
+.pk-eval b { font-size:15px; font-weight:600; line-height:1.4; } .pk-eval small { font-size:13px; line-height:1.4; color:#6b5a3e; } .pk-eval i { font-style:normal; font-size:20px; line-height:1; color:#8a6a35; }
+.pk-eval.is-due { background:#FFF3DF; border-color:#D9A45A; } .pk-eval.is-due small { color:#8a4b0c; font-weight:600; }
+.pk-eval:focus-visible { outline:3px solid #b89560; outline-offset:2px; }

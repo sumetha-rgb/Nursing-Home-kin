@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Modal } from "../ui";
 import PickList from "../PickList";
 import { useApp } from "@/lib/app";
-import { discTag, nameTag, addMonth, blockHit, blockText, clashes, courseMinutes, DAY_FULL, DAY_TH, dayLabel, dowOf, hoursOn, leftOf, loadOf, monthCells, monthLabel, PhysioBlock, PhysioCase, PhysioHours, projectDates, Sched, Therapist, WEEK } from "@/lib/physio";
+import { discTag, staffTag, nameTag, addMonth, blockHit, blockText, clashes, courseMinutes, DAY_FULL, DAY_TH, dayLabel, dowOf, hoursOn, leftOf, loadOf, monthCells, monthLabel, PhysioBlock, PhysioCase, PhysioHours, projectDates, Sched, Therapist, WEEK } from "@/lib/physio";
 import { useOptions } from "../OptionSettings";
 import { useSession } from "@/lib/session";
 
@@ -155,7 +155,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
                     return (
                       <label key={t.id} className={tid === t.id ? "is-on" : ""}>
                         <input type="radio" name="pa-t" checked={tid === t.id} onChange={() => setTid(t.id)} />
-                        <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}</b>
+                        <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{staffTag(t.role)}</i>}</b>
                         <small>{t.branch !== c.branch_name ? `📍 ${t.branch} · ` : ""}{all - mineHere > 0 ? `มีเคส ${all - mineHere} เคส${l.hours ? ` · ที่นี่ ${l.hours} ชม./สัปดาห์` : ""}` : "ยังไม่มีเคส"}</small>
                       </label>
                     );
@@ -212,7 +212,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
                   <label key={t.id} className={on ? "is-on" : ""}>
                     <input type="checkbox" checked={on} disabled={main || split.some((x) => doerOf(x) === t.id)}
                       onChange={(e) => setCrew(e.target.checked ? [...crew, t.id] : crew.filter((x) => x !== t.id))} />
-                    <span>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{discTag(t.role)}</i>}{main && <em>หลัก</em>}{t.branch !== c.branch_name && <small>📍 {t.branch}</small>}</span>
+                    <span>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{staffTag(t.role)}</i>}{main && <em>หลัก</em>}{t.branch !== c.branch_name && <small>📍 {t.branch}</small>}</span>
                   </label>
                 );
               })}</div>

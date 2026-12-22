@@ -19,6 +19,8 @@ export type PhysioCase = {
   plan_slots?: PlanSlots | null;
   /** บันทึกล่าสุด 3 ครั้ง (ใหม่ก่อน) */
   recent: PhysioNote[];
+  /** วันที่ประเมินรายเดือนล่าสุดของผู้รับบริการ แยก PT/OT (YYYY-MM-DD) · null = ยังไม่เคยประเมิน */
+  evals?: Partial<Record<"PT" | "OT", string>> | null;
   /** รหัสในใบราคาตอนซื้อ (PT-22-P) · ใช้หาความยาวต่อครั้งที่ซื้อ (courseMinutes) */
   price_code?: string | null;
 } & CourseLife;
@@ -118,11 +120,13 @@ export const inCase = (c: SlotCase, tid: string) => teamOf(c).some((t) => t.id =
 /** ทีมเป็นข้อความ เช่น "ก. (หลัก) · ข. ศ." */
 /** ป้ายสาขาวิชาของคนในทีมฟื้นฟู จากตำแหน่ง (Physio = PT · OT = OT · คนอื่นที่ติ๊กสิทธิ์บันทึก = ไม่มีป้าย) */
 export const discTag = (role?: string | null): Disc | "" => (isTherapist(role) ? discOf(role) : "");
+/** ป้ายหลังชื่อคน: ผู้ช่วยนักกายภาพบำบัด = PTA (ไม่ปนกับนักกายภาพ) · คนอื่น = สาขาวิชา · ตัวกรองและบันทึกยังนับเป็น PT (discTag) */
+export const staffTag = (role?: string | null): string => (role === "Physio Aide" ? "PTA" : discTag(role));
 /** ชื่อพร้อมป้ายสาขาวิชา สำหรับตัวเลือกแบบข้อความ (option) เช่น "สมชาย · OT" */
-export const nameTag = (t: { name: string; role?: string | null }) => (discTag(t.role) ? `${t.name} · ${discTag(t.role)}` : t.name);
+export const nameTag = (t: { name: string; role?: string | null }) => (staffTag(t.role) ? `${t.name} · ${staffTag(t.role)}` : t.name);
 /** roles = รหัส → ตำแหน่ง (team_roles ของคอร์ส / therapists ของตาราง) · มี = ต่อท้ายชื่อด้วย (PT)/(OT) */
 export function teamText(c: SlotCase & { plan_days: number[] | null; plan_dates?: string[] | null }, roles?: Record<string, string> | null) {
-  const tag = (id: string | null | undefined) => { const t = roles && id ? discTag(roles[id]) : ""; return t ? ` (${t})` : ""; };
+  const tag = (id: string | null | undefined) => { const t = roles && id ? staffTag(roles[id]) : ""; return t ? ` (${t})` : ""; };
   const dow = c.plan_slots?.dow ?? {};
   // ทีม = หลัก + คนประจำวัน + ทีมประจำเคส (ไม่นับคนทำแทนรายวัน) · คนที่ไม่มีวันประจำแสดงแค่ชื่อ
   const others = teamOf({ ...c, plan_slots: { dow, team: c.plan_slots?.team } }).filter((t) => t.id !== c.therapist_id);
@@ -231,6 +235,8 @@ export type PhysioHistory = { id: string; title: string | null; body: string | n
   vitals: Vitals | null; cc: string | null; pe: string | null; dx: string | null; ix?: string | null; goal?: string | null;
   /** สาขาวิชา: PT = กายภาพบำบัด · OT = กิจกรรมบำบัด (บันทึกเก่า = PT) */
   disc?: Disc | null;
+  /** ตำแหน่งของผู้บันทึก (แยกผู้ช่วยนักกายภาพออกจากนักกายภาพในใบสรุปผล) */
+  author_role?: string | null;
   /** วันเวลาที่ทำ ตามที่กรอกในฟอร์ม (YYYY-MM-DD HH:MM) · ไม่มี = ใช้เวลาบันทึก (at) */
   when?: string | null };
 /** รูปเช็คอิน / รูปงาน (i = ลำดับรูปงาน 0–9) */

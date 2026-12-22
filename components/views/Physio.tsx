@@ -16,7 +16,7 @@ import PhysioBlockDialog, { BlockTarget } from "@/components/care/PhysioBlock";
 import PhysioHoursDialog, { HoursTarget } from "@/components/care/PhysioHours";
 import ResidentProfile from "@/components/care/ResidentProfile";
 import PhysioCloseCourse, { CloseTarget } from "@/components/care/PhysioCloseCourse";
-import { discTag, teamOf, teamText, timeOn } from "@/lib/physio";
+import { discTag, staffTag, teamOf, teamText, timeOn } from "@/lib/physio";
 import { useSession } from "@/lib/session";
 import { DISC_TH, DISCS, type Disc } from "@/lib/roles";
 import { can } from "@/lib/perms";
@@ -92,8 +92,8 @@ export function Physio() {
   // แถวของตาราง = นักบำบัดในสาขา + คนที่มีเคสอยู่แต่ไม่อยู่ในรายชื่อแล้ว (ย้ายสาขา/ลาออก)
   // แถวของตาราง = นักบำบัดของสาขาที่เลือก (ทุกสาขา = ทุกคน) + คนสาขาอื่นที่มาทำเคสที่นี่ + คนที่ไม่อยู่ในทีมแล้วแต่ยังมีเคส
   const withCase = new Set(cases.flatMap((c) => teamOf(c).map((t) => t.id)));
-  // ชื่อมีป้าย PT/OT ตามตำแหน่ง · author = ชื่อจริง (เทียบกับผู้บันทึก)
-  const tagOf = (role: string) => { const t = discTag(role); return t ? ` · ${t}` : ""; };
+  // ชื่อมีป้าย PT/PTA (ผู้ช่วย)/OT ตามตำแหน่ง · author = ชื่อจริง (เทียบกับผู้บันทึก)
+  const tagOf = (role: string) => { const t = staffTag(role); return t ? ` · ${t}` : ""; };
   const rows = [...(d?.therapists ?? []).filter((t) => (!br || t.branch === br || withCase.has(t.id)) && (!disc || discTag(t.role) === disc))
       .map((t) => ({ id: t.id, name: (br && t.branch !== br ? `${t.name} · 📍${t.branch}` : t.name) + tagOf(t.role), branch: t.branch, author: t.name })),
     ...(disc ? [] : [...new Map(cases.filter((c) => c.therapist_id && !d?.therapists.some((t) => t.id === c.therapist_id)).map((c) => [c.therapist_id!, { id: c.therapist_id!, name: `${c.therapist_name} (ไม่อยู่ในทีมแล้ว)`, branch: c.branch_name, author: c.therapist_name ?? "" }])).values()])];

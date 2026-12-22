@@ -5,7 +5,7 @@ import Icon from "../Icon";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
 import { can, canAdmission, canNurseNote } from "@/lib/perms";
-import { DISC_TH, DISCS, evalDiscOf, ROLE_INFO, Role, toDisc, type Disc } from "@/lib/roles";
+import { DISC_TH, DISCS, evalDiscOf, isTherapist, ROLE_INFO, Role, toDisc, type Disc } from "@/lib/roles";
 import { money } from "@/lib/billing";
 import { ADM_PARTS, ADMISSION, ADMISSION_FIELDS, admDetailOn, admField, admPartInfo, admShown, admValue, AdmField, type AdmPart, type AdmStep, FA_KEYS, gridTotal, CHRONIC_OTHER, MULTI_TH, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, partKeys, SupplyItem } from "@/lib/clinic";
 import { DataTable, Field, Modal } from "../ui";
@@ -19,7 +19,7 @@ import PhysioCloseCourse, { CloseTarget } from "./PhysioCloseCourse";
 import { courseOpt, fillFromCourse, physioCourses } from "@/lib/priceList";
 import PickList from "../PickList";
 import { usePriceList } from "@/lib/usePrices";
-import { closedInfo, courseExpired, courseLifeMonths, courseLifeText, PhysioBoard, PhysioCase, PhysioHistory, schedText, teamText } from "@/lib/physio";
+import { closedInfo, courseExpired, courseLifeMonths, courseLifeText, courseMinutes, PhysioBoard, PhysioCase, PhysioHistory, schedText, teamText } from "@/lib/physio";
 import { useShiftCfg } from "@/lib/shiftsClient";
 import { shiftOfHour } from "@/lib/shifts";
 import { fetchVitalDue, notifyIntake, notifyVitalDue, PresetKey, saveVitalPlan, suggestPlan, VITAL_ITEMS, VITAL_PRESETS, VitalKey, VitalPlan } from "@/lib/vitalPlan";
@@ -498,18 +498,20 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   const payText = (k: { price: number; invoice_id: string | null; paid?: boolean }) => (!k.price ? "" : !k.invoice_id ? "แคชเชียร์ยังไม่ได้ออกใบแจ้งหนี้" : k.paid ? "ชำระแล้ว" : "ออกใบแจ้งหนี้แล้ว · รอชำระ");
   /** ฟอร์มบันทึกเดียวกับ KinApp (สัญญาณชีพ · บันทึกการตรวจรักษา · ผลการทำ) · บันทึกจากระบบจัดการไม่บังคับรูป */
   const [recT, setRecT] = useState<RecordTarget | null>(null);
+  /** นักบำบัด: บันทึกได้เลย ไม่ต้องเช็คอิน (แนบรูปงาน + นาทีที่ทำ) · ผู้จัดการ = ฟอร์มแบบเดิม ไม่มีรูป */
+  const directOf = (id: string) => { const k = c.courses.find((x) => x.id === id); return isTherapist(user?.role) ? { direct: { minutes: k?.plan_minutes ?? courseMinutes(k ?? {}) ?? 60 } } : {}; };
   /** คัดลอกบันทึกเดิมเป็นครั้งใหม่ (ยังไม่บันทึก): คอร์สเดิมถ้ายังเหลือครั้ง · หมดแล้ว = คอร์สอื่นที่ยังเหลือ */
   const copyRec = (h: PhysioHistory) => {
     const n = c.notes.find((x) => x.id === h.id);
     const left = (k: { used: number; total: number }) => k.total - k.used > 0;
     const k = c.courses.find((x) => x.id === n?.data.course_id && left(x)) ?? c.courses.find((x) => left(x));
     if (!k) return toast("ไม่มีคอร์สทีมฟื้นฟูที่ยังเหลือครั้ง · ซื้อคอร์สก่อนจึงบันทึกครั้งใหม่ได้");
-    setRecT({ courseId: k.id, courseName: k.name, used: k.used, total: k.total, residentName: name, copy: h });
+    setRecT({ courseId: k.id, courseName: k.name, used: k.used, total: k.total, residentName: name, copy: h, ...directOf(k.id) });
   };
   const openRec = (k: { id: string; name: string; used: number; total: number }) => {
     const last = c.notes.find((n) => n.kind === "physio" && n.data.course_id === k.id)?.data ?? {};
     const s = (v: unknown) => (typeof v === "string" ? v : null);
-    setRecT({ courseId: k.id, courseName: k.name, used: k.used, total: k.total, residentName: name, last: { cc: s(last.cc), dx: s(last.dx), pain: s(last.pain), mobility: s(last.mobility) } });
+    setRecT({ courseId: k.id, courseName: k.name, used: k.used, total: k.total, residentName: name, last: { cc: s(last.cc), dx: s(last.dx), pain: s(last.pain), mobility: s(last.mobility) }, ...directOf(k.id) });
   };
   /** ต่ออายุคอร์ส (ผู้จัดการสาขา/ผู้บริหาร) · เลือกวันที่ใช้ได้ถึงใหม่ + เหตุผล */
   const canExtend = user?.role === "Branch Admin" || user?.role === "Global Admin";

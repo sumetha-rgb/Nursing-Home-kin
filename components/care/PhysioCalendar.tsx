@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import { SearchSelect } from "../SearchSelect";
-import { addDays, addMonth, DAY_TH, dowOf, monthCells, monthLabel, PhysioBoard, PhysioCase, TRACK_TEXT, trackRows, TrackRow, TrackStatus, WEEK, weekDates, blockHit, blockText, discTag, hoursOn, placeOn } from "@/lib/physio";
+import { addDays, addMonth, DAY_TH, dowOf, monthCells, monthLabel, PhysioBoard, PhysioCase, TRACK_TEXT, trackRows, TrackRow, TrackStatus, WEEK, weekDates, blockHit, blockText, discTag, staffTag, hoursOn, placeOn } from "@/lib/physio";
 import { DISCS } from "@/lib/roles";
 
 /**
@@ -162,8 +162,8 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   };
 
   /** คอลัมน์นักบำบัด (เรียงตามหน่วย PT/OT/ST… แล้วชื่อ) · นัดที่ยังไม่มีคนทำ = คอลัมน์ท้าย */
-  const unitOf = (id: string) => discTag(roleOf(id)) || "PT";
-  const unitRank = (id: string) => { const k = (DISCS as string[]).indexOf(unitOf(id)); return k < 0 ? 99 : k; };
+  const unitOf = (id: string) => staffTag(roleOf(id)) || "PT";
+  const unitRank = (id: string) => { const u = unitOf(id), k = (DISCS as string[]).indexOf(u); return u === "PTA" ? 0.5 : k < 0 ? 99 : k; };
   const staffCols = (rows: TrackRow[]) => {
     const ids = new Map<string, string>();
     for (const t of therapists) if (!who || t.id === who) ids.set(t.id, t.name);
@@ -183,7 +183,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     return (
       <span key={`h${dt}${c.id}`} className="pc-dh pc-th">
         {c.id && <i className="pc-unit-h">{unitOf(c.id)}</i>}
-        <b title={c.name}>{c.name.replace(/ · (PT|OT|ST|TCM|SS)$/, "")}</b>
+        <b title={c.name}>{c.name.replace(/ · (PTA|PT|OT|ST|TCM|SS)$/, "")}</b>
         <small>{!c.id ? `${n} นัด` : off ? (off.reason || "ไม่ว่าง") : wh ? `${hm(wh.s)}–${hm(wh.e)}${mode === "day" ? ` · ${n ? `${n} นัด` : "ว่าง"}` : ""}` : "ไม่เข้างาน"}</small>
       </span>
     );
