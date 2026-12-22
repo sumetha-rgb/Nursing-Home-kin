@@ -22,6 +22,7 @@ import { DISC_TH, DISCS, type Disc } from "@/lib/roles";
 import { can } from "@/lib/perms";
 import { useBranchNames } from "@/lib/branches";
 import { downloadCsv } from "@/lib/store";
+import { useApp } from "@/lib/app";
 import { DAY_FULL, dowOf, leftOf, loadOf, onDate, PhysioBoard, PhysioCase, payOf, PayState, schedOf, schedText, TRACK_TEXT, trackRows, TrackRow, TrackStatus, weekDates, addDays, dayLabel } from "@/lib/physio";
 
 /**
@@ -58,6 +59,7 @@ export function Physio() {
   const [closeT, setCloseT] = useState<CloseTarget | null>(null);
   /** ปิดคอร์สได้: ผู้จัดการสาขา ผู้บริหาร ฝ่ายขาย/แคชเชียร์ */
   const boss = can(user, "billing");
+  const { toast } = useApp();
   const [hist, setHist] = useState<{ id: string; name: string } | null>(null);
   /** หน้าต่างย้ายเคส (ปุ่มบนหัวหน้า) */
   const [mv, setMv] = useState(false);
@@ -71,8 +73,8 @@ export function Physio() {
   const [hrsT, setHrsT] = useState<HoursTarget | null>(null);
   /** ดูทั้งทีม / เฉพาะนักกายภาพบำบัด (PT) / เฉพาะนักกิจกรรมบำบัด (OT) */
   const [disc, setDisc] = useState<"" | Disc>("");
-  const load = useCallback(() => {
-    fetch(`/api/clinic?op=physio_board${br ? `&branch=${encodeURIComponent(br)}` : ""}`, { cache: "no-store" })
+  const load = useCallback((): Promise<void> => {
+    return fetch(`/api/clinic?op=physio_board${br ? `&branch=${encodeURIComponent(br)}` : ""}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).then((x) => setD(x ?? { cases: [], therapists: [], today: [], month: [], date: "" })).catch(() => {});
   }, [br]);
   useEffect(() => { load(); }, [load]);
@@ -108,6 +110,26 @@ export function Physio() {
     if (c && canAssign) { if (x.date >= (d?.date ?? "")) setSlot({ c, date: x.date }); else setPick(c); }
   };
   const todayIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+  /** ลากนัดในปฏิทิน = ย้ายทันที (วัน เวลา คนทำ) · แถบแจ้งมีปุ่มเลิกทำ 10 วินาที · เวลาชน/ไม่ว่าง server ปฏิเสธ นัดกลับที่เดิม */
+  const moveNow = async (x: TrackRow, date: string, time: string, tid?: string) => {
+    const was = x.therapistId ?? "", to = tid ?? was;
+    const send = async (body: object) => {
+      const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "slot_move", courseId: x.caseId, ...body }) }).catch(() => null);
+      return r?.ok ? "" : ((await r?.json().catch(() => null))?.error as string) || "เชื่อมต่อระบบไม่ได้ ลองใหม่อีกครั้ง";
+    };
+    const nameOf = (id: string) => d?.therapists.find((t) => t.id === id)?.name ?? x.therapist;
+    const text = (dt: string, t: string, id: string) => `${dt === x.date && dt === date ? "" : `${dayLabel(dt)} `}${t || "ไม่ระบุเวลา"}${to !== was ? ` ${nameOf(id)}` : ""}`;
+    const err = await send({ from: x.date, to: date, time, therapistId: to });
+    if (err) { toast({ type: "warn", title: "ย้ายนัดไม่ได้", detail: err }); return load(); }
+    // เลิกทำได้เมื่อที่เดิมยังลงนัดได้ (นัดที่เลยวันแล้ว หรือเดิมไม่มีคนทำ/ไม่มีเวลา ย้อนไม่ได้)
+    const undo = x.date >= todayIso && was && x.time ? { label: "เลิกทำ", run: async () => {
+      const e2 = await send({ from: date, to: x.date, time: x.time, therapistId: was });
+      toast(e2 ? { type: "warn", title: "เลิกทำไม่ได้", detail: e2 } : { type: "edit", title: `นัด ${x.resident} กลับที่เดิมแล้ว`, detail: text(x.date, x.time, was) });
+      load();
+    } } : undefined;
+    toast({ type: "edit", title: `ย้ายนัด ${x.resident} แล้ว`, detail: `${text(x.date, x.time, was)} → ${text(date, time, to)} · แจ้งใน KinApp แล้ว`, action: undo, ms: 10_000 });
+    return load();
+  };
   /** สถานะเคส (แยกจากใบแจ้งหนี้): ใกล้หมด / อยู่ระหว่างคอร์ส · คอร์สเป็นงานของทีม ไม่มีการจ่ายเคสรายคน */
   const caseState = (c: PhysioCase) => leftOf(c) <= 2 ? `ใกล้หมด · เหลือ ${leftOf(c)} ครั้ง` : "อยู่ระหว่างคอร์ส";
   const statusOf = (c: PhysioCase) => payOf(c) === "none" ? "ยังไม่ออกใบแจ้งหนี้" : leftOf(c) <= 2 ? `ใกล้หมด (เหลือ ${leftOf(c)})` : "อยู่ระหว่างคอร์ส";
@@ -147,10 +169,10 @@ export function Physio() {
         </div>
 
         {pg === "ตารางงานทีมฟื้นฟู" && <>
-        <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · กดค้างที่นัดแล้วลากเพื่อย้ายวันหรือเวลา · กดนัดเพื่อดูรายละเอียด เปลี่ยนคน หรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>
+        <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · ลากนัดไปช่องใหม่เพื่อย้ายเวลาหรือเปลี่ยนคนทำทันที · กดนัดเพื่อดูรายละเอียดหรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>
           <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set(rows.map((r) => r.id)) : null}
-            onAdd={(date, time) => setBook({ mode: "add", date, time })}
-            onMove={(x, date, time) => { const c = cases.find((k) => k.id === x.caseId); if (c) setBook({ mode: "move", c, from: x.date, date, time: time || timeOn(c, x.date) }); }} />
+            onAdd={(date, time, tid) => setBook({ mode: "add", date, time, tid })}
+            onMove={moveNow} onBadDrop={(why) => toast({ type: "warn", title: "ย้ายมาตรงนี้ไม่ได้", detail: `${why} · นัดอยู่ที่เดิม` })} />
         </Section>
         </>}
 
@@ -218,7 +240,7 @@ export function Physio() {
       <ResidentProfile id={prof} initialTab="ทีมฟื้นฟู" onClose={() => { setProf(null); load(); }} />
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.name ?? ""} onClose={() => setHist(null)} />
       <PhysioSlot target={slot} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
-      <PhysioBook target={book} cases={cases} therapists={d?.therapists ?? []} today={todayIso} blocks={d?.blocks} hours={d?.hours} onClose={() => setBook(null)} onSaved={load} />
+      <PhysioBook target={book} branch={br} doneIds={new Set((d?.today ?? []).flatMap((x) => (x.course_id ? [x.course_id] : [])))} cases={cases} therapists={d?.therapists ?? []} today={todayIso} blocks={d?.blocks} hours={d?.hours} onClose={() => setBook(null)} onSaved={load} />
       <PhysioBlockDialog target={blk} blocks={d?.blocks ?? []} today={todayIso} onClose={() => setBlk(null)} onSaved={load} />
       <PhysioHoursDialog target={hrsT} hours={d?.hours ?? []} onClose={() => setHrsT(null)} onSaved={load} />
       <PhysioReassign open={mv} cases={cases} therapists={d?.therapists ?? []} branch={br} onClose={() => setMv(false)} onSaved={load} />

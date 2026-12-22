@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { addDays, addMonth, blockHit, blockText, dayLabel, DAY_TH, DEFAULT_HOURS, dowOf, hoursOn, leftOf, monthCells, monthLabel, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, timeOn, WEEK, whoOn } from "@/lib/physio";
+import { minOn, addDays, addMonth, blockHit, blockText, dayLabel, DAY_TH, DEFAULT_HOURS, dowOf, hoursOn, leftOf, monthCells, monthLabel, onDate, PhysioBlock, PhysioCase, PhysioHours, schedOf, timeOn, WEEK, whoOn } from "@/lib/physio";
 import { fetchMonth, Month } from "@/lib/roster";
 import PickList from "../PickList";
 
@@ -78,7 +78,7 @@ export default function PhysioAvail({ cases, therapists, today, branch, canAssig
   const minutes = c?.plan_minutes || 60;
   /** นัดของนักบำบัดคนนี้วันนั้น [เริ่ม, จบ] (นาที) */
   const booked = (tid: string, date: string, skip?: string) => cases.filter((k) => k.id !== skip && onDate(schedOf(k), date) && whoOn(k, date)?.id === tid)
-    .map((k) => { const s = toMin(timeOn(k, date)); return { k: k as PhysioCase | null, s, e: s + (k.plan_minutes || 60), b: null as PhysioBlock | null }; }).filter((x) => !Number.isNaN(x.s))
+    .map((k) => { const s = toMin(timeOn(k, date)); return { k: k as PhysioCase | null, s, e: s + minOn(k, date), b: null as PhysioBlock | null }; }).filter((x) => !Number.isNaN(x.s))
     .concat(blockHit(blocks, tid, date).filter((b) => b.s != null && b.e != null).map((b) => ({ k: null, s: b.s!, e: b.e!, b }))).sort((a, b) => a.s - b.s);
   /** ตั้งไม่ว่างทั้งวัน */
   const allDay = (tid: string, date: string) => blockHit(blocks, tid, date).find((b) => b.s == null || b.e == null) ?? null;

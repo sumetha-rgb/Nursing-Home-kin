@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { Modal } from "../ui";
 import { useApp } from "@/lib/app";
-import { discTag, staffTag, clashes, dayLabel, dowOf, DAY_FULL, DAY_TH, PhysioCase, placeOn, PLACES, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { hm, noBad, NoField, noOut, PlacePick, toMin } from "./PhysioFields";
+import { autoNo, busyCases, discTag, staffTag, dayLabel, dowOf, DAY_FULL, DAY_TH, minOn, PhysioCase, placeOn, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -24,30 +25,34 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
   const [place, setPlace] = useState("");
   const [memo, setMemo] = useState("");
   const [all, setAll] = useState(false);
-  useEffect(() => { if (target) { setPick(whoOn(target.c, target.date)?.id ?? ""); setAsk(false); setPlace(placeOn(target.c, target.date)); setMemo(target.c.plan_slots?.memo?.[target.date] ?? ""); setAll(false); } }, [target]);
+  /** เลขครั้งของนัดนี้ (null = ตามที่ระบบนับ) */
+  const [no, setNo] = useState<string | null>(null);
+  useEffect(() => { if (target) { setPick(whoOn(target.c, target.date)?.id ?? ""); setAsk(false); setPlace(placeOn(target.c, target.date)); setMemo(target.c.plan_slots?.memo?.[target.date] ?? ""); setAll(false); setNo(target.c.plan_slots?.no?.[target.date] ?? null); } }, [target]);
   if (!target) return null;
   const { c, date } = target;
   const now = whoOn(c, date);
   /** คนประจำของวันนั้น (ไม่นับคนทำแทน) */
   const base = c.plan_slots?.dow?.[String(dowOf(date))] ?? (c.therapist_id ? { id: c.therapist_id, name: c.therapist_name ?? "-" } : null);
   const covered = !!c.plan_slots?.date?.[date];
-  const others = cases.filter((x) => x.id !== c.id);
-  const busyOf = (id: string) => (c.plan_time ? clashes(others, id, { dates: [date] }, c.plan_time, c.plan_minutes || 60) : []);
+  const at = timeOn(c, date), a0 = toMin(at), len = minOn(c, date), span = Number.isNaN(a0) ? at || "-" : `${at}–${hm(a0 + len)}`;
+  const busyOf = (id: string) => busyCases(cases, id, date, a0, a0 + len, c.id);
+  const auto = autoNo(c, date, today, doneToday), noWas = c.plan_slots?.no?.[date] ?? "";
   // ทีมประจำเคสขึ้นก่อน (ส่งใครไปก็ได้) · แล้วคนอื่นในสาขา · สาขาอื่น
   const crewIds = new Set((c.plan_slots?.team ?? []).map((x) => x.id));
   const crew = therapists.filter((t) => crewIds.has(t.id));
   const local = therapists.filter((t) => !crewIds.has(t.id) && t.branch === c.branch_name), away = therapists.filter((t) => !crewIds.has(t.id) && t.branch !== c.branch_name);
-  const noteChanged = place.trim() !== placeOn(c, date) || memo.trim() !== (c.plan_slots?.memo?.[date] ?? "") || (all && place.trim() !== (c.plan_slots?.place ?? ""));
+  const noteChanged = noOut(no, auto) !== noWas || place.trim() !== placeOn(c, date) || memo.trim() !== (c.plan_slots?.memo?.[date] ?? "") || (all && place.trim() !== (c.plan_slots?.place ?? ""));
   const whoChanged = !!pick && pick !== now?.id;
   /** บันทึก: ห้อง/หมายเหตุ (ถ้าแก้) แล้วคนทำ (ถ้าเปลี่ยน) */
   const saveAll = async () => {
+    if (noBad(no)) return toast("เลขครั้งต้องเป็นตัวเลข เช่น 26 หรือ 21+22");
     if (noteChanged) {
       setBusy(true);
-      const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "slot_note", courseId: c.id, date, place: place.trim(), memo: memo.trim(), placeAll: all }) }).catch(() => null);
+      const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "slot_note", courseId: c.id, date, place: place.trim(), memo: memo.trim(), no: noOut(no, auto), placeAll: all }) }).catch(() => null);
       setBusy(false);
       const d = r ? await r.json().catch(() => ({})) : {};
       if (!r?.ok) return toast(d.error || "บันทึกห้อง/หมายเหตุไม่สำเร็จ");
-      if (!whoChanged) { toast(`บันทึกห้อง/หมายเหตุนัด ${dayLabel(date)} แล้ว`); onSaved(); onClose(); return; }
+      if (!whoChanged) { toast(`บันทึกนัด ${dayLabel(date)} แล้ว`); onSaved(); onClose(); return; }
     }
     if (whoChanged) await save(pick === base?.id ? "" : pick);
   };
@@ -84,28 +89,26 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
       </>}>
       <div className="space-y-3">
         <div className="pa-slothead">
-          <b>{DAY_FULL[dowOf(date)]} {dayLabel(date).replace(/^\S+ /, "")} · {timeOn(c, date) || "-"} น.</b>
-          <span>{c.name}{/นาที/.test(c.name) ? "" : ` · ครั้งละ ${c.plan_minutes ?? 60} นาที`}</span>
+          <b>{DAY_FULL[dowOf(date)]} {dayLabel(date).replace(/^\S+ /, "")} · {span} น.</b>
+          <span>{c.name} · นัดนี้ {len} นาที</span>
           <span>คนทำนัดนี้: <b>{now?.name ?? "-"}</b>{covered ? ` (ทำแทน ${base?.name ?? ""})` : " (คนประจำ)"}</span>
           {/* ย้าย / แก้แผน อยู่ในกล่องหัว (ปุ่มล่างเหลือ ยกเลิกนัด · ปิด · บันทึก ไม่ตกบรรทัด) */}
           <span className="ps-acts">
-            {onMove && <button type="button" className="btn-soft" onClick={() => { onClose(); onMove(c, date); }}>ย้ายวัน / เวลา</button>}
+            {onMove && <button type="button" className="btn-soft" onClick={() => { onClose(); onMove(c, date); }}>ย้ายวัน / แก้เวลา</button>}
             <button type="button" className="btn-soft" onClick={() => { onClose(); onEditPlan(c); }}>แก้แผนทั้งคอร์ส</button>
           </span>
         </div>
         {c.plan_slots?.req?.[date] && <p className="pk-vwarn"><b>{c.plan_slots.req[date].by.name} ขอคนแทน</b> · {c.plan_slots.req[date].reason} · ส่งเมื่อ {c.plan_slots.req[date].at} · เลือกคนทำแทนด้านล่าง หรือยกเลิกนัดนี้</p>}
         <ul className="pa-rule">
           <li>เปลี่ยนคนทำ หรือ <b>ยกเลิกนัดนี้</b> (เลือกวันผิด) ได้<b>เฉพาะนัดนี้</b> · นัดวันอื่นไม่เปลี่ยน</li>
-          <li>ย้ายนัดนี้ไปวันหรือเวลาอื่น → ปุ่ม <b>ย้ายวัน / เวลา</b> (หรือลากนัดในปฏิทิน) · เปลี่ยนทั้งคอร์ส → <b>แก้แผนทั้งคอร์ส</b></li>
+          <li>ย้ายนัดนี้ไปวันหรือเวลาอื่น → ปุ่ม <b>ย้ายวัน / แก้เวลา</b> (หรือลากนัดในตาราง ย้ายทันที) · เปลี่ยนทั้งคอร์ส → <b>แก้แผนทั้งคอร์ส</b></li>
           <li>คนทำแทนเห็นนัดนี้ในคิวทีมฟื้นฟูของ KinApp และได้แจ้งเตือนบนมือถือ</li>
           <li>ทำแล้วนับเป็นผลงานของคนทำแทน · ถ้าไม่ได้ทำ ติดตามการส่งงานจะขึ้นชื่อคนทำแทน</li>
         </ul>
-        <section className="pa2-step"><h4><i>1</i>ห้องที่ทำ และหมายเหตุ</h4>
+        <section className="pa2-step"><h4><i>1</i>ครั้งที่ ห้องที่ทำ และหมายเหตุ</h4>
           <div className="ps-note">
-            <label><span>ห้องที่ทำ</span>
-              <input list="ps-places" value={place} maxLength={60} placeholder="เช่น บนห้อง · ห้อง OT ชั้น 2" onChange={(e) => setPlace(e.target.value)} />
-              <datalist id="ps-places">{PLACES.map((p) => <option key={p} value={p} />)}</datalist>
-            </label>
+            <div className="ps-f"><span>ครั้งที่</span><NoField value={no} auto={auto} total={c.total} onChange={setNo} /></div>
+            <div className="ps-f"><span>ห้องที่ทำ</span><PlacePick value={place} onChange={setPlace} branch={c.branch_name} /></div>
             <label className="ps-all"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> ใช้ห้องนี้ทุกนัดของคอร์ส</label>
             <label><span>หมายเหตุนัดนี้</span>
               <input value={memo} maxLength={200} placeholder="เช่น ญาติมาด้วย · ใส่ splint · ไป รพ. ช่วงเช้า" onChange={(e) => setMemo(e.target.value)} />
@@ -122,7 +125,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
                   <label key={t.id} className={pick === t.id ? "is-on" : ""}>
                     <input type="radio" name="ps-t" checked={pick === t.id} onChange={() => setPick(t.id)} />
                     <b>{t.name}{discTag(t.role) && <i className={`ps-disc is-${discTag(t.role).toLowerCase()}`}>{staffTag(t.role)}</i>}</b>
-                    <small>{t.id === base?.id ? "คนประจำ" : ""}{t.id === now?.id && covered ? "ทำแทนอยู่" : ""}{b.length ? `${t.id === base?.id ? " · " : ""}ไม่ว่าง: ${b.map((x) => `${x.resident_name} ${x.plan_time}`).join(", ")}` : t.id === base?.id || t.id === now?.id ? "" : "ว่าง"}</small>
+                    <small>{t.id === base?.id ? "คนประจำ" : ""}{t.id === now?.id && covered ? "ทำแทนอยู่" : ""}{b.length ? `${t.id === base?.id ? " · " : ""}ไม่ว่าง: ${b.map((x) => `${x.resident_name} ${timeOn(x, date)}`).join(", ")}` : t.id === base?.id || t.id === now?.id ? "" : "ว่าง"}</small>
                   </label>
                 );
               })}</div>
@@ -141,7 +144,7 @@ export default function PhysioSlot({ target, cases, therapists, today, doneToday
           <div className="pc-date"><small>{DAY_TH[dowOf(date)]}</small><b>{Number(date.slice(8, 10))}</b><span>{TH_MON[Number(date.slice(5, 7)) - 1]}</span></div>
           <div className="pc-info">
             <b>{c.resident_name}</b>
-            <span>{timeOn(c, date) || "-"} น. · {c.plan_minutes ?? 60} นาที</span>
+            <span>{span} น. · {len} นาที</span>
             <span>นักบำบัด: {now?.name ?? "-"}</span>
           </div>
           <em className="pc-tag">จะถูกยกเลิก</em>

@@ -5,7 +5,7 @@
  */
 import type { Perm } from "./perms";
 import { ALLERGY_DRUGS, COMMON_MEDS, FOOD_ALLERGENS, HEALTH_RIGHTS, RELATIONS } from "./medicalLists";
-import { ACTIVITIES, MOBILITY, TIME_SLOTS } from "./physio";
+import { ACTIVITIES, MOBILITY, PLACES, TIME_SLOTS } from "./physio";
 
 export const OPT_GROUPS = ["contracts", "billing", "tasks", "physio"] as const;
 export type OptGroup = (typeof OPT_GROUPS)[number];
@@ -20,7 +20,9 @@ export const OPT_GROUP_TH: Record<OptGroup, string> = { contracts: "สัญญ
 
 /** kind: text = ข้อความ · money = จำนวนเงิน · minutes = นาที · time = เวลา HH:MM */
 export type OptKind = "text" | "money" | "minutes" | "time";
-export type OptListDef = { group: OptGroup; label: string; hint: string; defaults: string[]; kind?: OptKind };
+export type OptListDef = { group: OptGroup; label: string; hint: string; defaults: string[]; kind?: OptKind;
+  /** แต่ละสาขามีรายการของตัวเอง (list_key = <list>@<สาขา>) · สาขาที่ยังไม่เคยแก้ = ใช้ค่าตั้งต้น */ perBranch?: boolean;
+  /** ลบออกจากรายการได้จริง (ชุดอื่นปิดใช้ได้อย่างเดียว) · ใช้กับชุดที่ข้อมูลเก็บเป็นข้อความ ลบแล้วของเดิมยังอยู่ */ removable?: boolean };
 export const OPTION_LISTS = {
   relations: { group: "contracts", label: "ความสัมพันธ์กับผู้รับบริการ", hint: "ปุ่มเลือกช่อง เกี่ยวข้อง ในฟอร์มสัญญา", defaults: RELATIONS },
   health_rights: { group: "contracts", label: "สิทธิการรักษา", hint: "ปุ่มเลือกสิทธิ์การรักษาในฟอร์มสัญญา", defaults: HEALTH_RIGHTS },
@@ -36,9 +38,12 @@ export const OPTION_LISTS = {
   physio_mobility: { group: "physio", label: "ระดับการเคลื่อนไหว", hint: "ปุ่มเลือกระดับการเคลื่อนไหวตอนบันทึกการฟื้นฟู", defaults: MOBILITY },
   physio_slots: { group: "physio", label: "ช่วงเวลานัด", hint: "ปุ่มเวลาตอนจ่ายเคส (เช่น 08:00) · เลือกเวลาอื่นเองได้เหมือนเดิม", defaults: TIME_SLOTS, kind: "time" },
   physio_minutes: { group: "physio", label: "ความยาวต่อครั้ง (นาที)", hint: "ปุ่มเลือกความยาวตอนจ่ายเคส", defaults: ["30", "60"], kind: "minutes" },
+  physio_places: { group: "physio", label: "ห้องที่ทำ", hint: "รายการห้องในหน้าต่างนัดของตารางทีมฟื้นฟู · แยกตามสาขา", defaults: PLACES, perBranch: true, removable: true },
   physio_close_reasons: { group: "physio", label: "เหตุผลปิดคอร์ส", hint: "ปุ่มเหตุผลตอนปิดคอร์สก่อนครบ", defaults: ["ผู้รับบริการย้ายออก", "ญาติขอหยุดคอร์ส", "จบการรักษา อาการดีขึ้น", "เปลี่ยนเป็นคอร์สใหม่", "ส่งต่อโรงพยาบาล"] },
 } satisfies Record<string, OptListDef>;
 export type OptList = keyof typeof OPTION_LISTS;
+/** ชื่อชุดที่เก็บในฐานข้อมูล: ชุดแยกสาขา = <list>@<สาขา> */
+export const optKey = (list: OptList, branch?: string | null) => ((OPTION_LISTS[list] as OptListDef).perBranch && branch ? `${list}@${branch}` : list);
 export const listsOf = (g: OptGroup) => (Object.keys(OPTION_LISTS) as OptList[]).filter((k) => OPTION_LISTS[k].group === g);
 /** ตัวเลือกที่ต่อท้ายเสมอ (ไม่ให้แก้/ปิด เพราะหน้าจอใช้เปิดช่องพิมพ์เอง) */
 export const OTHER = "อื่น ๆ";

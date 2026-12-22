@@ -73,12 +73,11 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "roster", label: "ตารางเวร", icon: "calendar" },
   { id: "perf", label: "ฉัน", icon: "me" },
 ];
-/** นักบำบัด: ทีมฟื้นฟูวันนี้ · ตารางสัปดาห์ · เคสของฉัน · งานอื่นที่ได้รับมอบหมาย · ฉัน */
+/** นักบำบัด: ทีมฟื้นฟูวันนี้ (รวมงานอื่นที่ได้รับมอบหมาย เช็คชื่อ รายงานเหตุการณ์ · ไม่มีแท็บงานอื่นแล้ว 22 ธ.ค. 2569) · ตารางสัปดาห์ · ผู้รับบริการ · ฉัน */
 const PHYSIO_TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "ptoday", label: "วันนี้", icon: "pulse" },
   { id: "pweek", label: "ตาราง", icon: "calendar" },
   { id: "pcases", label: "ผู้รับบริการ", icon: "user" },
-  { id: "tasks", label: "งานอื่น", icon: "check" },
   { id: "perf", label: "ฉัน", icon: "me" },
 ];
 const PHYSIO_VIEWS: Tab[] = ["ptoday", "pweek", "pcases"];
@@ -533,6 +532,8 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const facMine = fac.filter((x) => x.last?.by === user.name && x.last.at.startsWith(todayIso)).length;
   const mine = doneTasks.length + bonus + facMine;
   const facLeft = fac.filter((x) => !x.done);
+  /** งานส่วนกลางที่ระบุชื่อฉัน (ฝั่งทีมฟื้นฟู · คนที่ทำได้ 2 ฝ่ายไม่เห็นงานส่วนกลางของทีมดูแลปนมา) */
+  const myFac = fac.filter((x) => x.assignee === user.name), myFacLeft = myFac.filter((x) => !x.done);
   const saveFac = async () => {
     if (!facPick || facBusy) return;
     if (!photo) return toast("กรุณาถ่ายรูปหลักฐาน");
@@ -547,6 +548,126 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
     finally { setFacBusy(false); }
   };
 
+  const openNudges = nudges.filter((n) => !tasks.find((k) => k.rid === n.taskId)?.done);
+  /** หัวหน้าตามงาน: ส่งงาน หรือบอกว่าทำไม่ได้ */
+  const nudgeRows = () => openNudges.map((n) => {
+    const t = tasks.find((k) => k.rid === n.taskId);
+    return (
+      <div key={n.id} className={`kn-todo is-red ${freshNudge.has(n.id) ? "is-new" : ""}`} role="alert">
+        <div className="kn-todo-t">
+          <span className="kn-k">หัวหน้าตามงาน · {n.at}</span>
+          <b>{n.task}{n.resident ? ` · ${n.resident}` : ""}</b>
+          <small>{n.time ? `กำหนด ${n.time} น. · ` : ""}{n.sentBy}{n.message ? `: "${n.message}"` : ""}</small>
+          {why === n.id && <div className="kn-why"><small>ทำไม่ได้เพราะ</small>{NUDGE_WHY.map((w) => <button key={w} type="button" onClick={() => replyNudge(n, w)}>{w}</button>)}<button type="button" className="is-x" onClick={() => setWhy(null)}>ยกเลิก</button></div>}
+        </div>
+        {why !== n.id && <div className="kn-todo-a">
+          {t && canSubmit(t) && <button type="button" className="kn-go" onClick={() => { open("task", t.id); setProxyFor(null); }}>ส่งงาน</button>}
+          {t && !canSubmit(t) && <button type="button" className="kn-go" onClick={() => open("sop", t.id)}>ดูงาน</button>}
+          <button type="button" className="kn-go is-text" onClick={() => setWhy(n.id)}>ทำไม่ได้</button>
+        </div>}
+      </div>
+    );
+  });
+  /** งานที่ฉันส่งแล้ววันนี้ + ผลตรวจ · งานของฉันที่มีคนทำแทน */
+  const sentBody = () => <>
+    {mySent.length === 0 && doneForMe.length === 0 && <Empty t="ยังไม่มีงานที่คุณส่งวันนี้" />}
+    {mySent.length > 0 && <ul className="ka-list">{mySent.map((k) => {
+      const rv = reviewOf(k.rid);
+      const proxy = proxyText(k.note);
+      return (
+        <li key={k.id}><button type="button" className="ka-row" onClick={() => open("viewtask", k.id)}>
+          <span className="ka-time"><b>{k.done}</b></span>
+          <span className="ka-t"><b>{k.title}</b><small>{k.who}</small>
+            <span className="ka-tags">
+              {proxy && <em className="ka-flag info">{proxy}</em>}
+              {!rv ? <em className={`ka-flag ${k.status === "ตรวจแล้ว" ? "ok" : "warn"}`}>{k.status === "ตรวจแล้ว" ? "ตรวจแล้ว" : "รอหัวหน้าตรวจ"}</em>
+                : <em className={`ka-flag ${rv.stars <= 2 ? "warn" : "ok"}`}>{rv.stars <= 2 ? "ต้องแก้ไข" : "ตรวจแล้ว"} <span className="review-stars">{starText(rv.stars)}</span></em>}
+            </span>
+            {rv?.note && <small className="ka-quote">&ldquo;{rv.note}&rdquo;</small>}
+          </span>
+          <Icon name="chevron" className="ka-chev" />
+        </button></li>
+      );
+    })}</ul>}
+    {doneForMe.length > 0 && <><p className="ka-h">มีคนทำแทนให้คุณ</p><ul className="ka-list">{doneForMe.map((k) => (
+      <li key={k.id} className="ka-row"><span className="ka-dot is-ok" /><span className="ka-t"><b>{k.title}</b><small>{k.who} · {k.by} ทำแทนให้แล้ว {k.done} น.</small></span></li>
+    ))}</ul></>}
+  </>;
+  /** งานส่วนกลาง 1 แถว */
+  const facRow = (f: Fac) => (
+    <li key={f.id} className={`ka-row ${f.late && !f.done ? "is-late" : ""}`}>
+      <span className="ka-t"><b>{f.name}{f.manual && <em className="ka-flag me">มอบหมายให้คุณ</em>}</b>
+        <small>{[f.category, f.schedule].filter((x) => x && x !== "-").join(" · ")}</small>
+        {f.instruction && !f.done && <small className="text-gold-700">{f.instruction}</small>}
+        {f.done && f.last && <small className="text-emerald-800">ทำแล้ว {f.last.at.slice(11)} น. โดย {f.last.by}</small>}
+        {!f.done && f.late && <small className="font-semibold text-red-700">เลยเวลาแล้ว ยังไม่มีคนทำ</small>}</span>
+      {!f.done && <button type="button" className="ka-send" onClick={() => { setFacPick(f); setPhoto(""); setNote(""); setModal("facility"); }}><Icon name="camera" className="h-5 w-5" /><span>ทำแล้ว</span></button>}
+    </li>
+  );
+  /** ต้องรู้ก่อนเริ่มงาน: แถวเดียว กดเพื่อกาง/พับ (เริ่มต้นพับไว้) · ไม่มีส่งเวรค้าง = ลิงก์เขียนส่งเวรอยู่ในแถวเดียวกัน */
+  const knowSec = () => (
+    <section className="ka-know" aria-label="ต้องรู้ก่อนเริ่มงาน">
+      <div className="ka-know-bar">
+        {(handover.length > 0 || appts.length > 0) && (
+          <button type="button" className="ka-know-t" aria-expanded={know} aria-controls="ka-know-body" onClick={() => setKnow(!know)}>
+            <span className={`ka-dot ${handover.length > 0 ? "is-warn" : ""}`} />
+            <span className="ka-know-x">{[handover.length > 0 ? `สมุดส่งเวร ${handover.length} เรื่อง` : "", appts.length > 0 ? `นัด ${appts.length} รายการ` : ""].filter(Boolean).join(" · ")}</span>
+            <Icon name="chevron" className={`ka-know-c ${know ? "is-open" : ""}`} />
+          </button>
+        )}
+        {handover.length === 0 && <button type="button" className="ka-link" onClick={() => open("handover")}><Icon name="book" className="h-4 w-4" />สมุดส่งเวร · เขียนส่งเวร</button>}
+      </div>
+      {know && (handover.length > 0 || appts.length > 0) && (
+        <ul id="ka-know-body" className="ka-list">
+          {handover.length > 0 && (
+            <li><button type="button" className="ka-row" onClick={() => open("handover")}>
+              <span className="ka-dot is-warn" /><span className="ka-t"><b>สมุดส่งเวร {handover.length} เรื่อง</b><small>{handover[0].who ? `${handover[0].who} · ` : ""}{handover[0].text}</small></span><Icon name="chevron" className="ka-chev" />
+            </button></li>
+          )}
+          {appts.map((a, k) => (
+            <li key={k} className="ka-row"><span className="ka-dot" /><span className="ka-t"><b>นัด{a.when} น.</b><small>{a.who} · {a.what}{a.where ? ` · ${a.where}` : ""}</small></span></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+  /** แถบเดียวท้ายหน้า: ติดตั้งแอปก่อน แล้วจึงเปิดแจ้งเตือน (หัวหน้าตามงานเด้งที่โทรศัพท์) · × = ไว้ทีหลัง (จำในเครื่อง) */
+  const pushBar = () => pushCard && (
+    <div className="ka-pbar" role="note" aria-label={pushCard === "install" ? "ติดตั้ง KinApp" : "เปิดการแจ้งเตือน"}>
+      <Icon name={pushCard === "install" ? "download" : "bell"} className="h-4 w-4 shrink-0" />
+      <p>{pushCard === "install" ? (push.state === "on" ? "ติดตั้งให้แจ้งเตือนเป็น KinApp" : "ติดตั้ง KinApp ก่อนรับแจ้งเตือน")
+        : pushCard === "enable" ? "รับแจ้งเตือนเมื่อหัวหน้าตามงาน" : "เปิดแจ้งเตือนได้ที่ตั้งค่าเครื่อง"}</p>
+      {pushCard === "install" && pwa.canInstall && <button type="button" className="ka-pbar-go" onClick={async () => { if (await pwa.install()) toast(push.state === "on" ? "ติดตั้ง KinApp แล้ว · แจ้งเตือนครั้งต่อไปจะขึ้นเป็น KinApp" : "ติดตั้ง KinApp แล้ว · เปิดจากไอคอนบนหน้าจอโทรศัพท์ แล้วกดเปิดการแจ้งเตือน"); }}>ติดตั้ง</button>}
+      {pushCard === "install" && !pwa.canInstall && pwa.iosHint && <button type="button" className="ka-pbar-go" onClick={() => setIosHelp(true)}>วิธีติดตั้ง</button>}
+      {pushCard === "enable" && <button type="button" className="ka-pbar-go" disabled={push.busy} aria-label="เปิดการแจ้งเตือน" onClick={async () => toast(await push.enable())}>{push.busy ? "กำลังเปิด…" : "เปิด"}</button>}
+      <button type="button" className="ka-pbar-x" aria-label="ซ่อนไว้ก่อน" title="ซ่อนไว้ก่อน" onClick={() => hideCard(pushCard === "install" ? "kin-install-hide" : "kin-push-hide")}><Icon name="close" className="h-4 w-4" /></button>
+    </div>
+  );
+  /** นักบำบัด: งานทั่วไปในรายการวันนี้ (rid = รหัสงาน) · ไม่พบ = งานวันอื่น ส่งไม่ได้ */
+  const physioTask = (rid: string) => {
+    const k = tasks.find((x) => x.rid === rid);
+    return k ? { done: !!k.done, late: isLate(k), open: () => open(k.done ? "viewtask" : "sop", k.id), send: canSubmit(k) ? () => { open("task", k.id); setProxyFor(null); } : undefined } : null;
+  };
+  /** นักบำบัด ใต้นัดวันนี้: งานที่ไม่ได้อยู่ในรายการตามเวลา (inline) + งานส่วนกลางที่ระบุชื่อ + งานที่ส่งแล้ว · ปุ่มรายงานเหตุการณ์ และสมุดส่งเวร */
+  const physioOther = (inline: Set<string>) => {
+    const rest = myPending.filter((k) => !(k.rid && inline.has(k.rid))), facDone = myFac.filter((f) => f.done);
+    const n = rest.length + myFacLeft.length, sentN = mySent.length + doneForMe.length + facDone.length, sentOn = taskTab === "sent" && sentN > 0;
+    return <>
+      {n + sentN > 0 && <div className="pk-extra" role="group" aria-label="งานอื่นวันนี้">
+        <div className="kn-h">
+          <span>{sentOn ? "งานอื่นที่ส่งแล้ววันนี้" : n ? `งานอื่นวันนี้ · ${n}` : myPending.length ? "งานอื่นวันนี้ · อยู่ในรายการด้านบน" : "งานอื่นวันนี้ · ส่งครบแล้ว"}</span>
+          {sentN > 0 && <button type="button" className="kn-link" onClick={() => setTaskTab(sentOn ? "todo" : "sent")}>{sentOn ? "‹ งานที่ต้องทำ" : `ส่งแล้ว ${sentN} ›`}</button>}
+        </div>
+        {sentOn ? <>{(mySent.length > 0 || doneForMe.length > 0) && sentBody()}{facDone.length > 0 && <ul className="ka-list">{facDone.map(facRow)}</ul>}</>
+          : <>{rest.length > 0 && <ul className="kn-tl">{rest.map(taskRow)}</ul>}{myFacLeft.length > 0 && <ul className="ka-list">{myFacLeft.map(facRow)}</ul>}</>}
+      </div>}
+      <div className="kn-quick is-two is-slim">
+        <button type="button" className="is-alert" onClick={() => setIncOpen(true)}><Icon name="alert" />รายงานเหตุการณ์</button>
+        <button type="button" onClick={() => { setBonusWho(""); setBonusText("ภาพประทับใจส่งญาติ"); open("bonus"); }}><Icon name="camera" />ผลงานพิเศษ</button>
+      </div>
+      {knowSec()}
+    </>;
+  };
   return (
     <div className="staff-app mx-auto min-h-dvh w-full max-w-lg pb-28 sm:border-x sm:border-cream-300/60">
       {/* header */}
@@ -582,7 +703,6 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         <BranchNotice user={user} />
         {/* งานวันนี้ (แบบใหม่): ทักทาย + ความคืบหน้าของเวร · เช็คชื่อ · ปุ่มลัด 4 ปุ่ม · ต้องทำตอนนี้ (เรียงด่วนก่อน กดทำได้ทันที) · งานต่อไปในเวร · ส่งเวร */}
         {tab === "tasks" && (() => {
-          const openNudges = nudges.filter((n) => !tasks.find((k) => k.rid === n.taskId)?.done);
           const lateRows = myLate.filter((k) => !(k.rid && nudged.has(k.rid)));
           const facLate = fac.filter((f) => !f.done && f.late);
           const medsN = medsLeft.reduce((s, x) => s + x.n, 0);
@@ -605,21 +725,20 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
 
             <CheckInCard user={user} compact />
 
-            {/* ปุ่มลัด: นักบำบัดใช้เฉพาะรายงานเหตุการณ์และผลงานพิเศษ */}
-            <div className={`kn-quick ${physio ? "is-two" : ""}`}>
-              {!physio && <button type="button" onClick={goDue}><Icon name="pulse" />วัดสัญญาณชีพ</button>}
-              {!physio && <button type="button" onClick={goMeds}><Icon name="pill" />ให้ยา</button>}
-              <button type="button" onClick={() => { setBonusWho(""); setBonusText("ภาพประทับใจส่งญาติ"); open("bonus"); }}><Icon name="camera" />{physio ? "ผลงานพิเศษ" : "ส่งรูปให้ญาติ"}</button>
+            <div className="kn-quick">
+              <button type="button" onClick={goDue}><Icon name="pulse" />วัดสัญญาณชีพ</button>
+              <button type="button" onClick={goMeds}><Icon name="pill" />ให้ยา</button>
+              <button type="button" onClick={() => { setBonusWho(""); setBonusText("ภาพประทับใจส่งญาติ"); open("bonus"); }}><Icon name="camera" />ส่งรูปให้ญาติ</button>
               <button type="button" className="is-alert" onClick={() => setIncOpen(true)}><Icon name="alert" />รายงานเหตุการณ์</button>
             </div>
 
             {/* หัวหน้าพยาบาล / มีสิทธิ์มอบหมายงาน: สั่งงานให้หลายคนพร้อมกัน (เลือกห้อง · ทั้งห้อง) · รายคนสั่งได้ในหน้ารายคน */}
-            {canAssign && !physio && <button type="button" className="kn-assign" onClick={() => setAssignAll(true)}>
+            {canAssign && <button type="button" className="kn-assign" onClick={() => setAssignAll(true)}>
               <Icon name="plus" /><span><b>มอบหมายงาน</b><small>สั่งงานให้คนไข้หลายคน หรือทั้งห้อง พร้อมกัน</small></span><Icon name="chevron" className="-rotate-90" />
             </button>}
 
             {/* สมัครใหม่รออนุมัติ: อนุมัติตามตำแหน่งที่สมัครได้ทันที (หัวหน้าพยาบาล = ทีมพยาบาล · ตำแหน่งอื่น / ไม่อนุมัติ = ผู้จัดการสาขาในระบบจัดการ) */}
-            {canApproveNurse && !physio && signups.length > 0 && <section className="kn-su" aria-label="คนสมัครเข้าทีม รออนุมัติ">
+            {canApproveNurse && signups.length > 0 && <section className="kn-su" aria-label="คนสมัครเข้าทีม รออนุมัติ">
               <button type="button" className="kn-su-h" aria-expanded={!suFolded} onClick={() => foldSignups(!suFolded)}>
                 <span className="kn-su-ic" aria-hidden><Icon name="id" className="h-[18px] w-[18px]" /></span>
                 <span className="kn-su-ht"><b>คนสมัครเข้าทีม <span className="kn-su-n">{signups.length}</span></b><small>{suFolded ? "พับไว้ · กดเพื่อดูและอนุมัติ" : "รออนุมัติ · ตามตำแหน่งที่เลือกตอนสมัคร"}</small></span>
@@ -649,24 +768,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
             <p className="kn-h"><span>ต้องทำตอนนี้{urgentN ? ` · ${urgentN} เรื่อง` : ""}</span></p>
             {urgentN === 0 && <p className="kn-clear"><Icon name="check" className="h-4 w-4" />ไม่มีเรื่องด่วนตอนนี้</p>}
 
-            {openNudges.map((n) => {
-              const t = tasks.find((k) => k.rid === n.taskId);
-              return (
-                <div key={n.id} className={`kn-todo is-red ${freshNudge.has(n.id) ? "is-new" : ""}`} role="alert">
-                  <div className="kn-todo-t">
-                    <span className="kn-k">หัวหน้าตามงาน · {n.at}</span>
-                    <b>{n.task}{n.resident ? ` · ${n.resident}` : ""}</b>
-                    <small>{n.time ? `กำหนด ${n.time} น. · ` : ""}{n.sentBy}{n.message ? `: "${n.message}"` : ""}</small>
-                    {why === n.id && <div className="kn-why"><small>ทำไม่ได้เพราะ</small>{NUDGE_WHY.map((w) => <button key={w} type="button" onClick={() => replyNudge(n, w)}>{w}</button>)}<button type="button" className="is-x" onClick={() => setWhy(null)}>ยกเลิก</button></div>}
-                  </div>
-                  {why !== n.id && <div className="kn-todo-a">
-                    {t && canSubmit(t) && <button type="button" className="kn-go" onClick={() => { open("task", t.id); setProxyFor(null); }}>ส่งงาน</button>}
-                    {t && !canSubmit(t) && <button type="button" className="kn-go" onClick={() => open("sop", t.id)}>ดูงาน</button>}
-                    <button type="button" className="kn-go is-text" onClick={() => setWhy(n.id)}>ทำไม่ได้</button>
-                  </div>}
-                </div>
-              );
-            })}
+            {nudgeRows()}
 
             {lateRows.map((k) => (
               <div key={k.id} className="kn-todo is-red">
@@ -724,7 +826,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
             {taskTab !== "sent" && (
               <div className="kn-seg" role="tablist" aria-label="รายการงาน">
                 <button type="button" role="tab" aria-selected={taskTab === "todo" && taskView === "mine"} onClick={() => { setTaskTab("todo"); setTaskView("mine"); }}>ของฉัน {myPending.length}</button>
-                {!physio && <button type="button" role="tab" aria-selected={taskTab === "todo" && taskView === "all"} onClick={() => { setTaskTab("todo"); setTaskView("all"); }}>ทั้งทีม {pendingAll.length}</button>}
+                <button type="button" role="tab" aria-selected={taskTab === "todo" && taskView === "all"} onClick={() => { setTaskTab("todo"); setTaskView("all"); }}>ทั้งทีม {pendingAll.length}</button>
                 <button type="button" role="tab" aria-selected={taskTab === "fac"} onClick={() => setTaskTab("fac")}>ส่วนกลาง {facLeft.length}</button>
               </div>
             )}
@@ -736,82 +838,17 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
                 : <ul className="kn-tl">{upcoming.map(taskRow)}</ul>}
             </>}
             {taskTab === "sent" && <>
-              {mySent.length === 0 && doneForMe.length === 0 && <Empty t="ยังไม่มีงานที่คุณส่งวันนี้" />}
-              {mySent.length > 0 && <ul className="ka-list">{mySent.map((k) => {
-                const rv = reviewOf(k.rid);
-                const proxy = proxyText(k.note);
-                return (
-                  <li key={k.id}><button type="button" className="ka-row" onClick={() => open("viewtask", k.id)}>
-                    <span className="ka-time"><b>{k.done}</b></span>
-                    <span className="ka-t"><b>{k.title}</b><small>{k.who}</small>
-                      <span className="ka-tags">
-                        {proxy && <em className="ka-flag info">{proxy}</em>}
-                        {!rv ? <em className={`ka-flag ${k.status === "ตรวจแล้ว" ? "ok" : "warn"}`}>{k.status === "ตรวจแล้ว" ? "ตรวจแล้ว" : "รอหัวหน้าตรวจ"}</em>
-                          : <em className={`ka-flag ${rv.stars <= 2 ? "warn" : "ok"}`}>{rv.stars <= 2 ? "ต้องแก้ไข" : "ตรวจแล้ว"} <span className="review-stars">{starText(rv.stars)}</span></em>}
-                      </span>
-                      {rv?.note && <small className="ka-quote">&ldquo;{rv.note}&rdquo;</small>}
-                    </span>
-                    <Icon name="chevron" className="ka-chev" />
-                  </button></li>
-                );
-              })}</ul>}
-              {doneForMe.length > 0 && <><p className="ka-h">มีคนทำแทนให้คุณ</p><ul className="ka-list">{doneForMe.map((k) => (
-                <li key={k.id} className="ka-row"><span className="ka-dot is-ok" /><span className="ka-t"><b>{k.title}</b><small>{k.who} · {k.by} ทำแทนให้แล้ว {k.done} น.</small></span></li>
-              ))}</ul></>}
+              {sentBody()}
             </>}
 
             {taskTab === "fac" && <>
-              {fac.length === 0 ? <Empty t="ยังไม่มีงานส่วนกลางของสาขา" /> : <ul className="ka-list">{[...fac].sort((a, b) => Number(a.done) - Number(b.done) || Number(b.late) - Number(a.late)).map((f) => (
-                <li key={f.id} className={`ka-row ${f.late && !f.done ? "is-late" : ""}`}>
-                  <span className="ka-t"><b>{f.name}{f.manual && <em className="ka-flag me">มอบหมายให้คุณ</em>}</b>
-                    <small>{[f.category, f.schedule].filter((x) => x && x !== "-").join(" · ")}</small>
-                    {f.instruction && !f.done && <small className="text-gold-700">{f.instruction}</small>}
-                    {f.done && f.last && <small className="text-emerald-800">ทำแล้ว {f.last.at.slice(11)} น. โดย {f.last.by}</small>}
-                    {!f.done && f.late && <small className="font-semibold text-red-700">เลยเวลาแล้ว ยังไม่มีคนทำ</small>}</span>
-                  {!f.done && <button type="button" className="ka-send" onClick={() => { setFacPick(f); setPhoto(""); setNote(""); setModal("facility"); }}><Icon name="camera" className="h-5 w-5" /><span>ทำแล้ว</span></button>}
-                </li>
-              ))}</ul>}
+              {fac.length === 0 ? <Empty t="ยังไม่มีงานส่วนกลางของสาขา" /> : <ul className="ka-list">{[...fac].sort((a, b) => Number(a.done) - Number(b.done) || Number(b.late) - Number(a.late)).map(facRow)}</ul>}
               {fac.length > 0 && <p className="ka-note">ส่งได้รอบละ 1 ครั้ง · ใครทำก่อนกดส่ง · งานที่มอบหมายให้คุณ คุณเป็นคนส่ง</p>}
             </>}
 
-            {/* ต้องรู้ก่อนเริ่มงาน: แถวเดียว กดเพื่อกาง/พับ (เริ่มต้นพับไว้) · ไม่มีส่งเวรค้าง = ลิงก์เขียนส่งเวรอยู่ในแถวเดียวกัน */}
-            <section className="ka-know" aria-label="ต้องรู้ก่อนเริ่มงาน">
-              <div className="ka-know-bar">
-                {(handover.length > 0 || appts.length > 0) && (
-                  <button type="button" className="ka-know-t" aria-expanded={know} aria-controls="ka-know-body" onClick={() => setKnow(!know)}>
-                    <span className={`ka-dot ${handover.length > 0 ? "is-warn" : ""}`} />
-                    <span className="ka-know-x">{[handover.length > 0 ? `สมุดส่งเวร ${handover.length} เรื่อง` : "", appts.length > 0 ? `นัด ${appts.length} รายการ` : ""].filter(Boolean).join(" · ")}</span>
-                    <Icon name="chevron" className={`ka-know-c ${know ? "is-open" : ""}`} />
-                  </button>
-                )}
-                {handover.length === 0 && <button type="button" className="ka-link" onClick={() => open("handover")}><Icon name="book" className="h-4 w-4" />สมุดส่งเวร · เขียนส่งเวร</button>}
-              </div>
-              {know && (handover.length > 0 || appts.length > 0) && (
-                <ul id="ka-know-body" className="ka-list">
-                  {handover.length > 0 && (
-                    <li><button type="button" className="ka-row" onClick={() => open("handover")}>
-                      <span className="ka-dot is-warn" /><span className="ka-t"><b>สมุดส่งเวร {handover.length} เรื่อง</b><small>{handover[0].who ? `${handover[0].who} · ` : ""}{handover[0].text}</small></span><Icon name="chevron" className="ka-chev" />
-                    </button></li>
-                  )}
-                  {appts.map((a, k) => (
-                    <li key={k} className="ka-row"><span className="ka-dot" /><span className="ka-t"><b>นัด{a.when} น.</b><small>{a.who} · {a.what}{a.where ? ` · ${a.where}` : ""}</small></span></li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            {knowSec()}
 
-            {/* แถบเดียวท้ายหน้า: ติดตั้งแอปก่อน แล้วจึงเปิดแจ้งเตือน (หัวหน้าตามงานเด้งที่โทรศัพท์) · × = ไว้ทีหลัง (จำในเครื่อง) */}
-            {pushCard && (
-              <div className="ka-pbar" role="note" aria-label={pushCard === "install" ? "ติดตั้ง KinApp" : "เปิดการแจ้งเตือน"}>
-                <Icon name={pushCard === "install" ? "download" : "bell"} className="h-4 w-4 shrink-0" />
-                <p>{pushCard === "install" ? (push.state === "on" ? "ติดตั้งให้แจ้งเตือนเป็น KinApp" : "ติดตั้ง KinApp ก่อนรับแจ้งเตือน")
-                  : pushCard === "enable" ? "รับแจ้งเตือนเมื่อหัวหน้าตามงาน" : "เปิดแจ้งเตือนได้ที่ตั้งค่าเครื่อง"}</p>
-                {pushCard === "install" && pwa.canInstall && <button type="button" className="ka-pbar-go" onClick={async () => { if (await pwa.install()) toast(push.state === "on" ? "ติดตั้ง KinApp แล้ว · แจ้งเตือนครั้งต่อไปจะขึ้นเป็น KinApp" : "ติดตั้ง KinApp แล้ว · เปิดจากไอคอนบนหน้าจอโทรศัพท์ แล้วกดเปิดการแจ้งเตือน"); }}>ติดตั้ง</button>}
-                {pushCard === "install" && !pwa.canInstall && pwa.iosHint && <button type="button" className="ka-pbar-go" onClick={() => setIosHelp(true)}>วิธีติดตั้ง</button>}
-                {pushCard === "enable" && <button type="button" className="ka-pbar-go" disabled={push.busy} aria-label="เปิดการแจ้งเตือน" onClick={async () => toast(await push.enable())}>{push.busy ? "กำลังเปิด…" : "เปิด"}</button>}
-                <button type="button" className="ka-pbar-x" aria-label="ซ่อนไว้ก่อน" title="ซ่อนไว้ก่อน" onClick={() => hideCard(pushCard === "install" ? "kin-install-hide" : "kin-push-hide")}><Icon name="close" className="h-4 w-4" /></button>
-              </div>
-            )}
+            {pushBar()}
           </>;
         })()}
 
@@ -820,7 +857,9 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         {/* ให้ยา: ไม่มีจัดซอง/QA แล้ว · ยาตามมื้อของทุกคน กดให้ยาทีละคน (แบบผสม) · บันทึกเป็นการเบิกชุดเดียวกับ KINmed */}
         {tab === "meds" && <GiveMeds drugs={drugs} people={RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "") }))} stockLink={can(user, "app.pharmacy")} />}
 
-        {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} />}
+        {tab === "ptoday" && <><CheckInCard user={user} compact />{nudgeRows()}</>}
+        {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} taskOf={physioTask} otherTasks={physioOther} />}
+        {tab === "ptoday" && pushBar()}
 
         {/* ผู้รับบริการ (แบบใหม่): แถวละคน จัดกลุ่มตามห้อง · ป้ายสถานะสั้น 1–3 อัน · กดแถว = หน้ารายคน */}
         {tab === "residents" && (() => {
@@ -1009,10 +1048,10 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         {/* แคปซูลของแท็บที่เลือก เลื่อนไปหาแท็บใหม่ (แทนการกระโดด) */}
         {tabs.some((x) => x.id === tab) && <span className="ka-nav-pill" aria-hidden style={{ ["--i" as string]: tabs.findIndex((x) => x.id === tab) }} />}
         {tabs.map((x) => {
-          const n = x.id === "tasks" ? myPending.length : x.id === "meds" ? ready.length : x.id === "ptoday" ? pkCount : 0;
+          const n = x.id === "tasks" ? myPending.length : x.id === "meds" ? ready.length : x.id === "ptoday" ? pkCount + myPending.length + myFacLeft.length : 0;
           return (
             <button key={x.id} type="button" aria-current={tab === x.id ? "page" : undefined} className={tab === x.id ? "is-on" : ""} onClick={() => { setTab(x.id); setFab(false); window.scrollTo(0, 0); }}>
-              <span className="ka-nav-ic"><Icon name={x.icon} className="h-[22px] w-[22px]" />{n > 0 && <i className={`ka-bdg ${x.id === "tasks" && myLate.length ? "is-bad" : ""}`}>{n > 99 ? "99+" : n}</i>}</span>{x.label}
+              <span className="ka-nav-ic"><Icon name={x.icon} className="h-[22px] w-[22px]" />{n > 0 && <i className={`ka-bdg ${(x.id === "tasks" || x.id === "ptoday") && myLate.length ? "is-bad" : ""}`}>{n > 99 ? "99+" : n}</i>}</span>{x.label}
             </button>
           );
         })}

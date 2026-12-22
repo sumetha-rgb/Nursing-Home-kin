@@ -2,7 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import { SearchSelect } from "../SearchSelect";
-import { addDays, addMonth, DAY_TH, dowOf, monthCells, monthLabel, PhysioBoard, PhysioCase, TRACK_TEXT, trackRows, TrackRow, TrackStatus, WEEK, weekDates, blockHit, blockText, discTag, staffTag, hoursOn, placeOn } from "@/lib/physio";
+import { minOn, addDays, addMonth, DAY_TH, dowOf, monthCells, monthLabel, PhysioBoard, PhysioCase, TRACK_TEXT, trackRows, TrackRow, TrackStatus, WEEK, weekDates, blockHit, blockText, clashWord, discTag, staffTag, hoursOn, placeOn, busyCases, onDate, schedOf } from "@/lib/physio";
 import { DISCS } from "@/lib/roles";
 
 /**
@@ -11,36 +11,45 @@ import { DISCS } from "@/lib/roles";
  *  การ์ด: เวลาเริ่ม–สิ้นสุด + นักบำบัด / ผู้รับบริการ · สีตามสถานะ (ทำแล้ว เขียว · ไม่ได้ทำ แดง · ไม่บันทึก ส้ม · นัดไว้/รอทำ น้ำเงิน)
  *  ตัวกรอง: นักบำบัด · ผู้รับบริการ · สถานะ · ล้างตัวกรอง · พิมพ์ · ‹ วันนี้ ›
  *  กดนัด = เปลี่ยนคนทำ ย้ายวัน/เวลา ยกเลิก หรือแก้แผน (ผู้จัดการสาขา แคชเชียร์ · สิทธิ์ จ่ายเคสทีมฟื้นฟู)
- *  กดช่องว่าง (วัน + เวลา) = วางนัดใหม่ · กดค้างที่นัดแล้วลาก = ย้ายนัด (เมาส์: กดแล้วลาก · มือถือ: กดค้างครู่หนึ่งแล้วลาก · ยืนยันก่อนบันทึก)
+ *  กดช่องว่าง (วัน + เวลา) = วางนัดใหม่ · กดค้างที่นัดแล้วลาก = ย้ายนัด (เมาส์: กดแล้วลาก · มือถือ: กดค้างครู่หนึ่งแล้วลาก) · ปล่อย = ย้ายทันที ไม่มีหน้าต่างยืนยัน (22 ธ.ค. 2569 · เลิกทำได้จากแถบแจ้ง) · ลากข้ามคอลัมน์ = เปลี่ยนคนทำด้วย
+ *  ช่องที่วางไม่ได้ (นอกเวลางาน ไม่ว่าง มีนัดอื่นทับ วันที่ผ่านไปแล้ว) = การ์ดแดงพร้อมเหตุผล ปล่อยแล้วไม่ย้าย · server ตรวจซ้ำ
  *  รายวัน / สัปดาห์แบบชีต (ตามตารางทีมใน Google Sheet): คอลัมน์ต่อนักบำบัด หัวคอลัมน์ = หน่วย ชื่อ เวลางาน · แถวทีละ 15 นาที
  *   การ์ด = ห้อง+ชื่อ / PT ครั้งที่/ทั้งหมด · ห้องที่ทำ / หมายเหตุ (ตั้งในหน้าต่างนัด)
  *  ย้ายได้: นัดที่ยังไม่ทำ และนัดที่ไม่ได้ทำ (ย้ายไปวันนี้หรือข้างหน้าเป็นนัดชดเชย) · นัดที่บันทึกแล้วมีลายขีดขาว
  */
-const HOUR = 66; // px ต่อชั่วโมง (ตารางสัปดาห์)
+/** px ต่อชั่วโมง: รายวัน/แบบชีตสูงกว่า ให้การ์ดนัดสั้น (30–45 นาที) อ่านออก */
+const HOUR_WEEK = 66, HOUR_DAY = 96;
 const toMin = (t: string) => { const m = /^(\d{1,2}):(\d{2})/.exec(t ?? ""); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 const hm = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+/** ช่องที่นัดถูกลากไป · tid = คอลัมน์นักบำบัด (มุมมองที่ไม่แยกคน = undefined) · bad = วางไม่ได้เพราะอะไร */
+type Drop = { x: TrackRow; date: string; time: string; tid?: string; bad: string };
 const tone = (s: TrackStatus) => (s === "done" || s === "live" ? "ok" : s === "missed" ? "bad" : s === "noRecord" ? "warn" : "plan");
 
-export default function PhysioCalendar({ d, cases, therapists, today, canAssign, onOpen, onAdd, onMove, onlyIds }: {
+export default function PhysioCalendar({ d, cases, therapists, today, canAssign, onOpen, onAdd, onMove, onBadDrop, onlyIds }: {
   d: PhysioBoard; cases: PhysioCase[];
   /** กรองทีมฟื้นฟูตามสาขาวิชา (PT/OT): แสดงเฉพาะนัดของคนเหล่านี้ · ไม่ส่ง = ทั้งทีม */ onlyIds?: Set<string> | null;
   /** นักบำบัดที่เลือกกรองได้ */ therapists: { id: string; name: string }[];
   today: string; canAssign: boolean;
   /** กดนัด (ทำแล้ว = ดูบันทึก · ยังไม่ทำ = เปลี่ยนคน/เวลาเฉพาะวัน หรือแผนทั้งคอร์ส) */ onOpen: (x: TrackRow) => void;
-  /** กดช่องว่าง = วางนัด (วันที่ เวลา) */ onAdd?: (date: string, time: string) => void;
-  /** ลากนัดไปช่องใหม่ = ย้ายนัด */ onMove?: (x: TrackRow, date: string, time: string) => void;
+  /** กดช่องว่าง = วางนัด (วันที่ เวลา · คอลัมน์ของนักบำบัดคนไหน) */ onAdd?: (date: string, time: string, tid?: string) => void;
+  /** ลากนัดไปช่องใหม่ = ย้ายทันที · tid = คอลัมน์ของคนที่วาง (ไม่ส่ง = คนเดิม) · จบเมื่อบันทึกและโหลดตารางใหม่แล้ว */ onMove?: (x: TrackRow, date: string, time: string, tid?: string) => Promise<void>;
+  /** วางตรงนั้นไม่ได้ (เหตุผล) */ onBadDrop?: (why: string) => void;
 }) {
   const [over, setOver] = useState("");
   /** ลากนัด (pointer: ใช้ได้ทั้งเมาส์และนิ้ว) · ghost = การ์ดที่ตามนิ้ว พร้อมวันเวลาที่จะวาง */
   const [ghost, setGhost] = useState<{ x: number; y: number; label: string; to: string; ok: boolean } | null>(null);
   /** ระหว่างลาก: การ์ดนัดย้ายไปแสดงที่ช่องปลายทาง (วัน + เวลาใหม่) · ตัวเดิมจางลง */
-  const [drop, setDrop] = useState<{ x: TrackRow; date: string; time: string } | null>(null);
+  const [drag, setDrop] = useState<Drop | null>(null);
+  /** ปล่อยแล้ว กำลังบันทึก: การ์ดค้างที่ช่องใหม่จนตารางโหลดเสร็จ */
+  const [saving, setSaving] = useState<Drop | null>(null);
+  const drop = drag ?? saving;
   const skipClick = useRef(false);
   /** ย้ายได้: นัดที่ยังไม่ทำ (วันนี้/ข้างหน้า) และนัดที่ไม่ได้ทำ (ย้ายไปเป็นนัดชดเชย) */
   const movable = (x: TrackRow) => canAssign && !!onMove && !!x.caseId && (x.status === "planned" || x.status === "todo" || x.status === "missed");
   const canAdd = (dt: string) => canAssign && !!onAdd && dt >= today;
   // เริ่มที่รายวัน: แบบเดียวกับตารางงานทีมใน Google Sheet (คอลัมน์ต่อคน · แถวทีละ 15 นาที)
   const [mode, setMode] = useState<"day" | "sheet" | "week" | "month">("day");
+  const HOUR = mode === "day" || mode === "sheet" ? HOUR_DAY : HOUR_WEEK;
   const [at, setAt] = useState(today);
   const [who, setWho] = useState("");
   const [res, setRes] = useState("");
@@ -51,7 +60,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   const cells = monthCells(ym);
   const from = mode === "day" ? at : mode === "week" || mode === "sheet" ? wk[0] : `${ym}-01`, to = mode === "day" ? at : mode === "week" || mode === "sheet" ? wk[6] : (cells.filter(Boolean).pop() as string);
   const all = useMemo(() => trackRows(d, from, to), [d, from, to]);
-  const minutesOf = (x: TrackRow) => cases.find((c) => c.id === x.caseId)?.plan_minutes ?? 60;
+  const minutesOf = (x: TrackRow) => { const c = cases.find((k) => k.id === x.caseId); return c ? minOn(c, x.date) : 60; };
   const resNames = useMemo(() => [...new Set(all.map((x) => x.resident))].sort((a, b) => a.localeCompare(b, "th")), [all]);
   const list = all.filter((x) => (!onlyIds || (!!x.therapistId && onlyIds.has(x.therapistId))) && (!who || x.therapistId === who) && (!res || x.resident === res) && (!st || x.status === st))
     .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
@@ -75,26 +84,53 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     return hm(m);
   };
   /** ช่องที่นิ้ว/เมาส์อยู่: วันที่ + เวลา (สัปดาห์ = ตามตำแหน่ง · เดือน = เวลาเดิมของนัด) · วันที่ผ่านไปแล้ววางไม่ได้ */
-  const targetAt = (cx: number, cy: number, x: TrackRow) => {
+  const targetAt = (cx: number, cy: number, x: TrackRow, grab: number) => {
     const el = (document.elementFromPoint(cx, cy) as HTMLElement | null)?.closest("[data-date]") as HTMLElement | null;
     const date = el?.dataset.date;
     if (!el || !date || date < today) return null;
-    return { date, time: el.classList.contains("pc-col") ? timeAt({ currentTarget: el, clientY: cy }) : x.time };
+    return { date, time: el.classList.contains("pc-col") ? timeAt({ currentTarget: el, clientY: cy - grab }) : x.time, tid: el.dataset.tid };
   };
-  /** กดค้างที่นัดแล้วลาก: เมาส์ = เริ่มเมื่อขยับเกิน 6px · นิ้ว = กดค้าง 280ms แล้วลาก (ไม่ให้หน้าเลื่อนระหว่างลาก) · ปล่อย = เปิดหน้าต่างยืนยันย้าย */
+  /** วางตรงนี้ไม่ได้เพราะอะไร ("" = วางได้) · กติกาเดียวกับ server (slot_move) */
+  const badAt = (x: TrackRow, t: { date: string; time: string; tid?: string }) => {
+    const c = cases.find((k) => k.id === x.caseId), id = t.tid ?? x.therapistId ?? "";
+    if (!c) return "ไม่พบคอร์สนี้";
+    if (t.date !== x.date && onDate(schedOf(c), t.date)) return "คอร์สนี้มีนัดวันนั้นแล้ว";
+    if (!id) return "วางในคอลัมน์ของนักบำบัด";
+    const a = toMin(t.time), e = a + minutesOf(x);
+    if (Number.isNaN(a)) return "";
+    if (e > 1440) return "เกินเที่ยงคืน";
+    const wh = hoursOn(d.hours, id, t.date), blk = blockHit(d.blocks, id, t.date, a, e)[0], hit = busyCases(cases, id, t.date, a, e, c.id)[0];
+    return !wh ? "ไม่เข้างานวันนั้น" : a < wh.s || e > wh.e ? `นอกเวลางาน (${hm(wh.s)}–${hm(wh.e)})` : blk ? `ไม่ว่าง: ${blockText(blk)}` : hit ? `มีนัด ${hit.resident_name} อยู่แล้ว` : "";
+  };
+  /** กดค้างที่นัดแล้วลาก: เมาส์ = เริ่มเมื่อขยับเกิน 6px · นิ้ว = กดค้าง 280ms แล้วลาก (ไม่ให้หน้าเลื่อนระหว่างลาก) · ปล่อย = ย้ายทันที · ลากไปชิดขอบ = ตารางเลื่อนให้เอง */
   const press = (e: React.PointerEvent, x: TrackRow) => {
-    if (!movable(x) || e.button !== 0) return;
+    if (!movable(x) || saving || e.button !== 0) return;
     const mouse = e.pointerType === "mouse", sx = e.clientX, sy = e.clientY;
-    let on = false, to: { date: string; time: string } | null = null;
+    let on = false, to: Drop | null = null, lx = sx, ly = sy, tick = 0, near = 0;
+    // จับตรงไหนของการ์ดก็ได้: เวลาเริ่มคิดจากขอบบนของการ์ด ไม่ใช่ตำแหน่งนิ้ว
+    const slot = (e.currentTarget as HTMLElement).closest(".pc-slot:not(.pc-cluster)"), grab = slot ? sy - slot.getBoundingClientRect().top : 0;
+    const wrap = (e.currentTarget as HTMLElement).closest(".pc-wwrap");
     const s0 = toMin(x.time), label = `${x.time}${Number.isNaN(s0) ? "" : `–${hm(s0 + minutesOf(x))}`} · ${x.resident}`;
     const show = (cx: number, cy: number) => {
-      to = targetAt(cx, cy, x);
+      lx = cx; ly = cy;
+      const t = targetAt(cx, cy, x, grab);
+      to = t ? { x, ...t, bad: badAt(x, t) } : null;
       setOver(to?.date ?? "");
-      setDrop(to ? { x, ...to } : { x, date: "", time: "" });
+      setDrop(to ?? { x, date: "", time: "", bad: "" });
       // วางได้ = การ์ดย้ายไปช่องปลายทางให้เห็น · วางไม่ได้ = ป้ายแดงตามนิ้ว
       setGhost(to ? null : { x: cx, y: cy, label, ok: false, to: "วางวันที่ผ่านไปแล้วไม่ได้" });
     };
-    const begin = (cx: number, cy: number) => { on = true; document.body.classList.add("pc-dragging"); navigator.vibrate?.(15); show(cx, cy); };
+    /** ค้างชิดขอบ 0.4 วินาที: เลื่อนตารางซ้าย–ขวา (นักบำบัดหลายคน) และเลื่อนหน้าขึ้น–ลง (ผ่านขอบแวบเดียวไม่เลื่อน เวลาที่เล็งไว้ไม่เพี้ยน) */
+    const edge = () => {
+      const r = wrap?.getBoundingClientRect(), dx = !r ? 0 : lx > Math.min(r.right, window.innerWidth) - 44 ? 10 : lx < Math.max(r.left, 0) + 44 ? -10 : 0, dy = ly > window.innerHeight - 36 ? 8 : ly < 80 ? -8 : 0;
+      if (!dx && !dy) { near = 0; return; }
+      if (++near < 14) return;
+      const l0 = wrap?.scrollLeft ?? 0, y0 = window.scrollY;
+      if (dx) wrap!.scrollLeft += dx;
+      if (dy) window.scrollBy(0, dy);
+      if ((wrap?.scrollLeft ?? 0) !== l0 || window.scrollY !== y0) show(lx, ly);
+    };
+    const begin = (cx: number, cy: number) => { on = true; tick = window.setInterval(edge, 30); document.body.classList.add("pc-dragging"); navigator.vibrate?.(15); show(cx, cy); };
     const timer = mouse ? 0 : window.setTimeout(() => begin(sx, sy), 280);
     const move = (ev: PointerEvent) => {
       if (!on) {
@@ -107,7 +143,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     };
     const block = (ev: TouchEvent) => { if (on) ev.preventDefault(); };
     const done = () => {
-      clearTimeout(timer);
+      clearTimeout(timer); clearInterval(tick);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", done);
       document.removeEventListener("touchmove", block);
       document.body.classList.remove("pc-dragging"); setGhost(null); setOver(""); setDrop(null);
@@ -116,7 +152,10 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       const was = on, t = to; done();
       if (!was) return;
       skipClick.current = true; setTimeout(() => { skipClick.current = false; }, 60);
-      if (t && !(t.date === x.date && t.time === x.time)) onMove!(x, t.date, t.time);
+      if (!t || (t.date === x.date && t.time === x.time && (t.tid === undefined || t.tid === (x.therapistId ?? "")))) return;
+      if (t.bad) return onBadDrop?.(t.bad);
+      setSaving(t);
+      onMove!(x, t.date, t.time, t.tid).finally(() => setSaving(null));
     };
     window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", done);
     document.addEventListener("touchmove", block, { passive: false });
@@ -138,6 +177,15 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   };
   const nowMin = (() => { const d = new Date(Date.now() + 7 * 36e5); return d.getUTCHours() * 60 + d.getUTCMinutes(); })();
   const roleOf = (id: string | null) => d.therapists.find((t) => t.id === id)?.role ?? "";
+  /** การ์ดตัวอย่างที่ช่องปลายทาง: เวลาใหม่ · วางไม่ได้ = แดงพร้อมเหตุผล */
+  const preview = (t: Drop) => {
+    const s1 = toMin(t.time), m1 = minutesOf(t.x);
+    return Number.isNaN(s1) ? null : (
+      <div className="pc-slot is-preview" style={{ top: ((s1 - h0 * 60) / 60) * HOUR + 1, height: Math.max((m1 / 60) * HOUR - 3, 38), left: 2, width: "calc(100% - 4px)" }}>
+        <div className={`pc-ev is-${t.bad ? "bad is-nodrop" : "plan"}`}><b>{t.time}–{hm(s1 + m1)} {t.x.resident}</b><small>{t.bad ? `วางไม่ได้ · ${t.bad}` : t === saving ? "กำลังย้าย…" : "ปล่อยเพื่อย้ายมาที่นี่"}</small></div>
+      </div>
+    );
+  };
   const Card = ({ x, rich }: { x: TrackRow; rich?: boolean }) => {
     const s = toMin(x.time), e = Number.isNaN(s) ? NaN : s + minutesOf(x);
     // นัดวันนี้ที่เลยเวลาจบแล้วยังไม่บันทึก = แดง (เหมือนไม่ได้ทำ)
@@ -145,18 +193,28 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     // นัดที่ยังไม่ทำแต่คนทำลา/ไม่ว่างช่วงนั้น = แดง "ชนวันลา" (ต้องย้ายหรือหาคนแทน)
     const lv = (x.status === "planned" || x.status === "todo") && x.therapistId ? blockHit(d.blocks, x.therapistId, x.date, Number.isNaN(s) ? undefined : s, Number.isNaN(e) ? undefined : e) : [];
     return (
-      <button type="button" className={`pc-ev is-${late || lv.length ? "bad" : tone(x.status)} ${lv.length ? "is-leave" : ""} ${x.status === "done" ? "is-done" : ""} ${movable(x) ? "is-move" : ""} ${drop && drop.x === x ? "is-src" : ""}`} disabled={!canAssign && !["done", "noRecord"].includes(x.status)} onClick={(e) => { e.stopPropagation(); if (skipClick.current) return; onOpen(x); }}
+      <button type="button" className={`pc-ev is-${late || lv.length ? "bad" : tone(x.status)} ${lv.length ? "is-leave" : ""} ${x.status === "done" ? "is-done" : ""} ${movable(x) ? "is-move" : ""} ${drop && drop.x.caseId === x.caseId && drop.x.date === x.date ? "is-src" : ""}`} disabled={!canAssign && !["done", "noRecord"].includes(x.status)} onClick={(e) => { e.stopPropagation(); if (skipClick.current) return; onOpen(x); }}
         onPointerDown={(e) => press(e, x)} onContextMenu={(e) => { if (movable(x)) e.preventDefault(); }}
-        title={`${x.time ? `${x.time}${Number.isNaN(e) ? "" : `–${hm(e)}`} · ` : ""}${x.therapist} · ${x.resident}${x.n ? ` · ครั้งที่ ${x.n}` : ""} · ${TRACK_TEXT[x.status]}${placeOn(cases.find((k) => k.id === x.caseId), x.date) ? ` · ${placeOn(cases.find((k) => k.id === x.caseId), x.date)}` : ""}${cases.find((k) => k.id === x.caseId)?.plan_slots?.memo?.[x.date] ? ` · หมายเหตุ: ${cases.find((k) => k.id === x.caseId)!.plan_slots!.memo![x.date]}` : ""}${x.cover ? " · มีคนทำแทน" : ""}${x.req ? ` · ขอคนแทน: ${x.req}` : ""}${lv.length ? ` · ชนวันลา: ${lv.map(blockText).join(", ")} · ลากไปวันอื่นหรือกดเพื่อเปลี่ยนคน` : ""}`}>
-        {rich ? (() => { const c = cases.find((k) => k.id === x.caseId); return <>
+        title={`${x.time ? `${x.time}${Number.isNaN(e) ? "" : `–${hm(e)}`} · ` : ""}${x.therapist} · ${x.resident}${x.no ?? x.n ? ` · ครั้งที่ ${x.no ?? x.n}` : ""} · ${TRACK_TEXT[x.status]}${placeOn(cases.find((k) => k.id === x.caseId), x.date) ? ` · ${placeOn(cases.find((k) => k.id === x.caseId), x.date)}` : ""}${cases.find((k) => k.id === x.caseId)?.plan_slots?.memo?.[x.date] ? ` · หมายเหตุ: ${cases.find((k) => k.id === x.caseId)!.plan_slots!.memo![x.date]}` : ""}${x.cover ? " · มีคนทำแทน" : ""}${x.req ? ` · ขอคนแทน: ${x.req}` : ""}${lv.length ? ` · ${clashWord(lv)}: ${lv.map(blockText).join(", ")} · ลากไปวันอื่นหรือกดเพื่อเปลี่ยนคน` : ""}`}>
+        {rich ? (() => { const c = cases.find((k) => k.id === x.caseId), len = Number.isNaN(e) ? 60 : e - s, pl = placeOn(c, x.date), memo = c?.plan_slots?.memo?.[x.date];
+          // นัดสั้น: รวมบรรทัด (ไม่เกิน 30 นาที = 2 บรรทัด · 31–59 นาที = 3 บรรทัด) · หมายเหตุเต็มดูได้จากการชี้หรือกดนัด
+          const mark = lv.length ? ` · ⚠ ${clashWord(lv)}` : late ? " · เลยเวลา" : "", st = x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : "";
+          const unit = `${discTag(roleOf(x.therapistId)) || "PT"}${c ? ` ${x.no ?? x.n ?? "-"}/${c.total}` : ""}${st}`, plTxt = pl ? (/^\(/.test(pl) ? pl : `(${pl})`) : "", tm = `${x.time}–${hm(e)}`;
+          if (len < 60) return <>
+            <b>{c?.room ? `${c.room} ` : ""}{x.resident}</b>
+            {len <= 30 ? <small className="pc-unit">{unit}{plTxt ? ` ${plTxt}` : ""}{mark || ` · ${tm}`}</small> : <>
+              <small className="pc-unit">{unit}{plTxt ? ` ${plTxt}` : ""}{mark}</small>
+              <small className={memo ? "pc-memo" : "pc-time"} style={{ whiteSpace: "nowrap" }}>{memo || tm}</small></>}
+          </>;
+          return <>
           <b>{c?.room ? `${c.room} ` : ""}{x.resident}</b>
-          <small className="pc-unit">{discTag(roleOf(x.therapistId)) || "PT"}{c ? ` ${x.n ?? "-"}/${c.total}` : ""}{x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : ""}{x.req ? " · ขอแทน" : x.cover ? " · แทน" : ""}{lv.length ? " · ⚠ ชนวันลา" : late ? " · เลยเวลา" : ""}</small>
-          {placeOn(c, x.date) && <small className="pc-place">({placeOn(c, x.date)})</small>}
+          <small className="pc-unit">{discTag(roleOf(x.therapistId)) || "PT"}{c ? ` ${x.no ?? x.n ?? "-"}/${c.total}` : ""}{x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : ""}{x.req ? " · ขอแทน" : x.cover ? " · แทน" : ""}{lv.length ? ` · ⚠ ${clashWord(lv)}` : late ? " · เลยเวลา" : ""}</small>
+          {placeOn(c, x.date) && <small className="pc-place">{/^\(/.test(placeOn(c, x.date)) ? placeOn(c, x.date) : `(${placeOn(c, x.date)})`}</small>}
           {c?.plan_slots?.memo?.[x.date] && <small className="pc-memo">{c.plan_slots.memo[x.date]}</small>}
           <small className="pc-time">{x.time ? `${x.time}${Number.isNaN(e) ? "" : `–${hm(e)}`}` : "ไม่ระบุเวลา"}</small>
         </>; })() : <>
         <b>{x.time ? `${x.time}${Number.isNaN(e) ? "" : `–${hm(e)}`} ` : ""}{x.therapist}{x.req ? " · ขอแทน" : x.cover ? " · แทน" : ""}</b>
-        <small>{x.resident}{x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : lv.length ? ` · ⚠ ชนวันลา (${lv[0].reason || "ไม่ว่าง"})` : late ? " · เลยเวลา ยังไม่บันทึก" : ""}</small></>}
+        <small>{x.resident}{x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : lv.length ? ` · ⚠ ${clashWord(lv)} (${lv[0].reason || "ไม่ว่าง"})` : late ? " · เลยเวลา ยังไม่บันทึก" : ""}</small></>}
       </button>
     );
   };
@@ -194,25 +252,30 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     return (
       <div key={`b${k}`} className={`pc-col ${dt === today ? "is-today-soft" : ""} ${dt < today ? "is-past" : ""} ${canAdd(dt) ? "can-add" : ""} ${first ? "is-dstart" : ""}`} style={{ height: hours.length * HOUR }}
         title={canAdd(dt) ? "กดช่องว่างเพื่อวางนัด" : undefined}
-        onClick={(e) => { if (skipClick.current || !canAdd(dt) || (e.target as HTMLElement).closest(".pc-ev")) return; onAdd!(dt, timeAt(e)); }}
+        onClick={(e) => { if (skipClick.current || !canAdd(dt) || (e.target as HTMLElement).closest(".pc-ev")) return; onAdd!(dt, timeAt(e), c.id || undefined); }}
         onMouseMove={(e) => { if (!canAdd(dt) || (e.target as HTMLElement).closest(".pc-ev")) { if (hov) setHov(null); return; } const t = timeAt(e); if (hov?.date !== k || hov.time !== t) setHov({ date: k, time: t }); }}
         onMouseLeave={() => setHov(null)}
-        data-date={dt}>
+        data-date={dt} data-tid={c.id}>
         {hours.flatMap((h) => [0, 15, 30, 45].map((m) => <i key={`${h}:${m}`} className={`pc-line ${m ? "is-q" : ""}`} style={{ top: (h - h0 + m / 60) * HOUR }} />))}
         {c.id && (() => { const wh = hoursOn(d.hours, c.id, dt), top = (n: number) => ((n - h0 * 60) / 60) * HOUR, H = hours.length * HOUR;
           return !wh ? <i className="pc-off" style={{ top: 0, height: H }} /> : <>
             {wh.s > h0 * 60 && <i className="pc-off" style={{ top: 0, height: Math.min(H, top(wh.s)) }} />}
             {wh.e < h1 * 60 && <i className="pc-off" style={{ top: Math.max(0, top(wh.e)), height: H - Math.max(0, top(wh.e)) }} />}
           </>; })()}
-        {c.id && blockHit(d.blocks, c.id, dt).map((b) => { const a = b.s ?? h0 * 60, z = b.e ?? h1 * 60; return (
-          <div key={b.id} className="pc-blk" style={{ top: ((a - h0 * 60) / 60) * HOUR, height: Math.max(((z - a) / 60) * HOUR, 22) }} title={blockText(b)}><b>{b.reason || "ไม่ว่าง"}</b>{b.s != null && b.e != null && <small>{hm(b.s)}–{hm(b.e)}</small>}</div>); })}
-        {hov?.date === k && !drop && (() => { const g = toMin(hov.time); return (
-          <div className="pc-hover" style={{ top: ((g - h0 * 60) / 60) * HOUR + 1, height: HOUR - 3 }} aria-hidden><span>+ {hov.time}–{hm(g + 60)}</span></div>); })()}
+        {c.id && blockHit(d.blocks, c.id, dt).map((b, _, all) => { const a = b.s ?? h0 * 60, z = b.e ?? h1 * 60;
+          if (z <= h0 * 60 || a >= h1 * 60) return null; // นอกช่วงเวลาที่ตารางแสดง (เช่น งานกะดึก)
+          // ช่วงไม่ว่างซ้อนเวลากัน = แบ่งช่องข้างกัน ไม่บังกัน
+          const same = b.s == null ? [b] : all.filter((x) => x.s != null && x.s < z && a < x.e!), w = 100 / same.length;
+          return (
+          <div key={b.id} className={`pc-blk ${b.task ? "is-task" : ""}`} style={{ top: ((a - h0 * 60) / 60) * HOUR, height: Math.max(((z - a) / 60) * HOUR, 22), ...(same.length > 1 ? { left: `calc(${same.indexOf(b) * w}% + 2px)`, right: "auto", width: `calc(${w}% - 4px)` } : {}) }}
+            title={`${b.task ? "งานทั่วไป: " : ""}${blockText(b)}${b.task ? `${b.done ? " · ส่งงานแล้ว" : ""} · แก้หรือยกเลิกที่ มอบหมายและตรวจงาน` : ""}`}><b>{b.reason || "ไม่ว่าง"}{b.done ? " ✓" : ""}</b>{b.s != null && b.e != null && <small>{b.task ? "งานทั่วไป · " : ""}{hm(b.s)}–{hm(b.e)}</small>}</div>); })}
+        {hov?.date === k && !drop && <div className="pc-hover" style={{ top: ((toMin(hov.time) - h0 * 60) / 60) * HOUR + 1, height: HOUR / 2 - 3 }} aria-hidden><span>+ เริ่ม {hov.time}</span></div>}
         {lay(rows).map(({ x, s, e, lane, of }, j) => (
           <div key={`${x.caseId}${j}`} className="pc-slot" style={{ top: ((s - h0 * 60) / 60) * HOUR + 1, height: Math.max(((e - s) / 60) * HOUR - 3, 30), left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` }}>
             <Card x={x} rich />
           </div>
         ))}
+        {drop?.date === dt && drop.tid === c.id && preview(drop)}
         {rows.some((x) => Number.isNaN(toMin(x.time))) && <div className="pc-notime">{rows.filter((x) => Number.isNaN(toMin(x.time))).map((x, j) => <Card key={j} x={x}/>)}</div>}
       </div>
     );
@@ -279,9 +342,8 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
                   onMouseLeave={() => setHov(null)}
                   data-date={dt}>
                   {hours.map((h) => <i key={h} className="pc-line" style={{ top: (h - h0) * HOUR }} />)}
-                  {/* ช่องเงาตามเมาส์: เห็นเวลาเริ่ม–จบ (1 ชม.) ก่อนกดวางนัด */}
-                  {hov?.date === dt && !drop && (() => { const g = toMin(hov.time); return (
-                    <div className="pc-hover" style={{ top: ((g - h0 * 60) / 60) * HOUR + 1, height: HOUR - 3 }} aria-hidden><span>+ {hov.time}–{hm(g + 60)}</span></div>); })()}
+                  {/* ช่องเงาตามเมาส์: เห็นเวลาเริ่มก่อนกดวางนัด (เวลาจบตั้งในหน้าต่าง) */}
+                  {hov?.date === dt && !drop && <div className="pc-hover" style={{ top: ((toMin(hov.time) - h0 * 60) / 60) * HOUR + 1, height: HOUR / 2 - 3 }} aria-hidden><span>+ เริ่ม {hov.time}</span></div>}
                   {groups(day).map((g, k) => g.items.length === 1 ? (
                     <div key={`${g.items[0].x.caseId}${k}`} className="pc-slot" style={{ top: ((g.s - h0 * 60) / 60) * HOUR + 1, height: Math.max(((g.e - g.s) / 60) * HOUR - 3, 30), left: 2, width: "calc(100% - 4px)" }}>
                       <Card x={g.items[0].x} />
@@ -298,14 +360,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
                         </button>))}
                     </div>
                   ))}
-                  {drop?.date === dt && (() => {
-                    const s1 = toMin(drop.time), m1 = minutesOf(drop.x);
-                    return Number.isNaN(s1) ? null : (
-                      <div className="pc-slot is-preview" style={{ top: ((s1 - h0 * 60) / 60) * HOUR + 1, height: Math.max((m1 / 60) * HOUR - 3, 30), left: 2, width: "calc(100% - 4px)" }}>
-                        <div className={`pc-ev is-${tone(drop.x.status === "missed" ? "planned" : drop.x.status)}`}><b>{drop.time}–{hm(s1 + m1)} {drop.x.therapist}</b><small>{drop.x.resident} · ย้ายมาที่นี่</small></div>
-                      </div>
-                    );
-                  })()}
+                  {drop?.date === dt && preview(drop)}
                   {noTime.length > 0 && <div className="pc-notime">{noTime.map((x, k) => <Card key={k} x={x}/>)}</div>}
                 </div>
               );
@@ -323,7 +378,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
                 onClick={(e) => { if (skipClick.current || !canAdd(dt) || (e.target as HTMLElement).closest(".pc-ev, .pc-more")) return; onAdd!(dt, "09:00"); }}
                 data-date={dt}>
                 <span className="pc-mnum"><b>{Number(dt.slice(8, 10))}</b>{day.length > 0 && <small>{day.length} นัด</small>}</span>
-                {drop?.date === dt && <div className="pc-ev is-plan is-preview-m"><b>{drop.time} {drop.x.therapist}</b><small>{drop.x.resident} · ย้ายมาที่นี่</small></div>}
+                {drop?.date === dt && <div className={`pc-ev is-${drop.bad ? "bad is-nodrop" : "plan"} is-preview-m`}><b>{drop.time} {drop.x.resident}</b><small>{drop.bad ? `วางไม่ได้ · ${drop.bad}` : drop === saving ? "กำลังย้าย…" : "ปล่อยเพื่อย้ายมาที่นี่"}</small></div>}
                 {day.slice(0, 2).map((x, j) => <Card key={j} x={x}/>)}
                 {day.length > 2 && <button type="button" className="pc-more" onClick={() => { setAt(dt); setMode("day"); }}>+{day.length - 2} งานที่เหลือ</button>}
               </div>
@@ -335,7 +390,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       <div className="pc-legend" aria-label="คำอธิบายสี">
         <span className="is-done">ทำแล้ว · บันทึกแล้ว (ลายขีด)</span><span className="is-bad">ไม่ได้ทำ / เลยเวลายังไม่บันทึก</span><span className="is-warn">เช็คอินไม่บันทึก</span><span className="is-plan">นัดไว้ / รอทำ</span>
         
-        <small>{canAssign ? "กดช่องว่างเพื่อวางนัด · กดค้างที่นัดแล้วลากเพื่อย้าย (มือถือ: กดค้างครู่หนึ่ง) · กดนัดเพื่อเปลี่ยนคนทำ ย้าย ยกเลิก หรือแก้แผน" : "กดนัดที่ทำแล้วเพื่อดูบันทึก"} · “แทน” = มีคนทำแทน · “ขอแทน” = นักบำบัดขอคนแทน</small>
+        <small>{canAssign ? "กดช่องว่างเพื่อวางนัด · ลากนัดไปช่องใหม่ = ย้ายเวลา วัน หรือคนทำทันที (มือถือ: กดค้างครู่หนึ่งแล้วลาก) · กดนัดเพื่อดูรายละเอียด ยกเลิก หรือแก้แผน" : "กดนัดที่ทำแล้วเพื่อดูบันทึก"} · “แทน” = มีคนทำแทน · “ขอแทน” = นักบำบัดขอคนแทน</small>
       </div>
     </div>
   );

@@ -13,9 +13,11 @@ export type PickOpt = { value: string; title: string; sub?: string; badge?: stri
  *  แต่ละแถว: ชื่อตัวหนา 1 บรรทัด · รายละเอียดตัวเล็กบรรทัดล่าง · ป้ายขวา · มีหัวกลุ่ม · มีช่องค้นหาเมื่อเกิน 7 ตัวเลือก
  *  คีย์บอร์ด: ↑↓ เลื่อน · Enter เลือก · Esc ปิด
  */
-export default function PickList({ value, onChange, options, placeholder = "— เลือก —", "aria-label": label, title, search, disabled, className = "", emptyText = "ไม่พบรายการ" }: {
+export default function PickList({ value, onChange, options, placeholder = "— เลือก —", "aria-label": label, title, search, disabled, className = "", emptyText = "ไม่พบรายการ", onCreate, action }: {
   value: string; onChange: (v: string) => void; options: PickOpt[]; placeholder?: string; "aria-label"?: string;
   /** หัวแผ่นบนมือถือ (ไม่ใส่ = ใช้ aria-label) */ title?: string; search?: boolean; disabled?: boolean; className?: string; emptyText?: string;
+  /** พิมพ์ชื่อที่ยังไม่มีในช่องค้นหา → มีแถว "เพิ่ม …" ให้กด (หรือ Enter เมื่อไม่พบรายการ) */ onCreate?: (text: string) => void;
+  /** ปุ่มติดท้ายรายการ เห็นตลอดไม่ต้องเลื่อนหา */ action?: { label: string; icon?: string; onClick: () => void };
 }) {
   const btn = useRef<HTMLButtonElement>(null), pop = useRef<HTMLDivElement>(null), qRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -24,7 +26,9 @@ export default function PickList({ value, onChange, options, placeholder = "— 
   const [act, setAct] = useState(-1);
   const [pos, setPos] = useState<{ left: number; top: number; width: number; up: boolean; sheet: boolean; maxH: number }>({ left: 0, top: 0, width: 320, up: false, sheet: false, maxH: 380 });
   const cur = options.find((o) => o.value === value);
-  const canSearch = search ?? options.length > 7;
+  const canSearch = search ?? (!!onCreate || options.length > 7);
+  const fresh = q.replace(/\s+/g, " ").trim(), canCreate = !!onCreate && !!fresh && !options.some((o) => o.title.toLowerCase() === fresh.toLowerCase());
+  const create = () => { onCreate?.(fresh); close(); };
   const shown = useMemo(() => { const k = q.trim().toLowerCase(); return k ? options.filter((o) => `${o.title} ${o.sub ?? ""} ${o.badge ?? ""} ${o.group ?? ""}`.toLowerCase().includes(k)) : options; }, [options, q]);
   const place = () => {
     const r = btn.current?.getBoundingClientRect(); if (!r) return;
@@ -74,7 +78,9 @@ export default function PickList({ value, onChange, options, placeholder = "— 
   const key = (e: ReactKeyboardEvent) => {
     if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); close(); return; }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); const d = e.key === "ArrowDown" ? 1 : -1; let i = act; for (let n = 0; n < shown.length; n++) { i = (i + d + shown.length) % shown.length; if (!shown[i].disabled) break; } setAct(i); }
+    if (e.key === "Enter" && (e.target as Element).closest?.(".pick-new, .pick-foot")) return; // ปุ่มเพิ่ม/ปุ่มท้ายรายการ กดด้วยคีย์บอร์ดได้ตามปกติ
     if (e.key === "Enter" && shown[act]) { e.preventDefault(); pick(shown[act]); }
+    else if (e.key === "Enter" && canCreate) { e.preventDefault(); create(); }
   };
   let lastGroup: string | undefined;
   const panel = open && typeof document !== "undefined" && createPortal(<>
@@ -82,9 +88,10 @@ export default function PickList({ value, onChange, options, placeholder = "— 
     <div ref={pop} tabIndex={-1} onKeyDown={key} className={`pick-pop ${pos.sheet ? "is-sheet" : pos.up ? "is-up" : ""}`}
       style={pos.sheet ? undefined : { left: pos.left, top: pos.top, width: pos.width, maxHeight: pos.maxH }}>
       {pos.sheet && <div className="pick-head"><b>{title || label || "เลือก"}</b><button type="button" className="icon-button" aria-label="ปิด" onClick={() => close()}><Icon name="close" className="h-4 w-4" /></button></div>}
-      {canSearch && <div className="pick-q"><Icon name="search" className="h-4 w-4" /><input ref={qRef} value={q} placeholder="พิมพ์ค้นหา…" aria-label="ค้นหา" aria-controls={listId} onChange={(e) => { setQ(e.target.value); setAct(0); }} /></div>}
-      <ul id={listId} role="listbox" aria-label={label} className="pick-list">
-        {!shown.length && <li className="pick-empty">{emptyText}</li>}
+      {canSearch && <div className="pick-q"><Icon name="search" className="h-4 w-4" /><input ref={qRef} value={q} placeholder={onCreate ? "พิมพ์ค้นหา หรือเพิ่มใหม่…" : "พิมพ์ค้นหา…"} aria-label={onCreate ? "ค้นหาหรือเพิ่มใหม่" : "ค้นหา"} aria-controls={listId} onChange={(e) => { setQ(e.target.value); setAct(0); }} /></div>}
+      {canCreate && <button type="button" className="pick-new" onClick={create}><Icon name="plus" className="h-4 w-4" /><span>เพิ่ม “{fresh}”</span></button>}
+      <ul id={listId} role="listbox" aria-label={label} className="pick-list" hidden={!shown.length && canCreate}>
+        {!shown.length && !canCreate && <li className="pick-empty">{emptyText}</li>}
         {shown.map((o, i) => { const head = o.group && o.group !== lastGroup ? o.group : null; lastGroup = o.group; return (
           <li key={o.value} role="presentation">
             {head && <div className="pick-group">{head}</div>}
@@ -96,6 +103,7 @@ export default function PickList({ value, onChange, options, placeholder = "— 
             </button>
           </li>); })}
       </ul>
+      {action && <button type="button" className="pick-foot" onClick={() => { close(false); action.onClick(); }}><Icon name={action.icon ?? "wrench"} className="h-4 w-4" />{action.label}</button>}
     </div>
   </>, document.body);
   return (

@@ -251,7 +251,7 @@ export default function PhysioAssign({ c, cases, therapists, today, doneToday, b
               <button key={d} type="button" disabled={d < today || !tid} aria-pressed={onDay.has(d)} aria-label={`${dayLabel(d)}${onDay.has(d) ? ` นัดครั้งที่ ${onDay.get(d)} · กดเพื่อยกเลิก` : " · กดเพื่อเพิ่มนัด"}`}
                 className={`pa2-day ${onDay.has(d) ? "is-on" : ""} ${d === today ? "is-today" : ""} ${d < today ? "is-past" : ""} ${tid && d >= today && leaveOf(d) ? "is-leave" : ""}`} onClick={() => pickDate(d)}
                 title={tid && d >= today && leaveOf(d) ? leaveOf(d) : undefined}>
-                {Number(d.slice(8, 10))}{onDay.has(d) ? <small>{leaveOf(d) ? "ชนวันลา" : `ครั้ง ${onDay.get(d)}`}</small> : tid && d >= today && leaveOf(d) ? <small>ไม่ว่าง</small> : null}
+                {Number(d.slice(8, 10))}{onDay.has(d) ? <small>{leaveOf(d) ? "ไม่ว่าง" : `ครั้ง ${onDay.get(d)}`}</small> : tid && d >= today && leaveOf(d) ? <small>ไม่ว่าง</small> : null}
               </button>
             ))}
           </div>

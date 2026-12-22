@@ -21,14 +21,14 @@ const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"];
 
 export const RELEASE: Release = {
-  date: "17 ธ.ค. 2569",
+  date: "22 ธ.ค. 2569",
   items: [
-    { text: "เปิดแอปเร็วขึ้น ไม่ต้องรอหน้าตรวจสอบการเข้าสู่ระบบ" },
-    { text: "รูปยาเล็กหน้าชื่อยา และเพิ่มรูปยาในคลังกลางได้", for: [...CARE, "Branch Admin"] },
-    { text: "บันทึกแรกรับแยก 2 แท็บ แรกรับพยาบาล กับ Admission แพทย์ กรอกทีละหมวด", for: [...CARE, ...REHAB, "Branch Admin"] },
-    { text: "Body chart แบบใหม่ มีเส้นกล้ามเนื้อ", for: [...CARE, ...REHAB, "Branch Admin"] },
-    { text: "งานส่วนกลางตั้งเวลาส่งงานได้ เช่น 08:00–09:00", where: "console", for: BOSS },
-    { text: "งานส่วนกลางบอกเวลาที่ต้องส่ง เลยเวลาขึ้นแดง", where: "app", for: CARE },
+    { text: "ตารางทีมฟื้นฟู ลากนัดไปช่องใหม่แล้วย้ายให้ทันที เปลี่ยนเวลาหรือเปลี่ยนคนทำได้ กดเลิกทำได้", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "วางนัดทีมฟื้นฟู ตั้งเวลาเริ่มและจบเองได้ แก้เลขครั้งได้", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "เพิ่ม แก้ชื่อ หรือลบห้องที่ทำของแต่ละสาขาได้จากช่องเลือกห้อง", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "บันทึกการฟื้นฟูได้เลย ไม่ต้องเช็คอินข้างเตียง", where: "app", for: REHAB },
+    { text: "งานอื่นที่ได้รับมอบย้ายมาอยู่หน้าวันนี้ ถ่ายรูปส่งได้จากรายการเดียวกับนัด", where: "app", for: REHAB },
+    { text: "เห็นช่วงที่หัวหน้าตั้งไม่รับนัด เช่น ราวน์วอร์ด ประชุม ในตารางของตัวเอง", where: "app", for: REHAB },
   ],
 };
 
