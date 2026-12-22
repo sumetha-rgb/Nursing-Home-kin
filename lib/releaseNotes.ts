@@ -23,11 +23,7 @@ const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports S
 export const RELEASE: Release = {
   date: "22 ธ.ค. 2569",
   items: [
-    { text: "ตารางทีมฟื้นฟู เลือกดูนักบำบัดได้หลายคนพร้อมกัน", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "วันหยุดจากตารางเวร KIN HR ขึ้นในตารางทีมฟื้นฟูให้เอง วางนัดวันหยุดไม่ได้", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "นัดเดิมที่ตรงกับวันหยุดขึ้นเตือนให้ย้าย", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "แก้แผนทั้งคอร์ส ข้ามวันที่นักบำบัดไม่ว่างให้ทั้งหมดได้ในปุ่มเดียว", where: "console", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "เห็นวันหยุดของตัวเองจากตารางเวร KIN HR ในตารางนัด", where: "app", for: REHAB },
+    { text: "หน้าวันนี้ของทีมฟื้นฟู กรองดูงานของฉันหรืองานของทีมได้ พร้อมจำนวนงานที่เหลือ", where: "app", for: REHAB },
   ],
 };
 

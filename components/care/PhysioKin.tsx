@@ -26,9 +26,10 @@ const short = (n: string) => n.replace(/^(คุณ|นาย|นางสาว
  *  แท็บวันนี้ / ตาราง: กดบันทึกการฟื้นฟูได้เลยเช่นกัน (รูปงานบังคับ · ตัดคอร์ส 1 ครั้ง) · เช็คอินเก่าที่ค้างอยู่ยังเขียนบันทึกต่อได้
  *  ข้อมูลจาก /api/clinic?op=physio_board (สาขาตัวเอง) · onCount = จำนวนเคสวันนี้ที่ยังไม่ได้บันทึก (ตัวเลขบนเมนูล่าง)
  */
-export default function PhysioKin({ view, user, onCount, onResident, taskOf, otherTasks }: { view: PhysioView; user: SessionUser; onCount: (n: number) => void;
+export default function PhysioKin({ view, user, onCount, onResident, taskOf, otherTasks, otherN = 0 }: { view: PhysioView; user: SessionUser; onCount: (n: number) => void;
   /** เปิดหน้าประวัติผู้รับบริการ (tab = แท็บที่เปิด เช่น "ทีมฟื้นฟู") */ onResident?: (id: string, tab?: string) => void;
   /** งานทั่วไป (รหัสงาน) → ส่งงานได้จากรายการวันนี้ */ taskOf?: (id: string) => TaskAct | null;
+  /** จำนวนงานทั่วไปของฉันที่ยังไม่ได้ส่ง (รวมกับนัด = ตัวเลขบนตัวกรอง งานของฉัน ตรงกับเมนูล่าง) */ otherN?: number;
   /** ส่วนใต้นัดของฉัน: งานอื่นที่ไม่ได้อยู่ในรายการ (shown = รหัสงานที่แสดงไปแล้ว) */ otherTasks?: (shown: Set<string>) => ReactNode }) {
   const { toast, confirm } = useApp();
   const [d, setD] = useState<PhysioBoard | null>(null);
@@ -48,7 +49,8 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const [fq, setFq] = useState("");
   const [rng, setRng] = useState<"today" | "tomorrow" | "7d" | "custom">("today");
   const [rf, setRf] = useState(""), [rt, setRt] = useState("");
-  const [rWho, setRWho] = useState<"me" | "team">("me");
+  /** ตัวกรอง ทั้งหมด / งานของฉัน / งานของทีม · ยังไม่เลือก = วันนี้เห็นทั้งหมด ช่วงวันอื่นเห็นของฉัน */
+  const [whoSel, setWhoSel] = useState<"all" | "me" | "team" | null>(null);
   /** แท็บผู้รับบริการ: ค้นหา */
   const [rq, setRq] = useState("");
   /** กรองตามห้อง (ปุ่มเตียง · ใช้ร่วมกันทั้งแท็บวันนี้และผู้รับบริการ) · "" = ทุกห้อง · "-" = ยังไม่มีห้อง */
@@ -215,19 +217,19 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   /** ช่วงไม่ว่างของฉันวันนั้น ที่หัวหน้า/ผู้จัดการตั้งไว้ (ราวน์วอร์ด ประชุม ลา) · ทั้งวันขึ้นก่อน */
   const blks = (date: string) => (d?.blocks ?? []).filter((b) => !b.wish && b.therapist_id === user.id && b.date === date).sort((a, b) => (a.s ?? -1) - (b.s ?? -1));
   const taskId = (b: PhysioBlock) => b.id.replace(/^task:/, "");
-  const blkRow = (b: PhysioBlock) => {
+  const blkRow = (b: PhysioBlock, you = "") => {
     const all = b.s == null || b.e == null, tm = <b>{all ? "ทั้งวัน" : <>{hm(b.s!)}<small>ถึง {hm(b.e!)}</small></>}</b>;
-    if (!b.task) return <li key={`blk${b.id}`} className="pk-blk">{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>{b.off ? "ตามตารางเวร KIN HR" : "ไม่รับนัดช่วงนี้"}{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
+    if (!b.task) return <li key={`blk${b.id}`} className="pk-blk">{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>{you}{b.off ? "ตามตารางเวร KIN HR" : "ไม่รับนัดช่วงนี้"}{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
     // งานทั่วไป: กดชื่องานดูรายละเอียด · กดส่ง = ถ่ายรูปส่งให้หัวหน้าตรวจ (เฉพาะงานของวันนี้)
     const t = taskOf?.(taskId(b)) ?? null, dn = t ? t.done : !!b.done, late = !!t?.late && !dn;
-    const body = <><strong>{b.reason}</strong><small>งานทั่วไป{dn ? " · ส่งงานแล้ว ✓" : late ? " · เลยเวลาแล้ว" : t?.send ? " · เสร็จแล้วถ่ายรูปส่ง" : ""}</small></>;
+    const body = <><strong>{b.reason}</strong><small>{you}งานทั่วไป{dn ? " · ส่งงานแล้ว ✓" : late ? " · เลยเวลาแล้ว" : t?.send ? " · เสร็จแล้วถ่ายรูปส่ง" : ""}</small></>;
     return <li key={`blk${b.id}`} className={`pk-blk is-task ${late ? "is-late" : ""} ${dn ? "is-done" : ""}`}>{tm}
       {t ? <button type="button" className="pk-blk-t" onClick={t.open}>{body}</button> : <span>{body}</span>}
       {t?.send && !dn && <button type="button" className="kn-cam" onClick={t.send}><Icon name="camera" className="h-4 w-4" />ส่ง</button>}</li>;
   };
   /** แทรกช่วงไม่ว่างในรายการนัดของวันนั้น เรียงตามเวลา */
-  const withBlks = (date: string, items: { t: string; el: ReactNode }[]) =>
-    [...blks(date).map((b) => ({ t: b.s == null ? "" : hm(b.s), el: blkRow(b) as ReactNode })), ...items].sort((a, b) => a.t.localeCompare(b.t)).map((x) => x.el);
+  const withBlks = (date: string, items: { t: string; el: ReactNode }[], you = "") =>
+    [...blks(date).map((b) => ({ t: b.s == null ? "" : hm(b.s), el: blkRow(b, you) as ReactNode })), ...items].sort((a, b) => a.t.localeCompare(b.t)).map((x) => x.el);
 
   // ตารางยังไม่มา (ช้า/ออฟไลน์): งานอื่นและปุ่มรายงานเหตุการณ์ยังใช้ได้
   if (!d) return <><p className="rounded-2xl bg-cream-50 py-6 text-center text-sm text-gold-500">กำลังโหลดเคสทีมฟื้นฟู…</p>{view === "ptoday" && otherTasks?.(new Set())}</>;
@@ -268,28 +270,42 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
             </div>}
           </div>
         );
+        /** ตัวกรองงาน (ใช้ได้ทุกช่วงวัน): งานของฉัน = นัดของฉัน + งานที่ระบุชื่อฉัน · งานของทีม = ไม่ใช่ของฉัน ใครทำก็ได้ / นัดของคนอื่น */
+        const rWho = whoSel ?? (rng === "today" ? "all" : "me");
+        const whoBar = (me: number, team: number) => (
+          <div className="pk-who3" role="group" aria-label="ดูงานของ">
+            {([["all", "ทั้งหมด", null], ["me", "งานของฉัน", me], ["team", "งานของทีม", team]] as const).map(([k, t, n]) => (
+              <button key={k} type="button" aria-pressed={rWho === k} className={rWho === k ? "is-on" : ""} onClick={() => setWhoSel(k)}>{t}{n != null && <em>{n}</em>}</button>))}
+          </div>);
         if (rng === "today") {
           const q1 = queue.filter((c) => hit(c));
           const team = teamOf(new Set(queue.map((c) => c.id))).filter((c) => hit(c));
+          // ตัวเลข = งานที่เหลือ (ค้นหาอยู่ = จำนวนที่พบ)
+          const teamN = on ? team.length : team.filter((c) => !done.has(c.id)).length;
           return <>
             <div className="ka-head"><div><h1>ทีมฟื้นฟูวันนี้</h1><p>{DAY_FULL[dow]} · ทำแล้ว {queue.length - pending}/{queue.length} · เดือนนี้ {monthN} ครั้ง</p></div></div>
             {bar}
-            <h2 className="pk-sec">นัดของฉันวันนี้{on ? ` (${q1.length})` : ""}</h2>
+            {whoBar(on ? q1.length : pending + otherN, teamN)}
+            {rWho !== "team" && <>
+            <h2 className="pk-sec">งานของฉันวันนี้<small>นัดที่จัดให้คุณ และงานที่มอบให้คุณโดยตรง</small></h2>
             {q1.length === 0
-              ? <p className="pk-empty">{on ? "ไม่พบนัดของคุณที่ตรงกับตัวกรอง" : "วันนี้ไม่มีนัดของคุณ · เลือกทำเคสจากงานของทีมด้านล่างได้"}</p>
+              ? <p className="pk-empty">{on ? "ไม่พบนัดของคุณที่ตรงกับตัวกรอง" : `วันนี้ไม่มีนัดของคุณ · เลือกทำเคสจาก${rWho === "me" ? "แท็บงานของทีมได้" : "งานของทีมด้านล่างได้"}`}</p>
               : on && <ul className="pk-list">{q1.map((c) => card(c, { time: true }))}</ul>}
             {!on && (q1.length > 0 || blks(tIso).length > 0) && <ul className="pk-list">{withBlks(tIso, q1.map((c) => ({ t: timeOn(c, tIso), el: card(c, { time: true }) })))}</ul>}
             {!on && otherTasks?.(new Set(blks(tIso).filter((b) => b.task).map(taskId)))}
-            {(team.length > 0 || on) && <>
-              <h2 className="pk-sec">งานของทีม ({team.length})<small>คอร์สที่ซื้อแล้วเป็นงานของทีม ใครทำก็กดบันทึกได้</small></h2>
-              {team.length ? <ul className="pk-list">{team.map((c) => card(c))}</ul> : <p className="pk-empty">ไม่พบเคสที่ตรงกับตัวกรอง</p>}
+            </>}
+            {rWho !== "me" && (team.length > 0 || on || rWho === "team") && <>
+              <h2 className="pk-sec">งานของทีม<small>คอร์สที่ซื้อแล้วเป็นงานของทีม ใครทำก็กดบันทึกได้</small></h2>
+              {team.length ? <ul className="pk-list">{team.map((c) => card(c))}</ul> : <p className="pk-empty">{on ? "ไม่พบเคสที่ตรงกับตัวกรอง" : "ตอนนี้ไม่มีงานของทีม"}</p>}
             </>}
           </>;
         }
         // ช่วงวันอื่น: นัดทุกนัดในช่วง (วันที่ผ่านมา = ทำแล้ว / ไม่ได้ทำ · ข้างหน้า = ตามแผน) แยกตามวัน
-        const rows = trackRows(d, from, to).filter((x) => (rWho === "team" || x.therapistId === user.id) && hit(cases.find((c) => c.id === x.caseId), `${x.resident} ${x.therapist}`));
-        /** ช่วงไม่ว่างของฉัน (เฉพาะมุมมอง นัดของฉัน ที่ไม่ได้กรอง) */
-        const showB = rWho === "me" && !on;
+        const found = trackRows(d, from, to).filter((x) => hit(cases.find((c) => c.id === x.caseId), `${x.resident} ${x.therapist}`));
+        const isMe = (x: TrackRow) => x.therapistId === user.id, meN = found.filter(isMe).length;
+        const rows = rWho === "all" ? found : found.filter((x) => isMe(x) === (rWho === "me"));
+        /** ช่วงไม่ว่างและงานทั่วไปของฉัน (ไม่แสดงตอนดูงานของทีม หรือกำลังค้นหา) */
+        const showB = rWho !== "team" && !on;
         const days = [...new Set([...rows.map((x) => x.date), ...(showB ? (d.blocks ?? []).filter((b) => !b.wish && b.therapist_id === user.id && b.date >= from && b.date <= to).map((b) => b.date) : [])])].sort();
         const openRow = (x: TrackRow) => {
           const c = cases.find((k) => k.id === x.caseId);
@@ -301,18 +317,15 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         return <>
           <div className="ka-head"><div><h1>นัดทีมฟื้นฟู</h1><p>{lbl} · {rows.length} นัด</p></div></div>
           {bar}
-          <div className="pk-chips pk-who-pick" role="group" aria-label="ดูนัดของ">
-            <button type="button" aria-pressed={rWho === "me"} className={rWho === "me" ? "is-on" : ""} onClick={() => setRWho("me")}>นัดของฉัน</button>
-            <button type="button" aria-pressed={rWho === "team"} className={rWho === "team" ? "is-on" : ""} onClick={() => setRWho("team")}>ทั้งทีม</button>
-          </div>
-          {days.length === 0 ? <p className="pk-empty">{on ? "ไม่พบนัดที่ตรงกับตัวกรองในช่วงนี้" : rWho === "me" ? "ไม่มีนัดของคุณในช่วงนี้" : "ไม่มีนัดของทีมในช่วงนี้"}</p>
+          {whoBar(meN, found.length - meN)}
+          {days.length === 0 ? <p className="pk-empty">{on ? "ไม่พบนัดที่ตรงกับตัวกรองในช่วงนี้" : rWho === "me" ? "ไม่มีนัดของคุณในช่วงนี้" : rWho === "team" ? "ไม่มีนัดของทีมในช่วงนี้" : "ไม่มีนัดในช่วงนี้"}</p>
             : <ul className="pk-week">{days.map((dt) => { const list = rows.filter((x) => x.date === dt); return (
               <li key={dt} className={dt === tIso ? "is-today" : ""}>
                 <h3>{DAY_FULL[dowOf(dt)]} {Number(dt.slice(8, 10))} {monthLabel(dt.slice(0, 7))}{dt === tIso && <em>วันนี้</em>}<small>{list.length} นัด</small></h3>
-                <ul className="pk-appts">{(showB ? (l: { t: string; el: ReactNode }[]) => withBlks(dt, l) : (l: { t: string; el: ReactNode }[]) => l.map((y) => y.el))(list.map((x, k) => { const c = cases.find((y) => y.id === x.caseId); return { t: x.time, el: (
+                <ul className="pk-appts">{(showB ? (l: { t: string; el: ReactNode }[]) => withBlks(dt, l, rWho === "all" ? "คุณ · " : "") : (l: { t: string; el: ReactNode }[]) => l.map((y) => y.el))(list.map((x, k) => { const c = cases.find((y) => y.id === x.caseId); return { t: x.time, el: (
                   <li key={`${x.caseId}${k}`}><button type="button" className={`pk-appt ${x.status === "done" ? "is-done" : x.status === "missed" ? "is-miss" : ""}`} onClick={() => openRow(x)}>
                     <b>{x.time || "--:--"}</b>
-                    <span><strong>{x.resident}</strong><small>{[c?.room ? `ห้อง ${c.room}` : "", rWho === "team" ? (x.therapistId === user.id ? "คุณ" : x.therapist) : "", TRACK_TEXT[x.status]].filter(Boolean).join(" · ")}</small>{x.status !== "done" && slotInfo(c, x.date)}</span>
+                    <span><strong>{x.resident}</strong><small>{[c?.room ? `ห้อง ${c.room}` : "", rWho === "me" ? "" : isMe(x) ? "คุณ" : x.therapist, TRACK_TEXT[x.status]].filter(Boolean).join(" · ")}</small>{x.status !== "done" && slotInfo(c, x.date)}</span>
                     <i aria-hidden>{x.status === "done" ? "✓" : x.status === "missed" ? "✗" : "›"}</i>
                   </button></li>) }; }))}</ul>
               </li>); })}</ul>}

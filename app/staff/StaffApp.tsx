@@ -858,7 +858,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         {tab === "meds" && <GiveMeds drugs={drugs} people={RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "") }))} stockLink={can(user, "app.pharmacy")} />}
 
         {tab === "ptoday" && <><CheckInCard user={user} compact />{nudgeRows()}</>}
-        {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} taskOf={physioTask} otherTasks={physioOther} />}
+        {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} taskOf={physioTask} otherTasks={physioOther} otherN={myPending.length + myFacLeft.length} />}
         {tab === "ptoday" && pushBar()}
 
         {/* ผู้รับบริการ (แบบใหม่): แถวละคน จัดกลุ่มตามห้อง · ป้ายสถานะสั้น 1–3 อัน · กดแถว = หน้ารายคน */}
