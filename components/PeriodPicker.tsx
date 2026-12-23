@@ -74,15 +74,17 @@ const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(
  * เลือกช่วงเดือน (YYYY-MM ถึง YYYY-MM) · ปุ่มลัดกดแล้วใช้ทันที · หรือแตะเดือนเริ่มแล้วแตะเดือนสิ้นสุดในตาราง 12 เดือน
  *  แตะเดือนเดียวแล้วกดใช้ได้เลย = เดือนเดียว · right = กล่องชิดขวาของปุ่ม (ปุ่มอยู่ขวาของจอ)
  */
-export function MonthRangePicker({ from, to, onChange, max = todayBkk().slice(0, 7), right = false, ariaLabel = "ช่วงเดือน" }: {
+export function MonthRangePicker({ from, to, onChange, max = todayBkk().slice(0, 7), right = false, ariaLabel = "ช่วงเดือน", all = false }: {
   from: string; to: string; onChange: (from: string, to: string) => void; max?: string; right?: boolean; ariaLabel?: string;
+  /** มีปุ่ม "ทุกเดือน" · เลือกแล้วส่ง from และ to เป็นค่าว่าง */
+  all?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [a, setA] = useState(from), [b, setB] = useState<string | null>(to);
-  const [hover, setHover] = useState<string | null>(null);
-  const [year, setYear] = useState(Number(to.slice(0, 4)));
-  useEffect(() => { if (open) { setA(from); setB(to); setYear(Number(to.slice(0, 4))); setHover(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const now = todayBkk().slice(0, 7), y0 = now.slice(0, 4);
+  const [a, setA] = useState(from || now), [b, setB] = useState<string | null>(to || now);
+  const [hover, setHover] = useState<string | null>(null);
+  const [year, setYear] = useState(Number((to || now).slice(0, 4)));
+  useEffect(() => { if (open) { setA(from || now); setB(to || now); setYear(Number((to || now).slice(0, 4))); setHover(null); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   const Q = [
     { k: "m", t: "เดือนนี้", from: now, to: now },
     { k: "p", t: "เดือนก่อน", from: addMonths(now, -1), to: addMonths(now, -1) },
@@ -99,8 +101,8 @@ export function MonthRangePicker({ from, to, onChange, max = todayBkk().slice(0,
     if (m < a) { setB(a); setA(m); } else setB(m);
   };
   const apply = (f: string, e: string) => { onChange(f, e); setOpen(false); };
-  const n = monthsBetween(from, to);
-  const text = `${hit && n > 1 ? `${hit.t} · ` : ""}${monthSpanTh(from, to)}${n > 1 ? ` · ${n} เดือน` : ""}`;
+  const n = from ? monthsBetween(from, to) : 0;
+  const text = !from ? "ทุกเดือน" : `${hit && n > 1 ? `${hit.t} · ` : ""}${monthSpanTh(from, to)}${n > 1 ? ` · ${n} เดือน` : ""}`;
   const maxY = Number(max.slice(0, 4));
   return (
     <span className="ppk">
@@ -109,6 +111,7 @@ export function MonthRangePicker({ from, to, onChange, max = todayBkk().slice(0,
       </button>
       {open && <Pop label="เลือกช่วงเดือน" right={right} onClose={() => setOpen(false)}>
         <div className="pp-quick">
+          {all && <button type="button" aria-pressed={!from} onClick={() => apply("", "")}>ทุกเดือน</button>}
           {Q.filter((x) => x.from <= max).map((x) => <button key={x.k} type="button" aria-pressed={hit?.k === x.k} onClick={() => apply(x.from, x.to > max ? max : x.to)}>{x.t}</button>)}
         </div>
         <div className="pp-head">
