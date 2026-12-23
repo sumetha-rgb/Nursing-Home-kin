@@ -2,8 +2,8 @@
 /**
  * ตัวเลือกช่วงเวลาแบบปฏิทิน (ใช้ซ้ำได้ทุกหน้า)
  *  MonthPicker = ปุ่มไอคอนปฏิทิน → ตารางเลือกเดือน 12 เดือน (เปลี่ยนปีได้ · ปี พ.ศ.)
- *  MonthRangePicker = ปุ่มปฏิทิน → ปุ่มลัด (เดือนนี้ · 3/6 เดือน · ปีนี้ · ปีที่แล้ว) · ตาราง 12 เดือน แตะเดือนเริ่ม → เดือนสิ้นสุด → "ใช้ช่วงนี้"
- *  RangePicker = ปุ่มปฏิทิน → ปุ่มลัด (ใช้ทันที) · ปฏิทินรายวัน คลิกวันเริ่ม → วันสิ้นสุด → "ใช้ช่วงนี้" · แท็บทั้งเดือน (months)
+ *  MonthRangePicker = ปุ่มปฏิทิน → ปุ่มลัด (เดือนนี้ · 3/6 เดือน · ปีนี้ · ปีที่แล้ว) · ตาราง 12 เดือน แตะเดือนเดียวแล้วกด "ใช้เดือนเดียว" หรือแตะอีกเดือนเป็นช่วง → "ใช้ช่วงนี้"
+ *  RangePicker = ปุ่มปฏิทิน → ปุ่มลัด (ใช้ทันที) · ปฏิทินรายวัน คลิกวันเดียวแล้วกด "ใช้วันเดียว" หรือคลิกอีกวันเป็นช่วง → "ใช้ช่วงนี้" · แท็บทั้งเดือน (months)
  *  ใช้ทุกหน้าที่เลือกช่วงวันที่: ภาพรวมและรายงาน · รายได้ตาม BU · รับเงินแยกตามบัญชี
  *  ค่าทั้งหมดเป็น YYYY-MM / YYYY-MM-DD (ค.ศ.) · แสดงผลเป็นภาษาไทย ปี พ.ศ.
  */
@@ -72,7 +72,7 @@ const monthsBetween = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(
 
 /**
  * เลือกช่วงเดือน (YYYY-MM ถึง YYYY-MM) · ปุ่มลัดกดแล้วใช้ทันที · หรือแตะเดือนเริ่มแล้วแตะเดือนสิ้นสุดในตาราง 12 เดือน
- *  แตะเดือนเดียวกันสองครั้ง = เดือนเดียว · right = กล่องชิดขวาของปุ่ม (ปุ่มอยู่ขวาของจอ)
+ *  แตะเดือนเดียวแล้วกดใช้ได้เลย = เดือนเดียว · right = กล่องชิดขวาของปุ่ม (ปุ่มอยู่ขวาของจอ)
  */
 export function MonthRangePicker({ from, to, onChange, max = todayBkk().slice(0, 7), right = false, ariaLabel = "ช่วงเดือน" }: {
   from: string; to: string; onChange: (from: string, to: string) => void; max?: string; right?: boolean; ariaLabel?: string;
@@ -124,10 +124,10 @@ export function MonthRangePicker({ from, to, onChange, max = todayBkk().slice(0,
               className={`${inR ? "in" : ""} ${m === lo || m === hi ? "is-sel" : ""} ${m === now ? "is-now" : ""}`}>{t}</button>;
           })}
         </div>
-        <p className="pp-sum">{b !== null ? <><b>{monthSpanTh(lo, hi)}</b> · {monthsBetween(lo, hi)} เดือน</> : <>แตะเดือนสิ้นสุด (แตะเดือนเดิมซ้ำ = เดือนเดียว) · เริ่ม <b>{monthTh(a)}</b></>}</p>
+        <p className="pp-sum">{b !== null ? <><b>{monthSpanTh(lo, hi)}</b> · {monthsBetween(lo, hi)} เดือน</> : <><b>{monthTh(a)}</b> · 1 เดือน · แตะอีกเดือนถ้าต้องการเป็นช่วง</>}</p>
         <div className="pp-foot">
           <button type="button" className="btn-soft !min-h-0 !py-1.5 !text-sm" onClick={() => setOpen(false)}>ยกเลิก</button>
-          <button type="button" className="btn-primary !min-h-0 !py-1.5 !text-sm" disabled={b === null} onClick={() => apply(lo, hi)}>ใช้ช่วงนี้</button>
+          <button type="button" className="btn-primary !min-h-0 !py-1.5 !text-sm" onClick={() => (b === null ? apply(a, a) : apply(lo, hi))}>{b === null || lo === hi ? "ใช้เดือนเดียว" : "ใช้ช่วงนี้"}</button>
         </div>
       </Pop>}
     </span>
@@ -223,10 +223,10 @@ export function RangePicker({ from, to, active = true, onChange, onClear, max = 
                 className={`${d >= lo && d <= hi ? "in" : ""} ${d === lo ? "lo" : ""} ${d === hi ? "hi" : ""} ${d === t ? "now" : ""}`}>{Number(d.slice(8))}</button>
             ))}
           </div>
-          <p className="pp-sum">{ready ? <><b>{spanTh(lo, hi)}</b> · {daysBetween(lo, hi)} วัน</> : <>แตะวันสิ้นสุด · เริ่ม <b>{dTh(a)}</b></>}</p>
+          <p className="pp-sum">{ready ? <><b>{spanTh(lo, hi)}</b> · {daysBetween(lo, hi)} วัน</> : <><b>{dTh(a)}</b> · 1 วัน · แตะอีกวันถ้าต้องการเป็นช่วง</>}</p>
           <div className="pp-foot">
             <button type="button" className="btn-soft !min-h-0 !py-1.5 !text-sm" onClick={() => setOpen(false)}>ยกเลิก</button>
-            <button type="button" className="btn-primary !min-h-0 !py-1.5 !text-sm" disabled={!ready} onClick={() => { const k = Q.find((x) => x.from === lo && x.to === hi)?.k; apply(lo, hi, k); }}>ใช้ช่วงนี้</button>
+            <button type="button" className="btn-primary !min-h-0 !py-1.5 !text-sm" onClick={() => { const [f, e] = ready ? [lo, hi] : [a, a]; apply(f, e, Q.find((x) => x.from === f && x.to === e)?.k); }}>{!ready || lo === hi ? "ใช้วันเดียว" : "ใช้ช่วงนี้"}</button>
           </div>
         </>}
       </Pop>}

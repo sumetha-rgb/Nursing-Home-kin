@@ -991,6 +991,14 @@ button.room-card:hover:not(.is-full):not(.is-closed) { border-color:#c9a96a; box
 .amt-num { font-size:26px; font-weight:700; color:#3a2d1b; line-height:1.15; font-variant-numeric:tabular-nums; }
 .amt-num small { font-size:14px; font-weight:500; color:#8a7457; margin-left:6px; }
 .amt-sub { font-size:12.5px; color:#8a7457; }
+.unit-pick { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); max-width:560px; }
+.unit-opt { position:relative; display:flex; align-items:center; gap:12px; border:1.5px solid #e6dac3; border-radius:14px; background:#fff; padding:13px 14px; font-size:14px; color:#3a2d1b; cursor:pointer; transition:border-color .15s, background .15s; }
+.unit-opt:hover { border-color:#c9a96a; } .unit-opt:focus-within { box-shadow:0 0 0 3px var(--ring); }
+.unit-opt b { font-weight:600; font-variant-numeric:tabular-nums; }
+.unit-opt .amt-check { position:static; flex:none; }
+.unit-opt.is-on { border-color:var(--gold); background:#fbf5e8; } .unit-opt.is-on .amt-check { background:var(--gold); border-color:var(--gold); }
+.unit-pick.is-small { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; max-width:none; }
+.unit-pick.is-small .unit-opt { padding:9px 10px; gap:8px; font-size:13px; border-radius:11px; }
 .opt-cards { display:grid; gap:10px; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); }
 @media (min-width:640px) { .opt-cards.is-2 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .opt-card { display:flex; align-items:center; gap:12px; text-align:left; border:1.5px solid #e6dac3; border-radius:14px; background:#fff; padding:12px 14px; color:#3a2d1b; transition:border-color .15s, background .15s; }
@@ -3405,6 +3413,7 @@ button.pa2-day:disabled { cursor:default; } button.pa2-day:focus-visible { outli
 .ps-no small { font-size:11px; color:#8a7444; }
 .ps-no b { font-size:20px; font-weight:700; margin-left:2px; }
 .ps-title { display:grid; gap:2px; min-width:0; }
+.ps-an b { font-weight:700; font-variant-numeric:tabular-nums; }
 .ps-title b { font-size:14.5px; color:#302b24; font-weight:600; }
 .ps-title span { font-size:12.5px; color:#8a6f45; }
 .ps-tags { display:flex; flex-wrap:wrap; gap:6px; }
@@ -6716,6 +6725,7 @@ button.tw-pill:hover { border-color:#d3bb8c; background:#fff; }
 .pk-do-next { color:#4a3b17; }
 .pk-do .pk-go { min-height:48px; }
 .pk-do-ok { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:44px; padding:0 14px; border-radius:12px; background:#e3f1e8; color:#2f6b4f; font-size:14px; font-weight:600; text-align:left; }
+.pk-do-ok small { display:block; font-size:13px; font-weight:400; font-variant-numeric:tabular-nums; }
 .pk-do-ok em { flex:none; font-style:normal; font-size:13px; }
 /* แถบแบบประเมินรายเดือน (เดิมเป็นลิงก์ขีดเส้นใต้ตัวเล็ก มองไม่เห็น) */
 .pk-eval { display:flex; align-items:center; gap:10px; width:100%; min-height:52px; padding:7px 14px; border:1.5px solid #C9A86A; border-radius:12px; background:#fff; color:#4a3b17; text-align:left; }

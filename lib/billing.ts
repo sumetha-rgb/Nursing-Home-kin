@@ -3,6 +3,7 @@ import { lineCode, roomByPrice } from "./priceList";
 
 /**
  * discount = ส่วนลดเป็นบาท · pct = ส่วนลดเป็น % ของยอดบรรทัด (ใช้ได้ทั้งสองอย่างพร้อมกัน)
+ * บรรทัด credit ที่มี vat = มัดจำที่ออกใบกำกับภาษีไปแล้ว (price รวม VAT) ดู taxedCredit
  * vat = อัตราภาษีมูลค่าเพิ่ม (%) ที่บวกเพิ่มจากยอดหลังส่วนลด · 0 / ไม่มี = ไม่มี VAT · เก็บอัตราไว้ในบรรทัด ใบเก่าไม่เปลี่ยนเมื่อปรับอัตรา
  */
 /** code = รหัสจากหน้าราคา (เช่น NS-21-M) เมื่อเลือกจากหน้าราคา · ใช้ดูยอดขายตามหมวด */
@@ -32,6 +33,10 @@ export type Invoice = {
   payerTaxId?: string; payerBranch?: string;
   /** ใบลดหนี้: เลขที่ใบเดิมที่อ้างอิง (server ใส่ให้) */
   ref?: string;
+  /** สาขาของใบ (server ใส่ให้ อ่านอย่างเดียว) · ใช้เลือกบริษัทหัวเอกสารให้ตรงกับเลขที่ใบเสร็จ */
+  branch?: string;
+  /** หน่วยที่ติ๊กตอนออกใบของลาดพร้าว 71 (001 / 002) · ส่งไปให้ server ออกเลขเท่านั้น ไม่เก็บเป็นช่องในฐานข้อมูล (ดูจากเลขเอกสาร) */
+  unit?: string;
 };
 
 export const BILL_KINDS = ["มัดจำ / แรกเข้า", "ค่าบริการรายเดือน", "ค่าหัตถการ", "คอร์สกายภาพ", "เวชภัณฑ์และอื่น ๆ", "สรุปค่าใช้จ่ายก่อนกลับบ้าน (D/C)"];
@@ -63,7 +68,7 @@ export type Payment = { id: string; n: number; date: string; cash: number; credi
   transferAccount?: string | null; cardAccount?: string | null;
   /** ส่วนของยอดบัตร (credit) ที่รูดผ่านเครื่อง EDC และเครื่องที่ใช้ */
   edc?: number; edcAccount?: string | null;
-  /** เลขที่ใบเสร็จ / ใบกำกับภาษีของงวด (KN-RC… / KO-RC…) · ว่าง = งวดก่อนเริ่มใช้ ใช้เลขเดิม (lib/receiptNo) */
+  /** เลขที่ใบเสร็จ / ใบกำกับภาษีของงวด (KN<รหัสสาขา>-RC… · มัดจำค่าห้อง KN<รหัสสาขา>-DPRC… · ใบเก่า KN-RC… / KO-RC…) · ว่าง = งวดก่อนเริ่มใช้ ใช้เลขเดิม (lib/receiptNo) */
   receiptNo?: string | null };
 /** เลขผู้เสียภาษี 13 หลักถูกต้องตามเลขตรวจสอบ */
 export const validTaxId = (v: string) => { const d = v.replace(/\D/g, ""); if (d.length !== 13) return false; let s = 0; for (let i = 0; i < 12; i++) s += Number(d[i]) * (13 - i); return (11 - (s % 11)) % 10 === Number(d[12]); };
@@ -96,6 +101,39 @@ export function totals(items: BillItem[]) {
 }
 /** ยอดรวมทั้งสิ้นรวม VAT ก่อนหักเงินที่รับไว้แล้ว */
 export const grandOf = (items: BillItem[]) => { const sale = items.filter((i) => !isCredit(i)); return r2(sale.reduce((n, i) => n + lineNet(i), 0) + vatOf(sale).vat); };
+/* ---------- มัดจำค่าห้องรวม VAT (23 ธ.ค. 2569) ----------
+ * ยอดมัดจำที่ลูกค้าจ่าย (3,000 / 5,000) รวม VAT 7% แล้ว · ใบมัดจำแจกแจงก่อน VAT + VAT และเป็นใบกำกับภาษีของตัวเอง
+ * ใบแรกเข้าหักมัดจำด้วยบรรทัด credit ที่มี vat = VAT ของมัดจำออกใบกำกับไปแล้ว ไม่คิดซ้ำ · credit ไม่มี vat = มัดจำแบบเดิม (ไม่มี VAT)
+ */
+/** ใบมัดจำค่าห้องตอนจอง: ทุกบรรทัดเป็นมัดจำห้องพัก (DP-02) */
+export const isBookingItems = (items: BillItem[]) => { const sale = items.filter((i) => !i.credit && i.desc.trim()); return sale.length > 0 && sale.every((i) => lineCode(i) === "DP-02"); };
+/** บรรทัดใบมัดจำจากยอดรวม VAT · บางยอด (เช่น 9,000) ถอด VAT แล้วบวกกลับขาด 1 สตางค์ จึงมีบรรทัดเศษสตางค์ให้ยอดตรงกับเงินที่รับ */
+export function depositLines(desc: string, amount: number, rate = DEFAULT_VAT): BillItem[] {
+  if (!(amount > 0)) return [];
+  let price = baseOfIncl(amount, rate);
+  // คิด VAT แบบเดียวกับยอดของใบ (vatOf)
+  const incl = () => r2(price + r2((price * rate) / 100));
+  while (incl() > amount + 0.001) price = r2(price - 0.01);
+  const rest = r2(amount - incl());
+  return [{ desc, qty: 1, price, discount: 0, vat: rate, code: "DP-02" }, ...(rest > 0 ? [{ desc: "มัดจำห้องพัก (เศษสตางค์จากการถอด VAT)", qty: 1, price: rest, discount: 0, code: "DP-02" }] : [])];
+}
+/** ส่วนของบรรทัดหักมัดจำที่ออกใบกำกับภาษีไปแล้วตอนรับมัดจำ: ยอดรวม VAT / ก่อน VAT / VAT */
+export function taxedCredit(items: BillItem[]) {
+  let incl = 0, vat = 0;
+  // VAT ตรงกับใบมัดจำของยอดนั้นพอดี (รวมกรณีมีเศษสตางค์)
+  for (const i of items) if (i.credit && i.vat) { const a = r2(lineAmount(i)); incl += a; vat += vatOf(depositLines("", a, i.vat)).vat; }
+  return { incl: r2(incl), base: r2(incl - vat), vat: r2(vat) };
+}
+/**
+ * ภาษีของใบที่หักมัดจำซึ่งออกใบกำกับภาษีไปแล้ว · null = ไม่มีมัดจำแบบนั้น (ใช้ vatOf ตามเดิม)
+ *  gross = มูลค่าก่อน VAT ทั้งใบ · less = มัดจำก่อน VAT ที่หัก · base / vat / exempt = ภาษีที่เหลือของใบนี้ · ตัดแบบเดียวกับใบเสร็จรายงวด (payTake)
+ */
+export function netTax(items: BillItem[]) {
+  const c = taxedCredit(items);
+  if (!(c.incl > 0)) return null;
+  const grand = grandOf(items), cut = Math.min(c.incl, grand), g = vatOf(items), t = payTake(items, cut, r2(grand - cut));
+  return { rates: g.rates.map((x) => x.rate), gross: g.base, less: r2(g.base - t.base), base: t.base, vat: t.vat, exempt: t.exempt, grand: r2(grand - cut) };
+}
 /** ยอดบรรทัดหลังส่วนลด (ก่อน VAT) */
 export const lineNet = (i: BillItem) => Math.max(0, lineAmount(i) - lineDiscount(i));
 function r2(n: number) { return Math.round(n * 100) / 100; }
@@ -168,7 +206,9 @@ export type ContractMeta = { prepaidPct?: number; installments?: number;
   /** ส่วนลดค่าห้องชำระล่วงหน้าเป็นบาท (รวม VAT · ใช้แทน prepaidPct) */
   prepaidOff?: number;
   /** ชำระล่วงหน้ากี่เดือน (สัญญาใหม่ตั้งแต่ 17 พ.ย. 2569) · มีค่านี้ = ล่วงหน้าเฉพาะค่าห้องและค่าบริการทางการแพทย์ บริการเพิ่มเติมเก็บรายเดือน */
-  prepaidMonths?: number };
+  prepaidMonths?: number;
+  /** หน่วยของลาดพร้าว 71 ที่ติ๊กตอนเปิดสัญญา/จองห้อง (001 / 002) · ใช้ในเลขบิล (lib/billCodes) */
+  unit?: string };
 const rawLines = (r: string[]): ContractLine[] | null => { try { const x = JSON.parse(r[23] || "[]"); if (Array.isArray(x)) return x; } catch { /* สัญญาเก่า */ } return null; };
 /** รายการค่าบริการของสัญญา · สัญญาเก่าที่ยังไม่มีรายการ: แปลงจากค่าบริการเพิ่มเติมรายเดือนเดิม */
 export function contractLines(r: string[]): ContractLine[] {
@@ -271,11 +311,11 @@ export function contractMonthSum(r: string[]) {
 }
 
 /**
- * สาขาของใบแจ้งหนี้ (ใบไม่มีช่องสาขาฝั่งหน้าจอ): สาขาของสัญญาของใบ → สาขาของผู้รับบริการชื่อนั้น → สาขาของผู้ใช้
+ * สาขาของใบแจ้งหนี้: สาขาที่บันทึกไว้ในใบ (server) · ใบที่เพิ่งสร้างยังไม่มี: สาขาของสัญญาของใบ → สาขาของผู้รับบริการชื่อนั้น → สาขาของผู้ใช้
  *  contracts / residents = แถวของ useCrud("contracts") / useCrud("residents")
  */
 export const invoiceBranch = (inv: Invoice, contracts: string[][], residents: string[][], userBranch?: string | null) =>
-  (inv.contract ? contracts.find((c) => c[0] === inv.contract)?.[1] : undefined) ?? residents.find((r) => r[0] === inv.who)?.[3] ?? userBranch ?? "";
+  (inv.branch && !["ทุกสาขา", "ส่วนกลาง"].includes(inv.branch) ? inv.branch : undefined) ?? (inv.contract ? contracts.find((c) => c[0] === inv.contract)?.[1] : undefined) ?? residents.find((r) => r[0] === inv.who)?.[3] ?? userBranch ?? "";
 
 export const money = (n: number | undefined) => (n ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** 2026-10-28 → 28-10-2569 (รูปแบบวันที่ในใบเสร็จ) */

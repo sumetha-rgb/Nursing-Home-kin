@@ -429,7 +429,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
                   <button type="button" className="pk-again" onClick={() => cancelIn(c, v)}>ยกเลิกครั้งนี้</button>
                 </>
                 : b ? <p className="pk-live is-other"><i aria-hidden />{b.therapist_name ?? "นักบำบัดคนอื่น"} กำลังทำ · เริ่ม {b.at} น.</p>
-                : dn ? <button type="button" className="pk-do-ok" onClick={() => openHist(c)}><span>✓ บันทึกแล้ววันนี้ {dn.at} น.</span><em>ดูบันทึก ›</em></button>
+                : dn ? <button type="button" className="pk-do-ok" onClick={() => openHist(c)}><span>✓ บันทึกแล้ววันนี้ {dn.at} น.{dn.an && <small>{dn.an}</small>}</span><em>ดูบันทึก ›</em></button>
                 : expired ? <p className="pc-life is-bad">คอร์สหมดอายุ บันทึกไม่ได้ · แจ้งผู้จัดการสาขาให้ต่ออายุคอร์ส</p>
                 : <button type="button" className="btn-primary pk-go" onClick={() => open(c)}><Icon name="doc" className="h-5 w-5" /> บันทึกการฟื้นฟู ครั้งที่ {c.used + 1}</button>}
             </li>

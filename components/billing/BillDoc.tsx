@@ -2,7 +2,7 @@
 import { receiptNoOf } from "@/lib/receiptNo";
 import { ReactNode, useEffect, useRef } from "react";
 import { useDocFont } from "@/lib/docFont";
-import { bahtText, BillItem, creditOf, docDate, Invoice, isCN, lineAmount, lineDiscount, money, PAID, PARTIAL, parseItems, Payment, payTake, vatOf } from "@/lib/billing";
+import { bahtText, BillItem, creditOf, docDate, Invoice, isCN, lineAmount, lineDiscount, money, netTax, PAID, PARTIAL, parseItems, Payment, payTake, vatOf } from "@/lib/billing";
 import { COMPANY } from "../ui";
 import { taxIdText } from "@/lib/taxInfo";
 import { lineCode } from "@/lib/priceList";
@@ -60,13 +60,15 @@ export default function BillDoc({ inv, branch, format, copy, slips = [], payment
   const title = cn ? ["ใบลดหนี้", "CREDIT NOTE"]
     : payment ? (singleFull ? RECEIPT : [`${RECEIPT[0]} (งวดที่ ${payN})`, RECEIPT[1]])
     : full ? (singleFull ? RECEIPT : ["ใบสรุปการชำระ", "PAYMENT STATEMENT"]) : partial ? ["ใบแจ้งหนี้ (ชำระบางส่วน)", "INVOICE"] : ["ใบแจ้งหนี้", "INVOICE"];
-  /** เลขที่ใบเสร็จของงวด (KN-RC… / KO-RC… · งวดเก่าใช้เลขเดิม) · ใบแจ้งหนี้/ใบสรุป/ใบลดหนี้ = เลขใบ */
+  /** เลขที่ใบเสร็จของงวด (KN<รหัสสาขา>-RC… · มัดจำค่าห้อง KN<รหัสสาขา>-DPRC… · งวดเก่าใช้เลขเดิม) · ใบแจ้งหนี้/ใบสรุป/ใบลดหนี้ = เลขใบ */
   const rcNo = (p: Payment | undefined, n: number) => receiptNoOf(p, inv.no, n, singleFull);
   const docNo = cn ? inv.no ?? "-" : payment ? rcNo(payment, payN) : full && singleFull ? rcNo(real[0], 1) : inv.no ?? "-";
   /** ใบเสร็จที่มีเลขของตัวเอง: บอกเลขใบแจ้งหนี้ที่ชำระ */
   const invRef = !cn && docNo !== (inv.no ?? "-") ? inv.no : null;
   // ใบเสร็จรายงวด: ตารางรายการแสดงยอดเต็มของใบ ส่วน VAT แจกแจงเฉพาะยอดของงวดนี้ (ด้านล่าง)
   const tax = vatOf(payment ? [] : items);
+  /** ใบที่หักมัดจำซึ่งออกใบกำกับภาษีไปแล้ว: แจกแจงภาษีเฉพาะส่วนที่เหลือ (หักมูลค่ามัดจำก่อน VAT) */
+  const net7 = payment || cn ? null : netTax(items);
   // บรรทัดหักเงินที่รับไว้แล้ว (มัดจำห้องตอนจอง) แสดงใต้ยอดรวม VAT ไม่ใช่ในรายการสินค้า/บริการ
   const sale = items.filter((i) => !i.credit), credits = items.filter((i) => i.credit), credit = creditOf(items);
   const grand = Math.round((inv.net + credit) * 100) / 100;
@@ -144,13 +146,23 @@ export default function BillDoc({ inv, branch, format, copy, slips = [], payment
     ...GROUPS.map(([key, th, en]) => ({ key, th, en, items: byGrp(key) })).filter((g) => g.items.length).map((g) => ({
       key: g.key, th: g.th, en: g.en, amount: g.items.reduce((n, i) => n + inc(i, lineAmount(i)), 0), discount: g.items.reduce((n, i) => n + inc(i, lineDiscount(i)), 0),
     })),
-    ...byGrp("dep").map((i, k) => ({ key: `dep${k}`, th: i.desc, en: "", amount: lineAmount(i), discount: lineDiscount(i) })),
+    ...byGrp("dep").map((i, k) => ({ key: `dep${k}`, th: i.desc, en: "", amount: inc(i, lineAmount(i)), discount: inc(i, lineDiscount(i)) })),
   ];
+  /** บรรทัดหักเงินที่รับไว้แล้วใต้ยอดรวม · มัดจำที่มี VAT หักไว้ในแถวก่อน VAT แล้ว (net7) จึงไม่แสดงซ้ำ */
+  const creditRows = net7 ? credits.filter((c) => !c.vat) : credits;
+  /** ใบเสร็จรายงวดของใบที่หักมัดจำมี VAT: วางยอดรวม − มัดจำ = ยอดที่ต้องชำระ ไว้ก่อนภาษีของงวดนี้ ให้ไล่บวกลบได้ */
+  const lessFirst = !!payment && credits.some((c) => c.vat);
+  const creditName = (c: BillItem) => (c.vat ? `${c.desc} (รวม VAT ${c.vat}% ออกใบกำกับภาษีแล้ว)` : c.desc);
+  const lessName = credits.filter((c) => c.vat).map((c) => c.desc).join(" · ");
   /** หน้า 2 รายละเอียดค่าบริการ: เฉพาะใบแจ้งหนี้สำหรับผู้ชำระ (ใบเสร็จแสดงรายการครบในหน้าแรกแล้ว · ไม่ใช่ใบลดหนี้) */
   const showDetail = cust && !cn && !receipt && sale.length > 0;
   /** แถวสรุปใต้รายการ: ข้อความอยู่ช่องรายการ ยอดอยู่ช่องขวาสุด */
   // แถวสรุป VAT/ยอดรวม: ชื่อแถวกินช่องรายการถึงช่องก่อนยอดเงิน (อ่านบรรทัดเดียว ไม่ตัดคำ)
   const sumRow = (key: string, label: ReactNode, v: ReactNode) => <tr key={key} className="bill-vat-row">{Array.from({ length: lead }, (_, k) => <td key={`l${k}`} />)}<td className="bill-desc bill-sum-label" colSpan={blank}>{label}</td><td>{v}</td></tr>;
+  const lessRows = <>
+    {creditRows.map((c, k) => sumRow(`c${k}`, `${creditName(c)} / LESS: AMOUNT RECEIVED`, `-${money(c.qty * c.price)}`))}
+    {credit > 0 && sumRow("due", <b>ยอดที่ต้องชำระ / AMOUNT DUE</b>, <b>{money(inv.net)}</b>)}
+  </>;
   return (
     <div className="bill-doc"><div className="bill-page" ref={pageRef}>
       {!cust && <p className="bill-part">ส่วนที่ 2 สำหรับฝ่ายการเงิน / บัญชี</p>}
@@ -189,11 +201,23 @@ export default function BillDoc({ inv, branch, format, copy, slips = [], payment
               <td>{money(lineAmount(i) - lineDiscount(i))}</td>
             </tr>)}
             <tr className="bill-filler">{cols.map(([th], c) => <td key={th} className={c === lead ? "bill-desc" : colCode && c === 1 ? "bill-code-col" : undefined} />)}</tr>
-            {tax.vat > 0 && <>
+            {net7 && <>
+              {sumRow("ng", "มูลค่าก่อนภาษี / AMOUNT BEFORE VAT", money(net7.gross))}
+              {sumRow("nl", `${lessName} (มูลค่าก่อนภาษี) / LESS: DEPOSIT`, `-${money(net7.less)}`)}
+              {sumRow("nb", "มูลค่าก่อนภาษีหลังหักมัดจำ / VATABLE AMOUNT", money(net7.base))}
+              {sumRow("nv", `ภาษีมูลค่าเพิ่ม ${net7.rates.join(" / ")}% / VAT ${net7.rates.join(" / ")}%`, money(net7.vat))}
+              {net7.exempt > 0 && sumRow("ne", "มูลค่าที่ไม่มีภาษี / NON-VAT AMOUNT", money(net7.exempt))}
+              {creditRows.length > 0 && sumRow("nt", <b>รวมทั้งสิ้น / GRAND TOTAL</b>, <b>{money(net7.grand)}</b>)}
+            </>}
+            {!net7 && tax.vat > 0 && <>
               {sumRow("base", "มูลค่าก่อนภาษี / VATABLE AMOUNT", money(tax.base))}
               {tax.rates.map((x) => sumRow(`v${x.rate}`, `ภาษีมูลค่าเพิ่ม ${x.rate}% / VAT ${x.rate}%`, money(x.vat)))}
               {tax.exempt > 0 && sumRow("ex", "มูลค่าที่ไม่มีภาษี / NON-VAT AMOUNT", money(tax.exempt))}
               {sumRow("grand", <b>รวมทั้งสิ้น / GRAND TOTAL</b>, <b>{money(grand)}</b>)}
+            </>}
+            {lessFirst && <>
+              {sumRow("lg", "รวมทั้งสิ้น (รวม VAT) / GRAND TOTAL", money(grand))}
+              {lessRows}
             </>}
             {payVat && <>
               {sumRow("pb", "มูลค่าก่อนภาษี (งวดนี้) / VATABLE AMOUNT", money(payVat.base))}
@@ -202,8 +226,7 @@ export default function BillDoc({ inv, branch, format, copy, slips = [], payment
             </>}
             {/* รับหลายงวด: งวดนี้ชำระรายการไหน เท่าไร (ครบ / บางส่วน) */}
             {take && !singleFull && take.lines.map((l) => sumRow(`pl${l.k}`, <>ชำระงวดนี้ · {lineCode(l.item) ? `${lineCode(l.item)} ` : ""}{l.item.desc}{l.item.vat ? ` (รวม VAT ${l.item.vat}%)` : ""} <small>{l.done ? "· ครบ" : `· บางส่วน จาก ${money(l.incl)}`}</small></>, money(l.take)))}
-            {credits.map((c, k) => sumRow(`c${k}`, `${c.desc} / LESS: AMOUNT RECEIVED`, `-${money(c.qty * c.price)}`))}
-            {credit > 0 && sumRow("due", <b>ยอดที่ต้องชำระ / AMOUNT DUE</b>, <b>{money(inv.net)}</b>)}
+            {!lessFirst && lessRows}
             {wht > 0 && <>
               {sumRow("wht", "หักภาษี ณ ที่จ่าย / WITHHOLDING TAX", `-${money(wht)}`)}
               {sumRow("got", <b>รับเงินสุทธิ / NET RECEIVED</b>, <b>{money(got)}</b>)}
@@ -280,17 +303,24 @@ export default function BillDoc({ inv, branch, format, copy, slips = [], payment
           );
         })}
         {byGrp("dep").length > 0 && <section className="bd-sec">
-          <header><b><span>{GROUPS.filter(([k]) => byGrp(k).length).length + 1}</span>เงินประกัน / มัดจำ</b><span>รวม <b>{money(byGrp("dep").reduce((n, i) => n + lineAmount(i) - lineDiscount(i), 0))}</b></span></header>
-          <table><tbody>{byGrp("dep").map((i, k) => <tr key={k}><td>{i.desc}</td><td>{money(lineAmount(i) - lineDiscount(i))}</td></tr>)}</tbody></table>
+          <header><b><span>{GROUPS.filter(([k]) => byGrp(k).length).length + 1}</span>เงินประกัน / มัดจำ</b><span>รวม <b>{money(byGrp("dep").reduce((n, i) => n + inc(i, lineAmount(i) - lineDiscount(i)), 0))}</b></span></header>
+          <table><tbody>{byGrp("dep").map((i, k) => <tr key={k}><td>{i.desc}{i.vat ? <small className="bd-vat"> · รวม VAT {i.vat}%</small> : null}</td><td>{money(inc(i, lineAmount(i) - lineDiscount(i)))}</td></tr>)}</tbody></table>
         </section>}
         <div className="bd-total">
-          {tax.vat > 0 && <>
+          {net7 && <>
+            <p><span>มูลค่าก่อน VAT</span><span>{money(net7.gross)}</span></p>
+            <p><span>{lessName} (ก่อน VAT)</span><span>-{money(net7.less)}</span></p>
+            <p><span>มูลค่าที่เสียภาษีหลังหักมัดจำ</span><span>{money(net7.base)}</span></p>
+            <p><span>ภาษีมูลค่าเพิ่ม {net7.rates.join(" / ")}%</span><span>{money(net7.vat)}</span></p>
+            {net7.exempt > 0 && <p><span>มูลค่าที่ไม่มีภาษีมูลค่าเพิ่ม</span><span>{money(net7.exempt)}</span></p>}
+          </>}
+          {!net7 && tax.vat > 0 && <>
             <p><span>มูลค่าที่เสียภาษี (ก่อน VAT)</span><span>{money(tax.base)}</span></p>
             {tax.rates.map((x) => <p key={x.rate}><span>ภาษีมูลค่าเพิ่ม {x.rate}%</span><span>{money(x.vat)}</span></p>)}
             {tax.exempt > 0 && <p><span>มูลค่าที่ไม่มีภาษีมูลค่าเพิ่ม</span><span>{money(tax.exempt)}</span></p>}
           </>}
-          <p><span>รวมทั้งสิ้น</span><b>{money(grand)}</b></p>
-          {credits.map((c, k) => <p key={k}><span>{c.desc}</span><b>-{money(c.qty * c.price)}</b></p>)}
+          <p><span>รวมทั้งสิ้น</span><b>{money(net7 ? net7.grand : grand)}</b></p>
+          {creditRows.map((c, k) => <p key={k}><span>{creditName(c)}</span><b>-{money(c.qty * c.price)}</b></p>)}
           <p className="is-due"><span>ยอดที่ต้องชำระ</span><b>{money(inv.net)} บาท</b></p>
         </div>
         <div className="bd-warn">

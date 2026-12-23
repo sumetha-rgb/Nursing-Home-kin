@@ -1,7 +1,7 @@
 "use client";
 // ส่งออกข้อมูลการเงินเป็น CSV สำหรับฝ่ายบัญชี (หน้าใบแจ้งหนี้และใบเสร็จ และแท็บการเงินในภาพรวมและรายงาน)
 import { useEffect, useState } from "react";
-import { BILL_GROUPS, creditOf, csvDate, docDate, groupOf, Invoice, lineAmount, lineDiscount, lineNet, lineSign, money, parseItems, payTake, BillItem } from "./billing";
+import { BILL_GROUPS, creditOf, csvDate, docDate, groupOf, Invoice, lineAmount, lineDiscount, lineNet, lineSign, money, parseItems, payTake, taxedCredit, BillItem } from "./billing";
 import { downloadCsv } from "./store";
 import { lineCode } from "./priceList";
 
@@ -82,8 +82,8 @@ export function exportInvoiceLines(list: Invoice[], branchOf: (x: Invoice) => st
   const rows = [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.no ?? "").localeCompare(a.no ?? "")).flatMap((x) =>
     parseItems(x.items).map((i, k) => {
       if (i.credit) {
-        const amt = lineAmount(i);
-        return [x.no ?? "", csvDate(x.date), branchOf(x), x.who, x.hn || "", x.kind, x.status, String(k + 1), "", i.desc, catCode(i), receiptGroup(i), itemCategory(i), String(i.qty), money(i.price), money(-amt), "0.00", money(-amt), "0", "0.00", money(-amt)];
+        const amt = lineAmount(i), v = taxedCredit([i]).vat; // มัดจำที่ออกใบกำกับแล้ว: VAT ติดลบ ไม่นับซ้ำ
+        return [x.no ?? "", csvDate(x.date), branchOf(x), x.who, x.hn || "", x.kind, x.status, String(k + 1), "", i.desc, catCode(i), receiptGroup(i), itemCategory(i), String(i.qty), money(i.price), money(-amt), "0.00", money(-r2(amt - v)), String(i.vat ?? 0), money(v ? -v : 0), money(-amt)];
       }
       // ใบลดหนี้: ยอดทุกช่องเป็นลบ
       const sg = lineSign(x), base = lineNet(i), vat = r2((base * (i.vat ?? 0)) / 100);

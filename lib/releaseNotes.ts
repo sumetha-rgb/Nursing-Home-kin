@@ -21,9 +21,14 @@ const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"];
 
 export const RELEASE: Release = {
-  date: "22 ธ.ค. 2569",
+  date: "23 ธ.ค. 2569",
   items: [
-    { text: "หน้าวันนี้ของทีมฟื้นฟู กรองดูงานของฉันหรืองานของทีมได้ พร้อมจำนวนงานที่เหลือ", where: "app", for: REHAB },
+    { text: "บันทึกการฟื้นฟูแต่ละครั้งมีเลขที่ AN ของตัวเอง ดูได้ในประวัติการฟื้นฟู", for: [...REHAB, "Branch Admin"] },
+    { text: "ใบแจ้งหนี้และใบเสร็จมีรหัสสาขาในเลขที่ ลาดพร้าว 71 เลือก KIN Rehab หรือ KIN Nursing Home ตอนออกบิล", where: "console", for: MONEY },
+    { text: "มัดจำค่าห้องมีเลขที่เอกสารของตัวเอง และแสดงมูลค่าก่อน VAT", where: "console", for: MONEY },
+    { text: "CSV คอร์สทีมฟื้นฟูแยกทีละครั้ง มีเลข AN ยอดตัดเป็นเงินรายเดือน และยอดรวม", where: "console", for: MONEY },
+    { text: "รายการรับเงินแสดงรายการที่จ่ายล่าสุดก่อน", where: "console", for: MONEY },
+    { text: "ปฏิทินเลือกเดือนเดียวหรือวันเดียวได้ในการแตะครั้งเดียว", where: "console", for: MONEY },
   ],
 };
 

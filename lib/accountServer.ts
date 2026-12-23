@@ -13,7 +13,7 @@
 import { createHash } from "crypto";
 import { sql } from "./db";
 import { CompanyCode, DEFAULT_CHART, Rules, companyOfLegal, mergeRules, r2, todayTh } from "./account";
-import { BillItem, creditOf, groupOf, lineNet, parseItems, payTake, vatOf } from "./billing";
+import { BillItem, creditOf, groupOf, lineNet, parseItems, payTake, taxedCredit, vatOf } from "./billing";
 import { buCatOf } from "./bu";
 import { lineCode } from "./priceList";
 
@@ -113,18 +113,20 @@ function accOfItem(i: BillItem, R: Rules) {
 }
 const sumBy = (rows: { account: string; amt: number }[]) => { const m = new Map<string, number>(); rows.forEach((r) => m.set(r.account, r2((m.get(r.account) ?? 0) + r.amt))); return [...m]; };
 
-function invoiceLines(inv: Inv, R: Rules): JLine[] {
+export function invoiceLines(inv: Pick<Inv, "items_json" | "net">, R: Rules): JLine[] {
   const items = parseItems(inv.items_json);
   const sale = items.filter((i) => !i.credit);
   const vat = vatOf(items).vat, net = r2(Number(inv.net) || 0);
   const grand = r2(sale.reduce((n, i) => n + lineNet(i), 0) + vat);
   const credit = Math.min(creditOf(items), grand), used = r2(grand - net);
   const vatNow = used > 0.004 ? payTake(items, 0, Math.min(credit, used)).vat : 0;
+  // มัดจำที่ออกใบกำกับภาษีแล้วตอนรับเงิน: VAT ลงภาษีขายไปแล้ว · ล้างเงินมัดจำเฉพาะส่วนก่อน VAT และไม่ลงภาษีขายซ้ำ
+  const taxed = Math.min(taxedCredit(items).vat, used), out = r2(vatNow - taxed);
   return [
     { account: R.ar, dr: net },
-    { account: R.depRoom, dr: used > 0.004 ? used : 0, memo: used > 0.004 ? "หักเงินมัดจำที่รับไว้แล้ว" : undefined },
+    { account: R.depRoom, dr: used > 0.004 ? r2(used - taxed) : 0, memo: used > 0.004 ? "หักเงินมัดจำที่รับไว้แล้ว" : undefined },
     ...sumBy(sale.map((i) => ({ account: accOfItem(i, R), amt: lineNet(i) }))).map(([account, amt]) => ({ account, cr: amt })),
-    { account: R.vatOut, cr: vatNow, memo: vatNow ? "VAT ส่วนที่ชำระด้วยมัดจำ" : undefined },
+    { account: R.vatOut, cr: out > 0 ? out : 0, dr: out < 0 ? -out : 0, memo: out ? "VAT ส่วนที่ชำระด้วยมัดจำ" : undefined },
     { account: R.vatDef, cr: r2(vat - vatNow) },
   ];
 }
@@ -164,7 +166,7 @@ export async function syncKinCare(by: string, only?: CompanyCode) {
           const items = parseItems(inv.items_json), net = r2(inv.net), v = vatOf(items).vat;
           const refund = r2(Number(String(inv.note ?? "").match(/ต้องคืนเงินลูกค้า ([\d.]+)/)?.[1] ?? 0)), applied = r2(net - refund);
           // บัญชีรายได้ที่ลด: หมวดหลักของใบเดิม (มี VAT / ไม่มี VAT)
-          const orig = byNo.get(inv.ref_no ?? ""), oi = orig ? parseItems(orig.items_json).filter((i) => !i.credit && groupOf(i) !== "dep") : [];
+          const orig = byNo.get(inv.ref_no ?? ""), os = orig ? parseItems(orig.items_json).filter((i) => !i.credit) : [], svc = os.filter((i) => groupOf(i) !== "dep"), oi = svc.length ? svc : os;
           const main = (vat: boolean) => { const xs = oi.filter((i) => !!i.vat === vat).sort((a, b) => lineNet(b) - lineNet(a)); return xs[0] ? accOfItem(xs[0], Rc) : vat ? Rc.rev.RM : Rc.rev.OT; };
           const vDef = net ? r2((v * applied) / net) : 0;
           const r = await postJournal({ ...base, date: inv.doc_date, src: "cn", srcId: inv.id, ref: inv.doc_no, descr: `ใบลดหนี้ อ้างอิง ${inv.ref_no ?? "-"} · ${inv.payer_name ?? ""}`, meta: { net, base: r2(items.filter((i) => i.vat).reduce((n, i) => n + lineNet(i), 0)), vat: v, payer: inv.payer_name },
@@ -256,7 +258,7 @@ export async function saleTaxRows(c: string, from: string, to: string): Promise<
       if (t) { base = t.base; exempt = exOf(t); }
     } else if (inv && src === "inv") {
       const items = parseItems(inv.items_json), used = creditOf(items);
-      if (used > 0.004) { const t = payTake(items, 0, used); base = t.base; exempt = exOf(t); note = "ส่วนที่ชำระด้วยมัดจำ"; }
+      if (used > 0.004) { const t = payTake(items, 0, used); base = r2(t.base - taxedCredit(items).base); exempt = exOf(t); note = "ส่วนที่ชำระด้วยมัดจำ"; }
     } else if (inv && src === "cn") {
       const v = vatOf(parseItems(inv.items_json)), refund = Number(String(inv.note ?? "").match(/ต้องคืนเงินลูกค้า ([\d.]+)/)?.[1] ?? 0), k = inv.net ? refund / inv.net : 0;
       base = -r2(v.base * k); exempt = -r2(v.exempt * k); note = "ใบลดหนี้";

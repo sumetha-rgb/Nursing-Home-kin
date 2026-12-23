@@ -54,6 +54,7 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
             </header>
 
             <div className="ps-tags">
+              {h.an && <span className="ps-tag ps-an">เลขที่ <b>{h.an}</b></span>}
               {h.checkin && <span className="ps-tag">⏱ {h.checkin}–{h.done}{h.minutes != null ? ` · ${h.minutes} นาที` : ""}</span>}
               {!h.checkin && h.minutes != null && <span className="ps-tag">⏱ {h.minutes} นาที</span>}
               {h.pain && <span className={`ps-tag ps-pain ${painTone(h.pain)}`}>ปวด {h.pain}/10</span>}

@@ -163,7 +163,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     if (!r.ok) { setBusy(null); return toast({ ...fromText(x.error || "บันทึกไม่สำเร็จ"), type: "warn" }); }
     // ปุ่มเขียว "บันทึกแล้ว" สั้น ๆ แล้วปิด · แจ้งเตือนยังบอกจำนวนครั้งที่เหลือของคอร์ส
     setBusy("ok");
-    toast(`บันทึก${t.residentName} ครั้งที่ ${x.used}/${x.total} แล้ว${x.total - x.used <= 2 ? ` · เหลือ ${x.total - x.used} ครั้ง แจ้งญาติ/ฝ่ายขาย` : ""}`);
+    toast(`บันทึก${t.residentName} ครั้งที่ ${x.used}/${x.total} แล้ว${x.an ? ` · เลขที่ ${x.an}` : ""}${x.total - x.used <= 2 ? ` · เหลือ ${x.total - x.used} ครั้ง แจ้งญาติ/ฝ่ายขาย` : ""}`);
     setTimeout(() => { setBusy(null); onSaved(x); }, SAVED_MS);
   };
   const save = () => {

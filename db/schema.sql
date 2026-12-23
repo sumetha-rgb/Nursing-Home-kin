@@ -1332,7 +1332,8 @@ CREATE TABLE IF NOT EXISTS bu_divisions (
 COMMENT ON TABLE bu_divisions IS 'ฝ่าย (BU): หมวดในใบราคาไหนเป็นของฝ่ายไหน และเป็นรายได้ของบริษัทไหน';
 
 -- เลขที่ใบเสร็จ / ใบกำกับภาษีของแต่ละงวดรับเงิน (18 พ.ย. 2569): <ตัวหน้าบริษัท>-RC + ปีเดือนวันที่รับเงิน (พ.ศ.) + ลำดับของวัน 4 หลัก
---  ทีทรีฯ = KN-RC… · คิน ออริจิ้นฯ = KO-RC… · งวดก่อนหน้านี้ว่าง = ใช้เลขเดิม (เลขใบแจ้งหนี้ หรือ เลขใบ-งวด) ไม่เปลี่ยนย้อนหลัง
+--  KN<รหัสสาขา>-RC… ทุกบริษัท (lib/billCodes · ก่อน 23 ธ.ค. 2569 ทีทรีฯ = KN-RC… คิน ออริจิ้นฯ = KO-RC…) · งวดก่อนหน้านี้ว่าง = ใช้เลขเดิม (เลขใบแจ้งหนี้ หรือ เลขใบ-งวด) ไม่เปลี่ยนย้อนหลัง
+--  มัดจำค่าห้องตอนจอง (23 ธ.ค. 2569) = KN<รหัสสาขา>-DPRC… นับลำดับแยกจาก RC · ใบแจ้งหนี้มัดจำ = KN<รหัสสาขา>-DPIV…
 ALTER TABLE invoice_payments ADD COLUMN IF NOT EXISTS receipt_no text;
 CREATE UNIQUE INDEX IF NOT EXISTS invoice_payments_receipt_no ON invoice_payments (receipt_no) WHERE receipt_no IS NOT NULL;
 

@@ -7,6 +7,8 @@ import { can, seesMoney } from "@/lib/perms";
 import { readOnlyRole, seesAllBranches } from "@/lib/roles";
 import { canSalesTax } from "@/lib/settingsAccess";
 import { receiptPrefix, thaiDateStamp } from "@/lib/receiptNo";
+import { codeOfDocNo, fixedBranchCode } from "@/lib/billCodes";
+import { isBookingItems, parseItems } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -271,12 +273,12 @@ async function pay(req: NextRequest, me: import("@/lib/roles").SessionUser, id: 
   return NextResponse.json({ ok: true, status: d.status, paid: Number(d.paid_total), net: Number(d.net), receiptNo });
 }
 
-/** เลขที่ใบเสร็จของงวด: <KN|KO>-RC + ปีเดือนวันที่รับเงิน + ลำดับของวัน (ตัวหน้าตามบริษัทของสาขา) · ชนกับอีกเครื่อง = ลองใหม่ */
+/** เลขที่ใบเสร็จของงวด: KN<รหัสสาขาตามใบแจ้งหนี้>-RC (มัดจำค่าห้องตอนจอง = -DPRC) + ปีเดือนวันที่รับเงิน + ลำดับของวัน · ชนกับอีกเครื่อง = ลองใหม่ */
 async function numberReceipt(payId: string, branch: string | null): Promise<string | null> {
-  const [b] = (await sql`SELECT legal_entity FROM branches WHERE name = ${branch ?? ""} LIMIT 1`) as { legal_entity: string | null }[];
-  const [p] = (await sql`SELECT pay_date::text AS d FROM invoice_payments WHERE id = ${payId}`) as { d: string }[];
+  const [p] = (await sql`SELECT p.pay_date::text AS d, i.items_json AS items, i.doc_no AS no FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE p.id = ${payId}`) as { d: string; items: string | null; no: string | null }[];
   if (!p) return null;
-  const prefix = `${receiptPrefix(b?.legal_entity)}-RC${thaiDateStamp(p.d)}`;
+  // ใบแจ้งหนี้เลขแบบเดิม (ไม่มีรหัส): ใช้รหัสของสาขา ไม่ให้เลขปนกันข้ามบริษัท
+  const prefix = `${receiptPrefix(isBookingItems(parseItems(p.items ?? "")), codeOfDocNo(p.no) || fixedBranchCode(branch))}${thaiDateStamp(p.d)}`;
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const [r] = (await sql(`UPDATE invoice_payments SET receipt_no = $2 || lpad((SELECT coalesce(max(right(receipt_no, 4)::int), 0) + 1 FROM invoice_payments WHERE receipt_no LIKE $2 || '%')::text, 4, '0')

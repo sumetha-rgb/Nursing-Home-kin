@@ -144,7 +144,7 @@ export function teamText(c: SlotCase & { plan_days: number[] | null; plan_dates?
 /** cases_all = เคสที่ยังเหลือครั้งทุกสาขา (ภาระงานรวม) */
 export type Therapist = { id: string; name: string; branch: string; role: string; cases_all?: number };
 /** บันทึกการฟื้นฟูของวันนี้ (ทำแล้ว) */
-export type PhysioDone = { course_id: string | null; resident_name: string; author: string | null; at: string; pain: string | null; disc?: Disc | null };
+export type PhysioDone = { course_id: string | null; resident_name: string; author: string | null; at: string; pain: string | null; disc?: Disc | null; an?: string | null };
 /** เช็คอินวันนี้ที่ยังไม่ได้บันทึก (กำลังทำ) · iso = เวลาเช็คอิน UTC */
 export type PhysioVisit = { id: string; course_id: string; therapist_id: string | null; therapist_name: string | null; at: string; iso: string };
 /** บันทึกของฉันย้อนหลัง 90 วัน (ปฏิทิน KinApp) */
@@ -254,7 +254,9 @@ export type PhysioHistory = { id: string; title: string | null; body: string | n
   /** ตำแหน่งของผู้บันทึก (แยกผู้ช่วยนักกายภาพออกจากนักกายภาพในใบสรุปผล) */
   author_role?: string | null;
   /** วันเวลาที่ทำ ตามที่กรอกในฟอร์ม (YYYY-MM-DD HH:MM) · ไม่มี = ใช้เวลาบันทึก (at) */
-  when?: string | null };
+  when?: string | null;
+  /** เลข AN ของครั้งนี้ (บันทึกก่อนเริ่มใช้เลข = ไม่มี) */
+  an?: string | null };
 /** รูปเช็คอิน / รูปงาน (i = ลำดับรูปงาน 0–9) */
 export const signUrl = (noteId: string) => `/api/clinic?op=physio_sign&note=${encodeURIComponent(noteId)}`;
 export const photoUrl = (visitId: string, kind: "checkin" | "work", i = 0) => `/api/clinic?op=physio_photo&visit=${encodeURIComponent(visitId)}&kind=${kind}${kind === "work" ? `&i=${i}` : ""}`;

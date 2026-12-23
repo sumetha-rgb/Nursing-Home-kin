@@ -7,6 +7,8 @@ import { can } from "@/lib/perms";
 import { normValue } from "@/lib/auditLabels";
 import { accessOf, fromDb, RESIDENT_TABLES, selectExpr, SHARED_BRANCHES, specFor, Spec, toDb } from "@/lib/schema";
 import { evaluateVitals, flagText, levelOf, parseVitals } from "@/lib/vitals";
+import { invoicePrefix } from "@/lib/receiptNo";
+import { codeOfDocNo, fixedBranchCode, isBillUnit, LAST_FIXED_CODE, needsUnit } from "@/lib/billCodes";
 import { RESIDENTS } from "@/lib/mock";
 import { syncPackageCourses, voidQuery } from "@/lib/physioPackages";
 import { DEFAULT_SHIFT } from "@/lib/shifts";
@@ -407,13 +409,45 @@ const thaiStamp = (withDay: boolean) => {
 /** HN (IPD) ของผู้รับบริการใหม่: KN + ปีเดือน + ลำดับ 5 หลัก เช่น KN691000031 */
 const hnQueries = (ids: string[]) => ids.map((id) => sql(
   `UPDATE residents SET hn = 'KN' || $2 || lpad(nextval('hn_seq')::text, 5, '0') WHERE id = $1 AND (hn IS NULL OR hn = '')`, [id, thaiStamp(false)]));
-/** เลขที่ใบแจ้งหนี้/ใบเสร็จ: KN-IV + ปีเดือนวัน + ลำดับของวัน 4 หลัก เช่น KN-IV6910290001 */
-async function numberInvoices(ids: string[]) {
-  const prefix = "KN-IV" + thaiStamp(true);
+/**
+ * รหัสสาขาในเลขบิล (lib/billCodes) · ลาดพร้าว 71 = หน่วยที่ติ๊กมา → บิลล่าสุดของสัญญา → ที่ติ๊กไว้ในสัญญา
+ *  สาขาอื่น = รหัสที่กำหนดไว้ · สาขาใหม่ = รหัสถัดไป จำไว้ใน doc_settings คีย์ bill_codes ตาม id สาขา (เปลี่ยนชื่อสาขาแล้วรหัสเดิม)
+ *  หารหัสไม่ได้ = "" (เลขแบบเดิม KN-IV) ไม่ทำให้การออกใบล้มเหลว
+ */
+async function billCode(branch: string | null, contractNo: string | null, sent: unknown): Promise<string> {
+  if (!branch || SHARED_BRANCHES.includes(branch)) return "";
+  if (needsUnit(branch)) {
+    if (isBillUnit(sent)) return sent;
+    if (!contractNo || contractNo === "-") return "";
+    const [last] = (await sql`SELECT doc_no FROM invoices WHERE contract_no = ${contractNo} AND doc_no ~ '^KN00[12]-' AND coalesce(status, '') <> 'ยกเลิก' ORDER BY doc_date DESC, right(doc_no, 10) DESC LIMIT 1`) as { doc_no: string }[];
+    if (last) return codeOfDocNo(last.doc_no);
+    const [c] = (await sql`SELECT items_json FROM contracts WHERE contract_no = ${contractNo} AND branch_name = ${branch} LIMIT 1`) as { items_json: string | null }[];
+    try { const u = (JSON.parse(c?.items_json || "[]") as { meta?: { unit?: string } }[]).find((l) => l.meta)?.meta?.unit; return isBillUnit(u) ? u : ""; } catch { return ""; }
+  }
+  const fixed = fixedBranchCode(branch);
+  if (fixed) return fixed;
+  const [b] = (await sql`SELECT id FROM branches WHERE name = ${branch} LIMIT 1`) as { id: string }[];
+  if (!b) return "";
+  // คำสั่งเดียว (ล็อกแถว) กันสองเครื่องได้รหัสซ้ำกัน
+  const [r] = (await sql(`INSERT INTO doc_settings AS d (key, value, updated_by, updated_at) VALUES ('bill_codes', jsonb_build_object($1::text, lpad(($2::int + 1)::text, 3, '0'))::text, 'ระบบ', now())
+    ON CONFLICT (key) DO UPDATE SET updated_at = now(), value = CASE WHEN jsonb_exists(d.value::jsonb, $1::text) THEN d.value
+      ELSE (d.value::jsonb || jsonb_build_object($1::text, lpad((SELECT greatest($2::int, max(e.v::int)) + 1 FROM jsonb_each_text(d.value::jsonb) AS e(k, v))::text, 3, '0')))::text END
+    RETURNING d.value`, [b.id, LAST_FIXED_CODE])) as { value: string }[];
+  return (JSON.parse(r?.value ?? "{}") as Record<string, string>)[b.id] ?? "";
+}
+/**
+ * เลขที่ใบแจ้งหนี้: KN<รหัสสาขา>-IV + ปีเดือนวัน + ลำดับของวัน 4 หลัก เช่น KN001-IV6912230001 · มัดจำค่าห้องตอนจอง = KN001-DPIV…
+ *  นับลำดับแยกตามรหัสและชนิด · units = หน่วยที่ติ๊กมากับใบ (ลาดพร้าว 71)
+ */
+async function numberInvoices(ids: string[], units: Map<string, unknown>) {
+  const info = new Map(((await sql`SELECT id, items_json, branch_name, contract_no FROM invoices WHERE id = ANY(${ids})`) as { id: string; items_json: string | null; branch_name: string | null; contract_no: string | null }[]).map((r) => [r.id, r]));
   for (const id of ids) {
+    const x = info.get(id);
+    const code = await billCode(x?.branch_name ?? null, x?.contract_no ?? null, units.get(id)).catch((e) => { console.error("billCode", e); return ""; });
+    const prefix = invoicePrefix(isBookingItems(x?.items_json), code) + thaiStamp(true);
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        await sql(`UPDATE invoices SET doc_no = $2 || lpad((SELECT count(*) + 1 FROM invoices WHERE doc_no LIKE $2 || '%')::text, 4, '0')
+        await sql(`UPDATE invoices SET doc_no = $2 || lpad((SELECT coalesce(max(right(doc_no, 4)::int), 0) + 1 FROM invoices WHERE doc_no LIKE $2 || '%')::text, 4, '0')
                    WHERE id = $1 AND doc_no IS NULL`, [id, prefix]);
         break;
       } catch (e) { if (attempt === 4) throw e; } // เลขชนกับอีกเครื่อง (unique) ลองใหม่
@@ -592,7 +626,7 @@ export async function POST(req: NextRequest, { params }: { params: { key: string
         if (key === "contracts" && fresh.length) await numberContracts(fresh.map((x) => x.id));
         if (key === "master" && fresh.length) await numberMasterTasks(fresh.map((x) => x.id));
         if (key === "assessments") await numberQuotes(body.items.map((x) => x.id));
-        if (key === "invoices" && fresh.length) await numberInvoices(fresh.map((x) => x.id));
+        if (key === "invoices" && fresh.length) await numberInvoices(fresh.map((x) => x.id), new Map(fresh.map((x) => [x.id, (x.data as { unit?: unknown } | null)?.unit])));
         // ใบแจ้งหนี้ที่ยังไม่มี HN (เช่น ออกพร้อมสัญญาก่อน server ออก HN ให้ผู้รับบริการ) เติมจากทะเบียนผู้รับบริการ
         if (key === "invoices") await sql(`UPDATE invoices i SET hn = r.hn FROM residents r WHERE i.id = ANY($1) AND r.id = i.resident_id AND (i.hn IS NULL OR i.hn = '')`, [body.items.map((x) => x.id)]);
         // ใบแจ้งหนี้ที่ออกพร้อมสัญญาใหม่ (ตอนนั้นยังไม่มีเลขที่สัญญา) ใช้เลขของสัญญาล่าสุดของผู้รับบริการคนนี้

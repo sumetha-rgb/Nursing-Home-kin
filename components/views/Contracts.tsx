@@ -6,11 +6,13 @@ import { useBranchNames, withBranches } from "@/lib/branches";
 import Icon from "../Icon";
 import { CONTRACTS, RESIDENTS, BRANCH_NAMES } from "@/lib/mock";
 import { newId, refreshData, useCrud, useRecords } from "@/lib/store";
-import { balanceOf, baseOfIncl, BILL_KINDS, BillItem, contractMeta, ContractLine, isOldRoomPricing, splitOldRoom, splitOldRoomLines, installmentsOf, splitInstallments, parseItems, lineNet, PAID, contractVat, DEFAULT_VAT, DRAFT, docDate, inclOf, Invoice, invoiceBranch, isOpen, lineAmount, money, svcNet, todayIso, totals, UNPAID, vatOf, VOID } from "@/lib/billing";
+import { balanceOf, baseOfIncl, BILL_KINDS, depositLines, isBookingItems, netTax, BillItem, contractMeta, ContractLine, ContractMeta, isOldRoomPricing, splitOldRoom, splitOldRoomLines, installmentsOf, splitInstallments, parseItems, lineNet, PAID, contractVat, DEFAULT_VAT, DRAFT, docDate, inclOf, Invoice, invoiceBranch, isOpen, lineAmount, money, svcNet, todayIso, totals, UNPAID, vatOf, VOID } from "@/lib/billing";
 import { cycleDue, nextCycle } from "@/lib/servicePeriod";
 import { bookingInvoiceOf, bookingPaid, contractMonthTotal, contractStartLines, contractStartNote, isStartInvoice, prepaidMonths, useBranchInfo } from "./billingShared";
 import ContractView from "./ContractView";
 import { AccountChoice } from "../billing/PayAccounts";
+import { UnitPick } from "../billing/UnitPick";
+import { lastUnit, needsUnit, unitName } from "@/lib/billCodes";
 import { OptionSettings, useOptions } from "../OptionSettings";
 import { OTHER } from "@/lib/optionLists";
 import { contractsCsv } from "../billing/contractsCsv";
@@ -121,7 +123,7 @@ function FormCallout({ tone = "block", title, children, actions, focus }: { tone
   );
 }
 
-function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, completing = false, paidDeposit = 0, bookedDeposit = 0, canPay = false, billPreview, onClose, onSave, onRenew, onView }: {
+function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, completing = false, paidDeposit = 0, bookedDeposit = 0, canPay = false, unit0 = "", billPreview, onClose, onSave, onRenew, onView }: {
   rooms: string[][]; residents: string[][]; contracts?: string[][]; initial?: string[]; fromQuote?: string; onClose: () => void;
   /** เปิดสัญญาเต็มจากสัญญาที่จองห้องไว้ (initial = สัญญาที่จอง · บันทึกทับแถวเดิม เลขที่สัญญาเดิม) */
   completing?: boolean;
@@ -129,6 +131,8 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
   paidDeposit?: number; bookedDeposit?: number;
   /** รับชำระในขั้นที่ 4 ได้ (มีสิทธิ์การเงิน) */
   canPay?: boolean;
+  /** หน่วยของลาดพร้าว 71 ที่ใช้กับสัญญาเดิม (ต่อสัญญา / เปิดสัญญาที่จองไว้) · ติ๊กให้ล่วงหน้า */
+  unit0?: string;
   /** ใบแรกเข้าของแถวสัญญา r · has = เลขที่ใบแรกเข้าที่ออกไว้แล้ว (ไม่ต้องออกซ้ำ) */
   billPreview: (r: string[]) => { items: BillItem[]; note: string; has: string };
   /** คืนสัญญาเดิมที่ยังใช้งานอยู่ = บันทึกไม่ได้ (สัญญาซ้อน) ฟอร์มแสดงกล่องแจ้งพร้อมปุ่มต่อสัญญา */
@@ -171,6 +175,8 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
   /** ส่วนลดค่าห้องเป็น % หรือเป็นจำนวนบาท */
   const [offMode, setOffMode] = useState<"pct" | "baht">(() => (completing && initial && contractMeta(initial).prepaidOff ? "baht" : "pct"));
   const [offAmt, setOffAmt] = useState(() => (completing && initial ? String(contractMeta(initial).prepaidOff || "") : ""));
+  /** ลาดพร้าว 71: บิลของสัญญานี้เป็นของหน่วยไหน (001 / 002) · สาขาอื่นไม่ถาม ระบบใส่รหัสเอง */
+  const [unit, setUnit] = useState<string>(unit0);
   const [parts, setParts] = useState(() => (completing && initial ? Math.max(1, contractMeta(initial).installments ?? 1) : 1));
   const [deposit, setDeposit] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
@@ -325,13 +331,18 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
     if (!booking && medPay > 0) lines.splice(stay === "เดือน" ? 0 : 1, 0, (stay === "เดือน"
       ? { desc: "ค่าบริการทางการแพทย์", qty: 1, unit: stay, price: medPay, code: "RM-MD", pkg: true }
       : { desc: `ค่าบริการทางการแพทย์ ราย${stay}`, qty: nStay, unit: stay, price: Math.round((medPay / nStay) * 100) / 100, code: "RM-MD", pkg: true }) as unknown as ServiceLine);
+    /** ข้อตกลงการชำระ (เฉพาะสัญญาเต็ม) และหน่วยของลาดพร้าว 71 */
+    const meta: ContractMeta = {
+      ...(!booking ? { ...(pctN > 0 ? { prepaidPct: pctN } : {}), ...(offN > 0 ? { prepaidOff: offN } : {}), ...(parts > 1 ? { installments: parts } : {}), ...(stay === "เดือน" && months > 1 ? { prepaidMonths: months } : {}) } : {}),
+      ...(unit && needsUnit(g("branch")) ? { unit } : {}),
+    };
     return [
       completing ? initial?.[0] ?? "" : "", g("branch"), norm(who), norm(boss), fee4, booking ? WAIT_DEPOSIT : g("status") || CONTRACT_STATUSES[0],
       NO_ROOM, start, g("employer_id"), g("phone"), addr.trim(), relation.trim(),
       g("resident_id"), g("age"), initial?.[14] ?? "", lines.map((x) => x.desc).join(", "), lines.length ? String(lines.reduce((n, x) => n + svcNet(x), 0)) : "", initial?.[17] ?? "",
       booking ? "" : prepaid, booking ? "" : deposit, g("note"),
       booking ? "" : g("program"), booking ? "" : endDate, JSON.stringify([...lines, ...(fee4 !== "-" && roomName.trim() ? [{ desc: roomName.trim(), qty: 1, unit: "เดือน", price: 0, room: true }] : []),
-        ...(!booking && (pctN > 0 || offN > 0 || parts > 1 || (stay === "เดือน" && months > 1)) ? [{ desc: "", qty: 0, unit: "", price: 0, meta: { ...(pctN > 0 ? { prepaidPct: pctN } : {}), ...(offN > 0 ? { prepaidOff: offN } : {}), ...(parts > 1 ? { installments: parts } : {}), ...(stay === "เดือน" && months > 1 ? { prepaidMonths: months } : {}) } }] : [])]), [hosp.trim(), right ? `(${right})` : ""].filter(Boolean).join(" "), drugA.trim(), foodA.trim(), booking ? String(Number(depAmt) || 0) : roomDep, meds.trim(), hospAlt.trim(),
+        ...(Object.keys(meta).length ? [{ desc: "", qty: 0, unit: "", price: 0, meta }] : [])]), [hosp.trim(), right ? `(${right})` : ""].filter(Boolean).join(" "), drugA.trim(), foodA.trim(), booking ? String(Number(depAmt) || 0) : roomDep, meds.trim(), hospAlt.trim(),
       String(rateN),
     ];
   };
@@ -456,10 +467,10 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
   const [payBy, setPayBy] = useState<PayNow>({ method: PAY_METHODS[0], slip: "", date: todayIso() });
   /** แถวสัญญาที่จะบันทึก (ห้องจากขั้นที่ 3 · ชื่อหลังเพิ่มข้อความต่อท้าย) */
   const finalRow = () => buildRow().map((x, i) => (i === 6 ? chosen : i === 2 ? finalName : x));
-  /** ใบมัดจำค่าห้อง: บรรทัดเดียว (DP-02 ไม่มี VAT) */
+  /** ใบมัดจำค่าห้อง (DP-02): ยอดที่เลือกรวม VAT 7% แล้ว · ในใบแจกแจงก่อน VAT + VAT */
   const bookingBill = (r: string[]): { items: BillItem[]; note: string; has: string } => {
     const amt = Number(depAmt) || 0;
-    return { items: amt > 0 ? [{ desc: `มัดจำห้องพัก${r[6] !== NO_ROOM ? ` ห้อง ${r[6]}` : ""}`, qty: 1, price: amt, discount: 0, code: "DP-02" }] : [], note: `มัดจำค่าห้องพัก${start ? ` · วันที่จะเข้าพัก ${docDate(start)}` : ""}`, has: "" };
+    return { items: depositLines(`มัดจำห้องพัก${r[6] !== NO_ROOM ? ` ห้อง ${r[6]}` : ""}`, amt), note: `มัดจำค่าห้องพัก${start ? ` · วันที่จะเข้าพัก ${docDate(start)}` : ""}`, has: "" };
   };
   const billOf = (r: string[]) => (booking ? bookingBill(r) : billPreview(r));
   /** ขั้น 3 → 4: ตรวจชื่อและห้องแล้วไปหน้าใบแจ้งหนี้ */
@@ -476,7 +487,9 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
     goStep(4);
   };
   /** ขั้น 4: ปัญหาที่ทำให้บันทึกไม่ได้ */
-  const check4 = () => booking && billMode !== "none" && !(Number(depAmt) > 0) ? "กรุณาระบุยอดมัดจำค่าห้อง"
+  const askUnit = needsUnit(row?.[1]);
+  const check4 = () => askUnit && !unit ? "กรุณาติ๊กว่าบิลนี้เป็นของ 001 KIN Rehab หรือ 002 KIN Nursing Home"
+    : booking && billMode !== "none" && !(Number(depAmt) > 0) ? "กรุณาระบุยอดมัดจำค่าห้อง"
     : billMode === "pay" && payBy.method === "โอนเงิน" && !payBy.account ? "กรุณาเลือกบัญชีที่เงินโอนเข้า"
     : billMode === "pay" && payBy.method === "รูดบัตร EDC" && !payBy.account ? "กรุณาเลือกเครื่อง EDC ที่รูดบัตร"
     : billMode === "pay" && payBy.method === "บัตรเครดิต" && !payBy.account ? "กรุณาเลือกช่องทางบัตรเครดิต"
@@ -845,7 +858,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
 
       {/* ขั้นที่ 4: ใบแจ้งหนี้ของคนนี้ (ใบแรกเข้า / ใบมัดจำค่าห้อง) · ซ้าย = เลือกทีละข้อ · ขวา = สรุปยอดแบบใบเสร็จ */}
       {step === 4 && row && (() => {
-        const r = finalRow(), b = billOf(r), t = totals(b.items), vat = vatOf(b.items.filter((i) => !i.credit)).vat;
+        const r = finalRow(), b = billOf(r), t = totals(b.items), vat = netTax(b.items)?.vat ?? vatOf(b.items.filter((i) => !i.credit)).vat;
         type Mode = [BillChoice["mode"], string, string, "receipt" | "doc" | "check" | "clock"];
         const modes: Mode[] = [
           ...(canPay ? [["pay", parts > 1 && !booking ? "รับงวดที่ 1 เลย" : "รับชำระเลย", parts > 1 && !booking ? `รับ ${money(splitInstallments(t.net, parts)[0])} บาท ออกใบเสร็จงวดที่ 1` : "ออกใบเสร็จ พิมพ์ให้ลูกค้าได้ทันที", "receipt"] as Mode] : []),
@@ -854,14 +867,18 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
           // "ไม่ออกใบ" มีเฉพาะสัญญาที่ออกใบแรกเข้าไว้แล้ว (กันออกซ้ำ)
           ...(b.has ? [["none", "ไม่ต้องออกใบใหม่", `ใช้ใบแรกเข้า ${b.has} ที่ออกไว้แล้ว`, "clock"] as Mode] : []),
         ];
-        const p4 = tried ? check4() : "";
+        const p4 = tried ? check4() : "", n0 = askUnit ? 1 : 0;
         const outcome = !b.items.length || billMode === "none" ? "ยังไม่ออกใบแจ้งหนี้" : billMode === "pay" ? `รับ${payBy.method}แล้วออกใบเสร็จ` : billMode === "draft" ? `ออกใบ "${DRAFT}"` : `ออกใบแจ้งหนี้ "${UNPAID}"`;
         return (
           <div ref={step4Ref} className="bill4">
             <div className="bill4-main">
               {b.has && <FormCallout tone="warn" title={`สัญญานี้มีใบแรกเข้า ${b.has} แล้ว`}><p>ไม่ต้องออกใบใหม่ เว้นแต่ยกเลิกใบเดิมไปแล้ว · เลือก &quot;ยังไม่ออกใบแจ้งหนี้&quot; ไว้ให้</p></FormCallout>}
+              {askUnit && <section>
+                <h3 className="bill4-h"><b>1</b>บิลนี้เป็นของ</h3>
+                <UnitPick value={unit} onChange={setUnit} />
+              </section>}
               {booking ? <section>
-                <h3 className="bill4-h"><b>1</b>เลือกยอดมัดจำค่าห้อง</h3>
+                <h3 className="bill4-h"><b>{1 + n0}</b>เลือกยอดมัดจำค่าห้อง</h3>
                 <div role="radiogroup" aria-label="ยอดมัดจำค่าห้อง" className="amt-cards">
                   {bookAmts.map((n) => {
                     const on = Number(depAmt) === n;
@@ -869,20 +886,20 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
                       <button key={n} type="button" role="radio" aria-checked={on} onClick={() => setDepAmt(String(n))} className={`amt-card ${on ? "is-on" : ""}`}>
                         <span className="amt-check" aria-hidden="true">{on && <Icon name="check" className="h-4 w-4" />}</span>
                         <span className="amt-num">{n.toLocaleString()}<small>บาท</small></span>
-                        <span className="amt-sub">มัดจำค่าห้องพัก</span>
+                        <span className="amt-sub">รวม VAT {DEFAULT_VAT}% แล้ว · ก่อน VAT {money(baseOfIncl(n, DEFAULT_VAT))}</span>
                       </button>
                     );
                   })}
                 </div>
               </section> : <section>
-                <h3 className="bill4-h"><b>1</b>รายการในใบแจ้งหนี้แรกเข้า</h3>
+                <h3 className="bill4-h"><b>{1 + n0}</b>รายการในใบแจ้งหนี้แรกเข้า</h3>
                 {b.items.length ? <ul className="bill4-lines">
-                  {b.items.map((i, k) => <li key={k} className={i.credit ? "is-credit" : ""}><span>{i.desc}{i.vat ? <small> · VAT {i.vat}%</small> : null}{!i.credit && i.qty !== 1 ? <small> × {i.qty}</small> : null}</span><b>{i.credit ? `-${money(lineAmount(i))}` : money(lineNet(i))}</b></li>)}
+                  {b.items.map((i, k) => <li key={k} className={i.credit ? "is-credit" : ""}><span>{i.desc}{i.vat ? <small>{i.credit ? " · รวม VAT ที่ออกใบกำกับแล้ว" : ` · VAT ${i.vat}%`}</small> : null}{!i.credit && i.qty !== 1 ? <small> × {i.qty}</small> : null}</span><b>{i.credit ? `-${money(lineAmount(i))}` : money(lineNet(i))}</b></li>)}
                 </ul> : <p className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-600">สัญญานี้ยังไม่มีค่าบริการ · ไม่มีใบแจ้งหนี้ให้ออก</p>}
                 <p className="field-hint mt-2">แก้รายการ ยอดล่วงหน้า เงินประกัน หรือหักมัดจำห้อง ได้ที่ขั้นที่ 2 ค่าใช้จ่าย</p>
               </section>}
               {b.items.length > 0 && <section>
-                <h3 className="bill4-h"><b>2</b>รับเงินอย่างไร</h3>
+                <h3 className="bill4-h"><b>{2 + n0}</b>รับเงินอย่างไร</h3>
                 <div role="radiogroup" aria-label="วิธีออกใบแจ้งหนี้" className={`opt-cards ${modes.length > 3 ? "is-2" : ""}`}>
                   {modes.map(([k, t2, sub, icon]) => (
                     <button key={k} type="button" role="radio" aria-checked={billMode === k} onClick={() => setBillMode(k)} className={`opt-card ${billMode === k ? "is-on" : ""}`}>
@@ -894,7 +911,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
                 </div>
               </section>}
               {billMode === "pay" && b.items.length > 0 && <section>
-                <h3 className="bill4-h"><b>3</b>ช่องทางชำระ</h3>
+                <h3 className="bill4-h"><b>{3 + n0}</b>ช่องทางชำระ</h3>
                 <div role="radiogroup" aria-label="ช่องทางชำระ" className="pay-cards">
                   {PAY_METHODS.map((m) => (
                     <button key={m} type="button" role="radio" aria-checked={payBy.method === m} onClick={() => setPayBy({ ...payBy, method: m, account: m === payBy.method ? payBy.account : "" })} className={`pay-card ${payBy.method === m ? "is-on" : ""}`}>
@@ -918,10 +935,12 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
                 <div><dt>ผู้รับบริการ</dt><dd>{finalName}</dd></div>
                 <div><dt>ผู้ว่าจ้าง</dt><dd>{r[3]}</dd></div>
                 <div><dt>สาขา</dt><dd>{r[1]}</dd></div>
+                {askUnit && <div><dt>บิลของ</dt><dd>{unit ? `${unit} ${unitName(unit)}` : "ยังไม่ติ๊ก"}</dd></div>}
                 <div><dt>ห้อง</dt><dd>{chosen === NO_ROOM ? "ยังไม่เลือก" : chosen}</dd></div>
                 <div><dt>{booking ? "เข้าพัก" : "เริ่มสัญญา"}</dt><dd>{start ? docDate(start) : "ยังไม่กำหนด"}</dd></div>
               </dl>
               <div className="bill4-total">
+                {vat > 0 && booking && <p><span>มูลค่าก่อน VAT</span><span>{money(t.net - vat)}</span></p>}
                 {vat > 0 && <p><span>ภาษีมูลค่าเพิ่ม (VAT)</span><span>{money(vat)}</span></p>}
                 <p className="is-big"><span>ยอดที่ต้องชำระ</span><b>{money(t.net)}</b></p>
                 {!booking && parts > 1 && t.net > 0 && <ol className="bill4-parts">{splitInstallments(t.net, parts).map((x, k) => <li key={k}><span>งวดที่ {k + 1}</span><span>{money(x)}</span></li>)}</ol>}
@@ -1108,7 +1127,7 @@ export function Contracts() {
     if (photos.employer || photos.resident || oldId) uploadIdCards(id, { ...(photos.employer ? { employer: photos.employer } : {}), ...(photos.resident ? { resident: photos.resident } : {}), ...(oldId ? { copyFrom: oldId } : {}) });
     if (renew !== null) { const old = rows[renew]; update(renew, old.map((x, k) => (k === 5 ? "สิ้นสุดสัญญา" : x))); setDoc({ kind: "renew", before: old, after: r }); }
     // ใบแจ้งหนี้จากขั้นที่ 4 (ใบแรกเข้า / ใบมัดจำค่าห้อง) · ตรวจรายการในฟอร์มแล้ว จึงออกเป็นค้างชำระได้เลย
-    const inv: Invoice | null = bill.mode !== "none" && bill.items.length ? { id: newId(), date: todayIso(), who: r[2], hn: j >= 0 ? res.rows[j][6] ?? "" : "", payer: r[3], address: r[10] ?? "", kind: BILL_KINDS[0], contract: r[0], items: JSON.stringify(bill.items), ...totals(bill.items), status: bill.mode === "draft" ? DRAFT : UNPAID, note: bill.note } : null;
+    const inv: Invoice | null = bill.mode !== "none" && bill.items.length ? { id: newId(), date: todayIso(), who: r[2], hn: j >= 0 ? res.rows[j][6] ?? "" : "", payer: r[3], address: r[10] ?? "", kind: BILL_KINDS[0], contract: r[0], items: JSON.stringify(bill.items), ...totals(bill.items), status: bill.mode === "draft" ? DRAFT : UNPAID, note: bill.note, unit: contractMeta(r).unit } : null;
     if (inv) setInvoices([inv, ...invoices]);
     if (inv && bill.mode === "pay" && bill.pay) payNow(inv, bill.pay, bill.booking);
     if (fromQuote) { const k = quotes.ids.indexOf(fromQuote.quoteId); if (k >= 0) quotes.update(k, quotes.rows[k].map((x, n) => (n === 12 ? `เปิดสัญญาแล้ว ${docDate(todayIso())}` : x))); setFromQuote(null); }
@@ -1186,7 +1205,7 @@ export function Contracts() {
    */
   const repriceRoom = (i: number) => {
     const c = rows[i], part = roomShareOf(Number(String(c[4] ?? "").replace(/,/g, "")) || 0), x = splitOldRoom(c, part);
-    const open = invoices.filter((v) => v.contract === c[0] && (v.status === UNPAID || v.status === DRAFT) && !(v.paid ?? 0) && parseItems(v.items).some((l) => l.vat && !l.credit));
+    const open = invoices.filter((v) => v.contract === c[0] && (v.status === UNPAID || v.status === DRAFT) && !(v.paid ?? 0) && !isBookingItems(parseItems(v.items)) && parseItems(v.items).some((l) => l.vat && !l.credit));
     const paidN = invoices.filter((v) => v.contract === c[0] && (v.paid ?? 0) > 0).length;
     const vat = Math.round((x.part - baseOfIncl(x.part, x.rate)) * 100) / 100;
     confirm({
@@ -1333,6 +1352,7 @@ export function Contracts() {
       initial={renew !== null ? rows[renew] : done ?? fromQuote?.prefill} fromQuote={fromQuote && !done ? fromQuote.quoteNo : undefined}
       completing={!!done} paidDeposit={done ? bookingPaid(done, invoices) : 0} bookedDeposit={done ? Number(String(done[27] ?? "").replace(/,/g, "")) || 0 : 0}
       canPay={can(user, "billing")} billPreview={billPreview}
+      unit0={(() => { const c = renew !== null ? rows[renew] : done; return c && needsUnit(c[1]) ? lastUnit(invoices, c[0], contractMeta(c).unit) : ""; })()}
       onClose={() => { setCreating(false); setRenew(null); setComplete(null); setFromQuote(null); }} onSave={create}
       onRenew={(c) => { const i = contractIndex(c); if (i < 0) return; setCreating(false); setComplete(null); setFromQuote(null); setRenew(i); window.scrollTo(0, 0); }}
       onView={(c) => { const i = contractIndex(c); if (i < 0) return; setCreating(false); setRenew(null); setComplete(null); setFromQuote(null); setDlg({ mode: "view", i }); }} />;

@@ -132,7 +132,8 @@ export function Deposits() {
     return { r, parts, amt: sel ? own?.amt ?? 0 : r2(r.cash + r.credit + r.transfer) };
   }).filter((x) => x.amt > 0);
   const qq = q.trim().toLowerCase();
-  const listed = qq ? shown.filter(({ r }) => [r.who, r.receiptNo, r.no, r.transferRef, r.branch, r.cashier].some((v) => (v || "").toLowerCase().includes(qq))) : shown;
+  /** ล่าสุดขึ้นก่อน (server ส่งเรียงเก่า → ใหม่ · ไฟล์ CSV คงเรียงเก่า → ใหม่ ไว้เทียบรายการเดินบัญชี) */
+  const listed = [...(qq ? shown.filter(({ r }) => [r.who, r.receiptNo, r.no, r.transferRef, r.branch, r.cashier].some((v) => (v || "").toLowerCase().includes(qq))) : shown)].reverse();
   // เป็นค่าอะไร (แบ่งตามสัดส่วนของช่องทางที่เลือก · ภาษีหัก ณ ที่จ่ายไม่แยกค่า)
   const mix = new Map<string, number>();
   if (!sel || sel.kind !== "wht") for (const x of shown) {
@@ -204,7 +205,7 @@ export function Deposits() {
         <section className="card dp-card" aria-labelledby="dp-list-h">
           <h3 id="dp-list-h">รายการรับเงิน</h3>
           <div className="dp-list-bar">
-            <p className="field-hint">{sel ? `เฉพาะ${sel.label} · ` : "ทุกช่องทาง · "}{qq ? `พบ ${listed.length} จาก ${shown.length}` : shown.length} รายการ · เรียงตามวันและเวลาที่รับเงิน</p>
+            <p className="field-hint">{sel ? `เฉพาะ${sel.label} · ` : "ทุกช่องทาง · "}{qq ? `พบ ${listed.length} จาก ${shown.length}` : shown.length} รายการ · รับเงินล่าสุดขึ้นก่อน</p>
             <label className="dp-search"><span className="sr-only">ค้นหาในรายการรับเงิน</span><input id="dp-q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นหาชื่อ เลขใบเสร็จ เลขอ้างอิง…" /></label>
           </div>
           <div className="dd-table dp-table"><table>

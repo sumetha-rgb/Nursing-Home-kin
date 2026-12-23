@@ -54,7 +54,7 @@ const SPECS: Record<string, Omit<Spec, "scope">> = {
       c("total", "num", "total"), c("discount", "num", "discount"), c("net", "num", "net"), c("status", "text", "status"),
       ro("pay_cash", "cash", "num"), ro("pay_credit", "credit", "num"), ro("pay_transfer", "transfer", "num"), ro("paid_date", "paidDate", "date"),
       ro("cashier", "cashier"), c("note", "text", "note"), ro("has_slip", "slip", "bool"), ro("paid_total", "paid", "num"),
-      c("payer_tax_id", "text", "payerTaxId"), c("payer_branch", "text", "payerBranch"), ro("ref_no", "ref"),
+      c("payer_tax_id", "text", "payerTaxId"), c("payer_branch", "text", "payerBranch"), ro("ref_no", "ref"), ro("branch_name", "branch"),
     ],
   },
   rooms: { table: "rooms", kind: "rows", branchCol: "branch_name", cols: [c("room_no"), c("branch_name"), c("room_type"), c("capacity", "int"), c("monthly_rate", "money"), c("status"), c("note"), c("floor")] },

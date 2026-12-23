@@ -2,7 +2,7 @@
 /** ฟังก์ชันใบแจ้งหนี้ที่หน้าอื่นใช้ร่วม (สัญญา ประวัติผู้ป่วย รายงาน) · แยกจาก Billing.tsx (2 ธ.ค. 2569) ให้หน้าเหล่านั้นไม่ต้องโหลดโค้ดหน้าใบแจ้งหนี้ทั้งหมด */
 import { useState } from "react";
 import { Branch } from "../billing/BillDoc";
-import { baseOfIncl, BILL_KINDS, contractMeta, inclOf, BillItem, Invoice, isOpen, lineAmount, money, PAID, parseItems, todayIso, totals, lineNet, VOID, contractMonthLines, isRoomLine, isCN, hasExtraMonthLines, prepaidMonthsOf, roomOnlyPrepay } from "@/lib/billing";
+import { baseOfIncl, BILL_KINDS, isBookingItems, contractMeta, inclOf, BillItem, Invoice, isOpen, lineAmount, money, PAID, parseItems, todayIso, totals, lineNet, VOID, contractMonthLines, isRoomLine, isCN, hasExtraMonthLines, prepaidMonthsOf, roomOnlyPrepay } from "@/lib/billing";
 import { useCrud } from "@/lib/store";
 import { lineCode, pickName, rateCode, rateText, searchPrices } from "@/lib/priceList";
 import { usePriceList } from "@/lib/usePrices";
@@ -60,7 +60,7 @@ export const kindShort = (k: string) => (k === "ค่าบริการร�
  *  ยอด "ชำระล่วงหน้า" ใช้เมื่อสัญญาไม่มีรายการค่าบริการเลย
  */
 export function contractStartLines(r: string[], prior: Invoice[] = []): BillItem[] {
-  const prepaid = val(r[18]), deposit = val(r[19]), dep = roomDepositDue(r, prior);
+  const prepaid = val(r[18]), deposit = val(r[19]), dep = roomDepositDue(r, prior), depVat = dep ? depositVatRate(r, prior) : 0;
   const months = prepaidMonths(r), pct = Math.min(100, Math.max(0, Math.floor(contractMeta(r).prepaidPct ?? 0)));
   // สัญญาใหม่: ล่วงหน้าเฉพาะค่าห้องและค่าบริการทางการแพทย์ · บริการเพิ่มเติมเก็บเดือนแรก (เดือนถัดไปออกใบรายเดือน)
   const roomOnly = roomOnlyPrepay(r);
@@ -108,7 +108,8 @@ export function contractStartLines(r: string[], prior: Invoice[] = []): BillItem
     ...service,
     ...(deposit ? [{ desc: "เงินประกัน", qty: 1, price: deposit, discount: 0, code: "DP-01" }] : []),
     // มัดจำห้องที่จ่ายตอนจอง = เงินที่รับไว้แล้ว หักหลังรวม VAT (VAT ค่าห้องคิดจากราคาเต็ม)
-    ...(dep ? [{ desc: ROOM_DEP_DESC, qty: 1, price: dep, discount: 0, credit: true, code: "AD-01" }] : []),
+    //  ใบมัดจำที่มี VAT: ใส่อัตราไว้ที่บรรทัดหัก = VAT ส่วนนี้ออกใบกำกับไปแล้ว ไม่คิดซ้ำ (lib/billing taxedCredit)
+    ...(dep ? [{ desc: ROOM_DEP_DESC, qty: 1, price: dep, discount: 0, credit: true, code: "AD-01", ...(depVat ? { vat: depVat } : {}) }] : []),
   ];
 }
 const ROOM_DEP_DESC = "หัก มัดจำห้องพักที่ชำระตอนจอง";
@@ -124,6 +125,13 @@ export function roomDepositDue(r: string[], prior: Invoice[] = []) {
   return used ? 0 : dep;
 }
 
+/** อัตรา VAT ในใบมัดจำห้องที่รับไว้ (ใบล่าสุดที่ชำระแล้วของสัญญานี้ หรือของคนนี้) · 0 = ใบมัดจำแบบเดิมไม่มี VAT */
+export function depositVatRate(r: string[], prior: Invoice[]) {
+  const mine = prior.filter((x) => x.status === PAID && isBookingInvoice(parseItems(x.items))).sort((a, b) => b.date.localeCompare(a.date));
+  const inv = (r[0] ? mine.find((x) => x.contract === r[0]) : undefined) ?? mine.find((x) => x.who === r[2]);
+  return inv ? parseItems(inv.items).find((i) => i.vat && !i.credit)?.vat ?? 0 : 0;
+}
+
 /** ใบแรกเข้าของสัญญา (ออกจาก contractStartLines): ประเภทมัดจำ/แรกเข้า หรือมีเงินประกัน ค่าบริการล่วงหน้า หักมัดจำห้องตอนจอง */
 export function isStartInvoice(x: Invoice, items?: BillItem[]) {
   const its = items ?? parseItems(x.items);
@@ -134,7 +142,7 @@ export function isStartInvoice(x: Invoice, items?: BillItem[]) {
   return its.some((i) => { const d = i.desc.trim(); return (!i.credit && lineCode(i) === "DP-01") || d === ROOM_DEP_DESC || /\(ล่วงหน้า \d+ เดือน\)$|^ชำระค่าบริการล่วงหน้า/.test(d); });
 }
 /** ใบมัดจำค่าห้องตอนจอง: ทุกบรรทัดเป็นมัดจำห้องพัก (DP-02) */
-export const isBookingInvoice = (items: BillItem[]) => { const sale = items.filter((i) => !i.credit && i.desc.trim()); return sale.length > 0 && sale.every((i) => lineCode(i) === "DP-02"); };
+export const isBookingInvoice = isBookingItems;
 /** ยอดมัดจำห้องที่รับชำระแล้วของสัญญา (ใบมัดจำตอนจองที่ชำระครบ) · ใช้หักในใบแรกเข้าตอนเปิดสัญญาเต็ม */
 export function bookingPaid(c: string[], invoices: Invoice[]) {
   return invoices.filter((x) => x.status === PAID && (c[0] ? x.contract === c[0] : x.who === c[2]) && isBookingInvoice(parseItems(x.items)))

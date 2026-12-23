@@ -330,10 +330,12 @@ type CsvAsk = (name: string, columns: string[], rows: string[][]) => Promise<Csv
 let csvAsk: CsvAsk | null = null;
 export const setCsvAsk = (f: CsvAsk | null) => { csvAsk = f; };
 
-/** ส่งออก CSV · ไฟล์ที่มีคอลัมน์ "สาขา" และข้อมูลมากกว่าหนึ่งบริษัท จะถามก่อนว่าเอาบริษัทไหน (ถ้าหน้านั้นติดตั้งตัวถามไว้) */
-export function downloadCsv(name: string, columns: string[], rows: string[][]) {
-  if (!csvAsk || !columns.includes("สาขา") || !rows.length) return writeCsv(name, columns, rows);
-  csvAsk(name, columns, rows).then((r) => { if (r) writeCsv(name + r.suffix, columns, r.rows); }, () => writeCsv(name, columns, rows));
+/** ส่งออก CSV · ไฟล์ที่มีคอลัมน์ "สาขา" และข้อมูลมากกว่าหนึ่งบริษัท จะถามก่อนว่าเอาบริษัทไหน (ถ้าหน้านั้นติดตั้งตัวถามไว้)
+ *  foot = แถวสรุปท้ายไฟล์ คิดจากแถวที่ส่งออกจริง (หลังเลือกบริษัทแล้ว) */
+export function downloadCsv(name: string, columns: string[], rows: string[][], foot?: (rows: string[][]) => string[]) {
+  const write = (n: string, l: string[][]) => writeCsv(n, columns, foot && l.length ? [...l, foot(l)] : l);
+  if (!csvAsk || !columns.includes("สาขา") || !rows.length) return write(name, rows);
+  csvAsk(name, columns, rows).then((r) => { if (r) write(name + r.suffix, r.rows); }, () => write(name, rows));
 }
 
 function writeCsv(name: string, columns: string[], rows: string[][]) {

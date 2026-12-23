@@ -5,7 +5,7 @@ import { useEffect, useSyncExternalStore } from "react";
  * บริษัท (นิติบุคคล) ที่สาขาสังกัด · หน้า "บริษัทและสาขา" (components/views/Admin Branches) · 15 ธ.ค. 2569
  *  เก็บใน doc_settings คีย์ companies = Company[] (ไม่ต้องสร้างตารางใหม่) · แก้ได้เฉพาะผู้บริหาร (server บังคับ)
  *  สาขาผูกกับบริษัทด้วยชื่อเต็มของบริษัท = ช่อง "นิติบุคคล" ของสาขา (legal_entity) ตามเดิม
- *  เพราะใบแจ้งหนี้ ใบเสร็จ เลขใบเสร็จ (KN/KO) และ KIN Account อ่านบริษัทจากช่องนี้อยู่แล้ว
+ *  เพราะใบแจ้งหนี้ ใบเสร็จ และ KIN Account อ่านบริษัทจากช่องนี้อยู่แล้ว
  *  รหัส: บริษัท CO-01, CO-02 … ระบบรันให้ · สาขา = รหัสบริษัท + ลำดับ 3 หลัก เช่น CO-01-001
  */
 export type Company = { id: string; name: string; short: string; taxId: string; phone: string; address: string; note: string };

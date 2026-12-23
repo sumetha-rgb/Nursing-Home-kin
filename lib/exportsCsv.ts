@@ -3,7 +3,7 @@
  * ตัวสร้างไฟล์ CSV ที่ใช้ร่วมกันระหว่างปุ่มส่งออกในแต่ละหน้า และหน้า "ส่งออกข้อมูล" (components/views/Exports)
  *  ทุกฟังก์ชันรับข้อมูลที่กรองช่วงวันที่/สาขาแล้ว · คืนจำนวนแถวที่ส่งออก
  */
-import { balanceOf, BILL_GROUPS, creditOf, csvDate, groupOf, inclNet, Invoice, isOpen, lineSign, money, parseItems, payOrder, payTake, signedNet, todayIso, vatOf, VOID } from "./billing";
+import { balanceOf, BILL_GROUPS, creditOf, csvDate, groupOf, inclNet, Invoice, isOpen, lineSign, money, parseItems, payOrder, payTake, signedNet, taxedCredit, todayIso, vatOf, VOID } from "./billing";
 import { lineTotal } from "./billingExport";
 import { classify, DP_NAME, SALE_CATS, saleLines } from "./salesCategory";
 import { lineCode, PriceItem } from "./priceList";
@@ -17,7 +17,7 @@ import { allocate, payMethodOf } from "./servicePeriod";
  */
 export function serviceLinesRows(list: Invoice[], contracts: string[][], from = "", to = "") {
   const inR = (d: string) => !from || (d >= from && d <= to);
-  // t = ลำดับในใบ: 0 มี VAT · 1 ไม่มี VAT · 2 หักเงินที่รับไว้แล้ว (ไม่เข้าคอลัมน์ภาษี เหมือนท้ายใบเสร็จ)
+  // t = ลำดับในใบ: 0 มี VAT · 1 ไม่มี VAT · 2 หักเงินที่รับไว้แล้ว (ไม่เข้าคอลัมน์ภาษี เหมือนท้ายใบเสร็จ · มัดจำที่ออกใบกำกับแล้ว = ติดลบในคอลัมน์ภาษี ไม่นับ VAT ซ้ำ)
   const out: { who: string; hn: string; date: string; no: string; k: number; t: number; x: Invoice; cells: string[]; alloc: number }[] = [];
   for (const x of list) {
     // ชำระแล้ว/ค้างของแต่ละรายการ: เงินที่รับทั้งหมด (รวมเงินที่หักไว้ในใบ) ตัดรายการที่มี VAT ก่อน แล้วค่อยไม่มี VAT (lib/billing payTake)
@@ -26,11 +26,11 @@ export function serviceLinesRows(list: Invoice[], contracts: string[][], from = 
     const inclK = new Map(payOrder(its).map((l) => [l.k, l.incl]));
     // ยอดแยกภาษีเรียงเหมือนท้ายใบเสร็จ: มูลค่าที่มี VAT (ก่อน VAT) · VAT · มูลค่าที่ไม่มี VAT · รวม (รวม VAT)
     const base = (k: number, code: string, desc: string, grp: string, qty: number, incl: number, vat: number, p: { from: string; to: string } | null, days: number, inDays: number, alloc: number, vatAlloc: number, credit = false) => {
-      const t = credit ? 2 : vat ? 0 : 1;
+      const t = credit ? 2 : vat ? 0 : 1, tx = t === 0 || (credit && !!vat);
       out.push({
         who: x.who, hn: String(x.hn ?? "").trim(), date: x.date, no: x.no ?? "", k, t, x, alloc,
         cells: [code, desc, grp, String(qty), money(incl), credit ? "หักเงินที่รับไว้แล้ว" : vat ? `มี VAT ${vat}%` : "ไม่มี VAT", p ? csvDate(p.from) : "", p ? csvDate(p.to) : "", p ? String(days) : "", p ? String(inDays) : "",
-          money(t === 0 ? Math.round((alloc - vatAlloc) * 100) / 100 : 0), money(t === 0 ? vatAlloc : 0), money(t === 1 ? alloc : 0), money(alloc),
+          money(tx ? Math.round((alloc - vatAlloc) * 100) / 100 : 0), money(tx ? vatAlloc : 0), money(t === 1 ? alloc : 0), money(alloc),
           credit ? "" : money(paidK.get(k) ?? 0), credit ? "" : money(Math.max(0, Math.round(((inclK.get(k) ?? 0) - (paidK.get(k) ?? 0)) * 100) / 100))],
       });
     };
@@ -39,7 +39,7 @@ export function serviceLinesRows(list: Invoice[], contracts: string[][], from = 
       const g = a.grp === "dep" ? "เงินประกัน / มัดจำ" : BILL_GROUPS.find(([k]) => k === a.grp)?.[1] ?? "";
       base(a.k, lineCode(a.line), a.line.desc, g, a.line.qty, a.incl, a.line.vat ?? 0, a.period, a.days, a.inDays, a.alloc, a.vatAlloc);
     }
-    if (inR(x.date.slice(0, 10))) parseItems(x.items).forEach((l, k) => { if (l.credit) { const v = -Math.round(lineSign(x) * l.qty * l.price * 100) / 100; base(k, lineCode(l), l.desc, "หักเงินที่รับไว้แล้ว", l.qty, v, 0, null, 0, 0, v, 0, true); } });
+    if (inR(x.date.slice(0, 10))) parseItems(x.items).forEach((l, k) => { if (l.credit) { const v = -Math.round(lineSign(x) * l.qty * l.price * 100) / 100; base(k, lineCode(l), l.desc, "หักเงินที่รับไว้แล้ว", l.qty, v, l.vat ?? 0, null, 0, 0, v, -lineSign(x) * taxedCredit([l]).vat, true); } });
   }
   // เรียงตาม HN (ไม่มี HN ไว้ท้าย) → ชื่อ → วันที่ออกใบ → เลขที่เอกสาร → ลำดับบรรทัด
   return out.sort((a, b) => (a.hn ? 0 : 1) - (b.hn ? 0 : 1) || a.hn.localeCompare(b.hn) || a.who.localeCompare(b.who, "th") || a.date.localeCompare(b.date) || a.no.localeCompare(b.no) || a.k - b.k);
@@ -73,12 +73,12 @@ export function invoiceDocsCsv(list: Invoice[], branchOf: (x: Invoice) => string
     const codes = sale.map((i) => { const c = lineCode(i); return c ? (i.qty !== 1 ? `${c} ×${i.qty}` : c) : ""; }).filter(Boolean).join(", ");
     return [x.no ?? "", csvDate(x.date), branchOf(x), x.who, x.hn || "", x.payer, x.ref ? `${x.kind} (อ้างอิง ${x.ref})` : x.kind, x.contract || "", codes,
       ...BILL_GROUPS.map(([k]) => grp(k)), grp("dep"),
-      money(sg * t.base), money(sg * t.vat), money(sg * t.exempt), money(sg * (t.base + t.vat + t.exempt)), money(sg * creditOf(items)), money(x.discount),
+      money(sg * t.base), money(sg * t.vat), money(sg * t.exempt), money(sg * (t.base + t.vat + t.exempt)), money(sg * creditOf(items)), money(sg * taxedCredit(items).vat), money(x.discount),
       money(signedNet(x)), money(x.paid ?? 0), x.status === VOID ? "0.00" : money(balanceOf(x)), x.paidDate ? csvDate(x.paidDate) : "", x.status];
   });
   downloadCsv(name, ["เลขที่เอกสาร", "วันที่", "สาขา", "ผู้รับบริการ", "HN", "ผู้ชำระ", "ประเภท", "สัญญา", "รหัสสินค้าในใบ",
     ...BILL_GROUPS.map(([k, th]) => (k === "room" ? `${th} (รวม VAT)` : th)), "เงินประกัน / มัดจำ",
-    "มูลค่าที่มี VAT (ก่อน VAT)", "VAT 7%", "มูลค่าที่ไม่มี VAT", "รวมทั้งสิ้น (รวม VAT)", "หักเงินที่รับไว้แล้ว", "ส่วนลด (ก่อน VAT)",
+    "มูลค่าที่มี VAT (ก่อน VAT)", "VAT 7%", "มูลค่าที่ไม่มี VAT", "รวมทั้งสิ้น (รวม VAT)", "หักเงินที่รับไว้แล้ว", "VAT ในยอดหัก (ออกใบกำกับตอนรับมัดจำแล้ว)", "ส่วนลด (ก่อน VAT)",
     "ยอดสุทธิ", "ชำระแล้ว", "คงเหลือ", "วันที่รับชำระ", "สถานะ"], rows);
   return rows.length;
 }

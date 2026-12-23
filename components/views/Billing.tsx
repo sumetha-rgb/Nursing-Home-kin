@@ -4,7 +4,7 @@ import CsvIcon from "@/components/CsvIcon";
 import Icon from "../Icon";
 import PhotoPicker from "../PhotoPicker";
 import BillDoc, { Branch, DocFormat } from "../billing/BillDoc";
-import { balanceOf, baseOfIncl, BILL_KINDS, creditOf, installmentsOf, splitInstallments, grandOf, BillItem, docDate, Invoice, isOpen, lineAmount, lineDiscount, money, PAID, PARTIAL, parseItems, Payment, todayIso, totals, UNPAID, DEFAULT_VAT, contractVat, DRAFT, lineNet, vatOf, VOID, contractMonthLines, invoiceBranch, isRoomLine, isCN, CN_KIND, CN_REFUND, validTaxId, cycleMonthLines, roomOnlyPrepay, isRoomFeeLine } from "@/lib/billing";
+import { balanceOf, contractMeta, baseOfIncl, BILL_KINDS, netTax, creditOf, installmentsOf, splitInstallments, grandOf, BillItem, docDate, Invoice, isOpen, lineAmount, lineDiscount, money, PAID, PARTIAL, parseItems, Payment, todayIso, totals, UNPAID, DEFAULT_VAT, contractVat, DRAFT, lineNet, vatOf, VOID, contractMonthLines, invoiceBranch, isRoomLine, isCN, CN_KIND, CN_REFUND, validTaxId, cycleMonthLines, roomOnlyPrepay, isRoomFeeLine } from "@/lib/billing";
 import { cycleDue, cycleNote, DUE_AHEAD, invoicePeriod, nextCycle, periodText, roomPaidUntil, thDateText } from "@/lib/servicePeriod";
 import { CONTRACTS, RESIDENTS } from "@/lib/mock";
 import { newId, useCrud, useRecords, refreshData } from "@/lib/store";
@@ -27,6 +27,8 @@ import { ResidentPicker } from "../SearchSelect";
 import { courseOpt, fillFromCourse, physioCourses, roomPartByCode, rooms as priceRooms } from "@/lib/priceList";
 import { courseLifeMonths } from "@/lib/physio";
 import PickList from "../PickList";
+import { UnitPick } from "../billing/UnitPick";
+import { codeOfDocNo, isBillUnit, lastUnit, LP71_UNITS, needsUnit } from "@/lib/billCodes";
 import { ServicePicker } from "../ServicePicker";
 import { refreshTaxInfo, saveTaxInfo } from "@/lib/taxInfo";
 import { freshInvoices, blankItem, LineDesc, num, val, overdueDays, kindShort, contractStartLines, isStartInvoice, hasMonthLine, contractBilledFor, contractInvoiceFor, contractStartIso, contractMonthTotal, contractStartNote, useBranchInfo } from "./billingShared";
@@ -43,6 +45,8 @@ export function Billing() {
   const branchInfo = useBranchInfo();
   const { confirm, toast } = useApp();
   const [tab, setTab] = useState("ทั้งหมด");
+  /** ลาดพร้าว 71: ดูเฉพาะบิลของหน่วย 001 / 002 ("" = ทั้งหมด) */
+  const [unitTab, setUnitTab] = useState("");
   const [form, setForm] = useState<Invoice | null>(null);
   const [lines, setLines] = useState<BillItem[]>([blankItem()]);
   /** อัตรา VAT ของใบที่กำลังออก (%) · ใช้กับบรรทัดที่ติ๊ก VAT */
@@ -96,9 +100,11 @@ export function Billing() {
   /** ส่งออก CSV แยกค้างชำระ / ชำระครบ ตามช่วงวัน (components/billing/StatusExport) */
   const [exp, setExp] = useState(false);
 
-  const shown = list.filter((x) => tab === "ทั้งหมด" || (tab === CN_KIND ? isCN(x) : tab === UNPAID ? isOpen(x) : x.status === tab));
+  const unitBills = LP71_UNITS.map((u) => ({ ...u, n: list.filter((x) => codeOfDocNo(x.no) === u.code).length }));
+  const byUnit = unitTab ? list.filter((x) => codeOfDocNo(x.no) === unitTab) : list;
+  const shown = byUnit.filter((x) => tab === "ทั้งหมด" || (tab === CN_KIND ? isCN(x) : tab === UNPAID ? isOpen(x) : x.status === tab));
   const month = todayIso().slice(0, 7);
-  const unpaid = list.filter(isOpen);
+  const unpaid = byUnit.filter(isOpen);
   // รับชำระเดือนนี้ = ยอดเงินที่รับจริงในเดือนนี้ รวมจากการรับเงินแต่ละงวด (วันที่รับของงวดนั้น)
   //  ยังโหลดยอดรายงวดไม่ได้: ประมาณจากยอดชำระสะสมของใบที่รับล่าสุดเดือนนี้ (แบบเดิม)
   const paidDays = usePaidDays(`${month}-01`, meta.loaded ? list.reduce((n, x) => n + (x.paid ?? 0), 0) : undefined);
@@ -108,13 +114,20 @@ export function Billing() {
   /** ครบรอบบิล: สัญญาใช้งานอยู่ที่รอบถัดไป (นับตามวันเริ่มสัญญาและเดือนที่ชำระล่วงหน้าแล้ว) เริ่มแล้วหรือจะเริ่มภายใน 7 วัน · ตัวเดียวกับแถบต้องจัดการ */
   const due = useMemo(() => con.rows.map((c, i) => ({ c, id: con.ids[i], next: c[5] === "ใช้งานอยู่" ? nextCycle(c, list) : null }))
     .filter((d): d is { c: string[]; id: string; next: string } => cycleDue(d.next)).sort((a, b) => a.next.localeCompare(b.next)), [con.rows, con.ids, list]);
-  const makeDue = () => confirm({
+  /** หน่วยของสัญญาลาดพร้าว 71 (บิลล่าสุด → ที่ติ๊กตอนเปิดสัญญา) · สาขาอื่น = "" */
+  const unitOf = (c?: string[]) => (c && needsUnit(c[1]) ? lastUnit(list, c[0], contractMeta(c).unit) : "");
+  /** ก่อนสร้างใบรอบนี้: สัญญาลาดพร้าว 71 ที่ยังไม่เคยระบุหน่วย ให้ติ๊กก่อน (ครั้งแรกครั้งเดียว เดือนถัดไประบบจำจากบิล) · คีย์ = id สัญญา */
+  const [unitAsk, setUnitAsk] = useState<Record<string, string> | null>(null);
+  const [unitTried, setUnitTried] = useState(false);
+  const noUnit = due.filter(({ c }) => needsUnit(c[1]) && !unitOf(c));
+  const askUnits = () => { if (noUnit.length) { setUnitTried(false); setUnitAsk({}); } else makeDue({}); };
+  const makeDue = (picked: Record<string, string>) => confirm({
     title: "สร้างใบค่าบริการเดือนนี้", okLabel: `สร้าง ${due.length} ใบ`,
     message: `สร้างใบแจ้งหนี้ค่าบริการรายเดือนตามสัญญา ${due.length} ใบ เป็นสถานะ "${DRAFT}" · ตรวจรายการแต่ละใบ (เช่น ค่ายา เวชภัณฑ์เพิ่ม) แล้วกด ยืนยันยอด ก่อนรับชำระ`,
     onOk: () => {
-      const made = due.map(({ c, next }) => {
+      const made = due.map(({ c, id, next }) => {
         const items = cycleMonthLines(c, next, roomPaidUntil(c)), p = res.rows.find((r) => r[0] === c[2] && r[3] === c[1]);
-        return { id: newId(), date: todayIso(), who: c[2], hn: p?.[6] ?? "", payer: c[3] ?? "", address: c[10] ?? "", kind: BILL_KINDS[1], contract: c[0], items: JSON.stringify(items), ...totals(items), status: DRAFT, note: cycleNote(next) };
+        return { id: newId(), date: todayIso(), who: c[2], hn: p?.[6] ?? "", payer: c[3] ?? "", address: c[10] ?? "", kind: BILL_KINDS[1], contract: c[0], items: JSON.stringify(items), ...totals(items), status: DRAFT, note: cycleNote(next), unit: picked[id] || unitOf(c) || undefined };
       }).filter((x) => x.net > 0);
       if (!made.length) return toast("สัญญาที่ครบรอบไม่มีรายการค่าบริการ");
       setList([...made, ...list]); setTab(DRAFT);
@@ -164,6 +177,9 @@ export function Billing() {
     })();
   }, [billFor, con.ids, con.rows, res.rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ลาดพร้าว 71: ติ๊กหน่วยให้ล่วงหน้าตามสัญญา/บิลล่าสุดของคนที่เลือก · เปลี่ยนคน = ตั้งใหม่
+  const formBranch = form?.who ? invBranch(form) : "";
+  const formUnit = form?.unit ?? unitOf(form?.contract ? con.rows.find((c) => c[0] === form.contract) : undefined);
   const startNew = () => {
     setForm({ id: newId(), date: todayIso(), who: "", hn: "", payer: "", address: "", kind: BILL_KINDS[1], contract: "", items: "[]", total: 0, discount: 0, net: 0, status: UNPAID, note: "" });
     setLines([blankItem()]); setVatRate(DEFAULT_VAT);
@@ -193,7 +209,7 @@ export function Billing() {
     if (!form) return;
     loadUnbilled(name);
     const r = residentOf(name), c = contractOf(name);
-    setForm({ ...form, who: name, hn: r?.[6] ?? "", payer: c?.[3] ?? form.payer, address: c?.[10] ?? form.address, contract: c?.[0] ?? "" });
+    setForm({ ...form, who: name, hn: r?.[6] ?? "", payer: c?.[3] ?? form.payer, address: c?.[10] ?? form.address, contract: c?.[0] ?? "", unit: undefined });
     if (c && lines.length === 1 && !lines[0].desc && form.kind === BILL_KINDS[1]) { const m = cycleMonthLines(c, nextCycle(c, list), roomPaidUntil(c)); if (m.length) setLines(m); }
   };
   // ขายคอร์สกายภาพจากหน้าใบแจ้งหนี้และใบเสร็จ: สร้างคอร์ส (นักกายภาพตัดครั้งที่แท็บกายภาพ) แล้วเปิดใบแจ้งหนี้ที่ใส่คอร์สไว้ให้
@@ -239,11 +255,12 @@ export function Billing() {
     openCourseBill(k, courseFor.courseId, courseFor.name, courseFor.total, courseFor.price);
   }, [courseFor, res.loaded, con.loaded, res.ids]); // eslint-disable-line react-hooks/exhaustive-deps
   const sum = totals(lines.filter((l) => l.desc.trim()));
-  const vatSum = vatOf(lines.filter((l) => l.desc.trim()));
+  const vatSum = vatOf(lines.filter((l) => l.desc.trim())), taxLeft = netTax(lines.filter((l) => l.desc.trim()));
   const saveNew = async () => {
     if (!form) return;
     const items = lines.filter((l) => l.desc.trim());
     if (!form.who) return toast("กรุณาเลือกผู้รับบริการ");
+    if (needsUnit(formBranch) && !isBillUnit(formUnit)) return toast("กรุณาติ๊กว่าบิลนี้เป็นของ 001 KIN Rehab หรือ 002 KIN Nursing Home");
     if (!form.payer.trim()) return toast("กรุณากรอกชื่อผู้ชำระ");
     if (form.payerTaxId?.replace(/\D/g, "") && !validTaxId(form.payerTaxId)) return toast("เลขผู้เสียภาษีของผู้ชำระไม่ถูกต้อง · ตรวจว่าครบ 13 หลัก");
     if (!items.length) return toast("กรุณาเพิ่มรายการอย่างน้อย 1 รายการ");
@@ -256,7 +273,7 @@ export function Billing() {
       const had = fresh.find((x) => x.id !== form.id && x.contract === form.contract && x.status !== VOID && !isCN(x) && isStartInvoice(x));
       if (had) return toast(`สัญญา ${form.contract} มีใบแรกเข้าแล้ว (${had.no ?? "กำลังออกเลข"}) · ออกซ้ำไม่ได้ · ถ้าจะเรียกเก็บรอบถัดไป ให้ออกใบค่าบริการรายเดือน`);
     }
-    setList([{ ...form, items: JSON.stringify(items), ...totals(items) }, ...list]);
+    setList([{ ...form, unit: needsUnit(formBranch) ? formUnit : undefined, items: JSON.stringify(items), ...totals(items) }, ...list]);
     // เวชภัณฑ์ที่ดึงเข้าใบนี้: ทำเครื่องหมายว่าเรียกเก็บแล้ว (ไม่ดึงซ้ำในใบถัดไป)
     if (pulled.length) fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "supply_bill", ids: pulled.filter((id) => { const x = unbilled.find((y) => y.id === id); return x && !x.course && !x.med && !x.session; }), noteIds: pulled.filter((id) => unbilled.find((x) => x.id === id)?.session), medIds: pulled.filter((id) => unbilled.find((x) => x.id === id)?.med), courseIds: pulled.filter((id) => unbilled.find((x) => x.id === id)?.course), invoiceId: form.id }) }).catch(() => {});
     setForm(null); setTab(UNPAID);
@@ -417,21 +434,24 @@ export function Billing() {
           {!ro && <button className="btn-primary" onClick={startNew}><Icon name="plus" className="h-4 w-4" /> ออกใบแจ้งหนี้</button>}
         </>} />
       {due.length > 0 && <Section title="ครบรอบบิล" sub={`${due.length} สัญญาครบรอบแล้วหรือจะครบภายใน ${DUE_AHEAD} วัน · ยังไม่มีใบของรอบนั้น · ออกเป็นใบร่างให้การเงินตรวจยอดก่อนส่งให้ญาติ`}
-        actions={ro ? undefined : <button className="btn-primary" onClick={makeDue}><Icon name="plus" className="h-4 w-4" /> ออกใบแจ้งหนี้รอบนี้ {due.length} ใบ (ร่าง)</button>}>
+        actions={ro ? undefined : <button className="btn-primary" onClick={askUnits}><Icon name="plus" className="h-4 w-4" /> ออกใบแจ้งหนี้รอบนี้ {due.length} ใบ (ร่าง)</button>}>
         <DataTable search={false} columns={["ครบรอบ", "เลขที่สัญญา", ...(allBranches ? ["สาขา"] : []), "ผู้รับบริการ", "ผู้ชำระ", "ห้อง", "ยอดรอบนี้ (บาท)"]}
           rows={due.map(({ c, next }) => [thDateText(next), c[0], ...(allBranches ? [c[1] || "-"] : []), c[2], c[3] || "-", c[6] && c[6] !== "-" ? c[6] : "-", money(totals(cycleMonthLines(c, next, roomPaidUntil(c))).net)])}
           actions={ro ? [] : [{ label: "ออกใบ", onClick: (k) => setBillFor({ id: due[k].id }) }]} />
       </Section>}
 
       <Section title="เอกสารการเงิน">
+        {unitBills.some((u) => u.n > 0) && <StatFilter label="กรองหน่วยของลาดพร้าว 71" value={unitTab} onChange={setUnitTab} items={[
+          { k: "", t: "ทุกหน่วย", tone: "all" }, ...unitBills.map((u) => ({ k: u.code, t: `${u.code} ${u.name}`, n: u.n, tone: "muted" as const })),
+        ]} />}
         <StatFilter label="กรองเอกสาร" value={tab} onChange={setTab} items={[
-          { k: "ทั้งหมด", t: "ทั้งหมด", n: list.length, tone: "all" },
-          { k: DRAFT, t: DRAFT, n: list.filter((x) => x.status === DRAFT).length, tone: "warn" },
+          { k: "ทั้งหมด", t: "ทั้งหมด", n: byUnit.length, tone: "all" },
+          { k: DRAFT, t: DRAFT, n: byUnit.filter((x) => x.status === DRAFT).length, tone: "warn" },
           { k: UNPAID, t: UNPAID, n: unpaid.length, tone: "bad" },
-          { k: PAID, t: PAID, n: list.filter((x) => x.status === PAID).length, tone: "good" },
-          { k: VOID, t: VOID, n: list.filter((x) => x.status === VOID).length, tone: "muted" },
-          ...(list.some(isCN) ? [{ k: CN_KIND, t: CN_KIND, n: list.filter(isCN).length, tone: "warn" as const }] : []),
-        ]} summary={<>ค้างรวม <b>{money(unpaid.reduce((n, x) => n + balanceOf(x), 0))}</b> · รับเดือนนี้ <b>{money(paidMonthSum)}</b> บาท</>} />
+          { k: PAID, t: PAID, n: byUnit.filter((x) => x.status === PAID).length, tone: "good" },
+          { k: VOID, t: VOID, n: byUnit.filter((x) => x.status === VOID).length, tone: "muted" },
+          ...(byUnit.some(isCN) ? [{ k: CN_KIND, t: CN_KIND, n: byUnit.filter(isCN).length, tone: "warn" as const }] : []),
+        ]} summary={<>ค้างรวม <b>{money(unpaid.reduce((n, x) => n + balanceOf(x), 0))}</b>{unitTab ? " บาท" : <> · รับเดือนนี้ <b>{money(paidMonthSum)}</b> บาท</>}</>} />
         <DataTable columns={invCols} rows={rows} minor={[invCols.indexOf("HN")]}
           mobileCard={{ title: invCols.indexOf("ผู้รับบริการ"), value: invCols.indexOf("คงเหลือ"), sub: [0, 1, invCols.indexOf("ประเภท")] }}
           render={(k, col, v) => {
@@ -456,6 +476,21 @@ export function Billing() {
           ]} />
       </Section>
 
+      <Modal open={!!unitAsk} title="ติ๊กว่าบิลเป็นของหน่วยไหน" onClose={() => setUnitAsk(null)}
+        footer={<><button className="btn-soft" onClick={() => setUnitAsk(null)}>ยกเลิก</button><button className="btn-primary" onClick={() => {
+          if (!unitAsk) return;
+          if (noUnit.some(({ id }) => !unitAsk[id])) return setUnitTried(true);
+          const picked = unitAsk; setUnitAsk(null); makeDue(picked);
+        }}>ถัดไป</button></>}>
+        {unitAsk && <>
+          <p className="form-intro">ลาดพร้าว 71 มี {noUnit.length} สัญญาที่ยังไม่เคยระบุ · ติ๊กครั้งเดียว เดือนถัดไประบบใช้ตามบิลล่าสุดให้</p>
+          <ul className="space-y-4">{noUnit.map(({ c, id }) => (
+            <li key={id}>
+              <p className="mb-1.5 text-sm text-gold-800"><b className="font-medium">{c[2]}</b>{c[6] && c[6] !== "-" ? ` · ห้อง ${c[6]}` : ""}{unitTried && !unitAsk[id] && <span className="text-red-700"> · ยังไม่ได้ติ๊ก</span>}</p>
+              <UnitPick small label={`บิลของ ${c[2]}`} value={unitAsk[id] ?? ""} onChange={(v) => setUnitAsk({ ...unitAsk, [id]: v })} />
+            </li>))}</ul>
+        </>}
+      </Modal>
       <Modal open={sampleOpen} title="ตัวอย่างใบเสร็จ (ชำระแล้ว)" onClose={() => setSampleOpen(false)}
         footer={<button className="btn-soft" onClick={() => setSampleOpen(false)}>ปิด</button>}>
         <p className="form-intro">เลือกห้องเพื่อดูใบเสร็จตัวอย่างค่าบริการ 1 เดือน · สร้างในหน้าจอเท่านั้น ไม่บันทึกในระบบ ไม่เข้ายอดรับเงินหรือรายงาน</p>
@@ -497,6 +532,10 @@ export function Billing() {
               </div>
             </Field>
           </div>
+          {needsUnit(formBranch) && <div>
+            <p className="mb-2 text-sm font-medium text-gold-800">บิลนี้เป็นของ</p>
+            <UnitPick value={formUnit} onChange={(v) => setForm({ ...form, unit: v })} />
+          </div>}
           {unbilled.length > 0 && unbilled.some((x) => !pulled.includes(x.id)) && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <span>มียา เวชภัณฑ์ หรือคอร์สกายภาพที่ยังไม่เรียกเก็บ {unbilled.filter((x) => !pulled.includes(x.id)).length} รายการ · {money(unbilled.filter((x) => !pulled.includes(x.id)).reduce((n, x) => n + x.qty * x.price, 0))} บาท</span>
             <button type="button" className="btn-soft !py-1.5" onClick={pullSupplies}>ดึงเข้าใบแจ้งหนี้นี้</button>
@@ -585,11 +624,11 @@ export function Billing() {
             }} /></div>
             <div className="space-y-3">{lines.map((l, i) => {
               const set = (p: Partial<BillItem>) => setLines(lines.map((x, j) => (j === i ? { ...x, ...p } : x)));
-              // บรรทัดหักเงินที่รับไว้แล้ว: หักหลังรวม VAT · ไม่มีส่วนลด/VAT
+              // บรรทัดหักเงินที่รับไว้แล้ว: หักหลังรวม VAT · ติ๊ก VAT = มัดจำก้อนนั้นออกใบกำกับภาษีไปแล้ว ไม่คิด VAT ซ้ำ
               if (l.credit) return <div key={i} className="bill-item bill-credit">
                 <Field label="หักเงินที่รับไว้แล้ว"><input value={l.desc} onChange={(e) => set({ desc: e.target.value })} /></Field>
                 <Field label="จำนวนเงิน (บาท)"><input type="number" min={0} value={l.price} onChange={(e) => set({ price: num(e.target.value), qty: 1 })} /></Field>
-                <p className="bill-credit-note">หักจากยอดรวม VAT แล้ว · ไม่ใช่ส่วนลด ไม่ลด VAT</p>
+                <label className="bill-vat" title="ติ๊กเมื่อใบเสร็จมัดจำก้อนนี้แจกแจง VAT ไว้แล้ว ระบบจะไม่คิด VAT ส่วนนี้ซ้ำ"><input type="checkbox" checked={!!l.vat} onChange={(e) => set({ vat: e.target.checked ? DEFAULT_VAT : 0 })} /> มัดจำมี VAT แล้ว</label>
                 <button type="button" className="row-action danger" onClick={() => setLines(lines.filter((_, j) => j !== i))}>ลบ</button>
               </div>;
               return <div key={i} className="bill-item">
@@ -608,11 +647,12 @@ export function Billing() {
             <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
               <label className="flex items-center gap-2 text-sm text-gold-700">อัตรา VAT (%)
                 <input type="number" min={0} max={30} step="0.5" className="!w-20" value={vatRate} aria-label="อัตรา VAT"
-                  onChange={(e) => { const v = Math.max(0, Math.min(30, num(e.target.value))); setVatRate(v); setLines(lines.map((l) => (l.vat ? { ...l, vat: v } : l))); }} />
+                  onChange={(e) => { const v = Math.max(0, Math.min(30, num(e.target.value))); setVatRate(v); setLines(lines.map((l) => (l.vat && !l.credit ? { ...l, vat: v } : l))); }} />
                 <small className="text-gold-500">ใช้กับบรรทัดที่ติ๊ก VAT · ค่าห้องติ๊กให้เอง</small></label>
               <div className="text-right text-sm text-gold-700">
                 <p>รวม {money(sum.total)} · ส่วนลด {money(sum.discount)}</p>
                 {creditOf(lines) > 0 && <p>รวมทั้งสิ้น{vatSum.vat > 0 ? " (รวม VAT)" : ""} {money(grandOf(lines.filter((l) => l.desc.trim())))} · หักเงินที่รับไว้แล้ว {money(creditOf(lines.filter((l) => l.desc.trim())))}</p>}
+                {taxLeft && <p>VAT ของใบนี้หลังหักมัดจำ {money(taxLeft.vat)} (ก่อน VAT {money(taxLeft.base)})</p>}
                 {vatSum.vat > 0 && <p>มูลค่าก่อน VAT {money(vatSum.base)}{vatSum.rates.map((x) => ` · VAT ${x.rate}% ${money(x.vat)}`).join("")}{vatSum.exempt > 0 ? ` · ไม่มี VAT ${money(vatSum.exempt)}` : ""}</p>}
                 <b className="text-base text-gold-800">{creditOf(lines) > 0 ? "ยอดที่ต้องชำระ" : `สุทธิ${vatSum.vat > 0 ? " (รวม VAT)" : ""}`} {money(sum.net)} บาท</b>
               </div>
