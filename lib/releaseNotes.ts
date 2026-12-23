@@ -23,8 +23,8 @@ const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports S
 export const RELEASE: Release = {
   date: "23 ธ.ค. 2569",
   items: [
-    { text: "บันทึกการฟื้นฟูแบบสั้น กรอก Objective แล้วตัดคอร์สได้เลย", for: [...REHAB, "Branch Admin"] },
-    { text: "เลือกแบบตรวจร่างกาย Ortho หรือ Neuro ในบันทึกการฟื้นฟูได้", for: [...REHAB, "Branch Admin"] },
+    { text: "คอร์สทีมฟื้นฟูในภาพรวมและรายงาน ดูทีละครั้งและค้นหาเลข AN ได้", where: "console", for: [...BOSS, "Finance"] },
+    { text: "ส่งออก CSV คอร์สทีมฟื้นฟูได้ทั้งแบบรายคอร์สและรายครั้ง", where: "console", for: [...BOSS, "Finance"] },
   ],
 };
 

@@ -13,6 +13,8 @@ import { MonthRangePicker, monthTh } from "../PeriodPicker";
 
 type Course = { id: string; resident_name: string; branch_name: string; name: string; total: number; used: number; price: number; status: string; created_by: string; billed: boolean; day: string; last_used: string | null; uses?: { d: string; an: string | null }[] };
 const TABS = ["ยังเหลือ", "ใช้ครบแล้ว", "ทั้งหมด"];
+/** มุมมองตาราง: 1 แถวต่อคอร์ส · 1 แถวต่อการฟื้นฟู 1 ครั้ง (ดูและค้นหาเลข AN) */
+const VIEWS = ["รายคอร์ส", "รายครั้ง (เลข AN)"];
 
 /**
  * คอร์สทีมฟื้นฟูในแดชบอร์ด: ขายไปกี่คอร์ส ใครซื้อ ใช้ไปกี่ครั้ง เหลือกี่ครั้ง
@@ -25,6 +27,8 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
   const fin = seesMoney(user);
   const [items, setItems] = useState<Course[] | null>(null);
   const [tab, setTab] = useState(TABS[0]);
+  const [mode, setMode] = useState(VIEWS[0]);
+  const each = mode === VIEWS[1];
   const [hist, setHist] = useState<Course | null>(null);
   // ช่วงเดือนของตารางและไฟล์ CSV (คอร์สที่ซื้อหรือมีการใช้ในช่วงนี้) · ว่าง = ทุกเดือน (ค่าเริ่มต้น)
   const nowMonth = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
@@ -45,11 +49,21 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
   const span = !mFrom ? "" : mFrom === mTo ? monthTh(mFrom) : `${monthTh(mFrom)} – ${monthTh(mTo)}`;
   const sumBaht = (l: number[]) => l.reduce((n, v) => n + Math.round(v * 100), 0) / 100;
   // ตารางและ CSV ใช้รายการเดียวกัน: ตามแท็บ และซื้อหรือใช้ในช่วงเดือนที่เลือก
-  const picked = list.filter((c) => tab === "ทั้งหมด" || (tab === "ยังเหลือ" ? left(c) > 0 : left(c) === 0))
-    .map((c) => ({ c, uses: sessionsOf(c).filter((u) => inRange(u.d)) })).filter((x) => x.uses.length || inRange(x.c.day));
+  // รายครั้ง = ทุกคอร์สที่มีการใช้ในช่วงที่เลือก (ไม่แยกตามแท็บ)
+  const picked = list.filter((c) => each || tab === "ทั้งหมด" || (tab === "ยังเหลือ" ? left(c) > 0 : left(c) === 0))
+    .map((c) => ({ c, uses: sessionsOf(c).filter((u) => inRange(u.d)) })).filter((x) => x.uses.length || (!each && inRange(x.c.day)));
   const shown = picked.map((x) => x.c);
   const cols = ["ผู้รับบริการ", ...(global ? ["สาขา"] : []), "คอร์ส", "วันที่ซื้อ", ...(span ? ["ใช้ในช่วงที่เลือก"] : []), "ใช้แล้ว", "คงเหลือ", "ใช้ล่าสุด", ...(fin ? ["ราคา (บาท)", "ใบแจ้งหนี้"] : [])];
   const rows = picked.map(({ c, uses }) => [c.resident_name, ...(global ? [c.branch_name] : []), c.name, docDate(c.day), ...(span ? [uses.length ? `${uses.length} ครั้ง${fin && c.price ? ` · ${money(sumBaht(uses.map((u) => u.baht)))} บาท` : ""}` : "-"] : []), `${c.used}/${c.total} ครั้ง`, `${left(c)} ครั้ง`, c.last_used ? docDate(c.last_used) : "ยังไม่ได้ใช้", ...(fin ? [c.price ? money(c.price) : "-", c.billed ? "ออกแล้ว" : c.price ? "รอออกใบ" : "-"] : [])]);
+
+  // รายครั้ง: ล่าสุดอยู่บนสุด
+  const visits = each ? picked.flatMap(({ c, uses }) => uses.map((u) => ({ c, u }))).sort((a, b) => b.u.d.localeCompare(a.u.d) || (b.u.an ?? "").localeCompare(a.u.an ?? "")) : [];
+  const visitCols = ["วันที่ใช้", "เลข AN", "ผู้รับบริการ", ...(global ? ["สาขา"] : []), "คอร์ส", ...(fin ? ["มูลค่าที่ตัด (บาท)"] : [])];
+  const visitRows = visits.map(({ c, u }) => [docDate(u.d), u.an ?? "-", c.resident_name, ...(global ? [c.branch_name] : []), c.name, ...(fin ? [c.price ? money(u.baht) : "-"] : [])]);
+  const none = !items ? "กำลังโหลด…" : each ? `ยังไม่มีการใช้คอร์ส${span ? `ใน ${span}` : ""}`
+    : tab === "ยังเหลือ" ? `ไม่มีคอร์สที่ยังใช้ไม่ครบ${span ? `ใน ${span}` : ""}`
+      : tab === "ใช้ครบแล้ว" ? `ยังไม่มีคอร์สที่ใช้หมดทุกครั้ง${span ? `ใน ${span}` : ""} · ดูครั้งที่ใช้ไปแล้วได้ที่ "${VIEWS[1]}"`
+        : span ? `ไม่มีคอร์สที่ซื้อหรือใช้ใน ${span}` : "ยังไม่มีคอร์สทีมฟื้นฟู";
 
   // ไม่มีสิทธิ์การเงิน (มุมงานดูแล): ดูการใช้คอร์ส ไม่แสดงจำนวนที่ขายและผู้ซื้อ
   const tiles = !fin ? [
@@ -65,22 +79,26 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
   ];
   /** วันที่ใน CSV แบบ 1/1/2570 (ไม่มี 0 นำหน้า · ปี พ.ศ.) */
   const dTxt = (d?: string | null) => (d ? `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}/${Number(d.slice(0, 4)) + 543}` : "");
-  /** CSV: 1 แถวต่อการใช้คอร์ส 1 ครั้งในช่วงเดือนที่เลือก (ตามแท็บที่เปิดอยู่) · วันที่ใช้และเลข AN เป็นสองคอลัมน์แรก · คอร์สที่ซื้อในช่วงนี้แต่ยังไม่ได้ใช้ = 1 แถว ช่องวันที่ใช้ว่าง
-   *  มูลค่าที่ตัดของครั้งนั้น (ราคาคอร์ส ÷ จำนวนครั้ง · เฉพาะคนที่มีสิทธิ์การเงิน) อยู่ในคอลัมน์ของเดือนที่ใช้
-   *  ค่าที่เป็นของทั้งคอร์ส (ราคาแพ็กเกจ จำนวนในคอร์ส ใช้แล้วทั้งหมด คงเหลือ) ขึ้นเฉพาะแถวแรกของคอร์ส เพื่อให้รวมยอดทั้งคอลัมน์แล้วไม่ซ้ำ · คอลัมน์สุดท้าย = คงเหลือ
-   *  รวมช่วงที่เลือก = ครั้งและบาทของคอร์สนั้นทุกเดือนที่เลือก · แถวสุดท้ายของไฟล์ = รวมทั้งหมด */
+  /** CSV ออกตามมุมมองที่เปิดอยู่ จำนวนแถวเท่ากับตาราง · แถวสุดท้ายของไฟล์ = รวมทั้งหมด
+   *  รายคอร์ส: 1 แถวต่อคอร์ส (เรียงเหมือนตาราง) · รายครั้ง: 1 แถวต่อการใช้ 1 ครั้ง วันที่ใช้และเลข AN เป็นสองคอลัมน์แรก
+   *  มูลค่าที่ตัด (ราคาคอร์ส ÷ จำนวนครั้ง · เฉพาะคนที่มีสิทธิ์การเงิน) อยู่ในคอลัมน์ของเดือนที่ใช้
+   *  รายครั้ง: ค่าที่เป็นของทั้งคอร์ส (ราคาแพ็กเกจ จำนวนในคอร์ส ใช้แล้วทั้งหมด คงเหลือ) ขึ้นเฉพาะแถวแรกของคอร์ส เพื่อให้รวมยอดทั้งคอลัมน์แล้วไม่ซ้ำ */
   // ทุกเดือน = มีคอลัมน์เฉพาะเดือนที่มีการใช้จริง
   const csvMonths = mFrom ? monthsIn(mFrom, mTo) : [...new Set(picked.flatMap((x) => x.uses.map((u) => u.d.slice(0, 7))))].sort();
-  const csvList = [...picked].sort((a, b) => a.c.day.localeCompare(b.c.day));
-  const csvRows = csvList.flatMap(({ c, uses }) => (uses.length ? uses : [null]).map((u, i) => {
+  // เลือกเดือนเดียว = คอลัมน์ของเดือนนั้นคือยอดในช่วงอยู่แล้ว ไม่ใส่ซ้ำ
+  const csvSum = !mFrom || mFrom !== mTo;
+  type Use = (typeof picked)[number]["uses"][number];
+  const csvRow = (c: Course, uses: Use[], u?: Use, i = 0) => {
     const first = (v: string) => (i === 0 ? v : "");
-    return [u ? dTxt(u.d) : "", u?.an ?? "", c.resident_name, ...(global ? [c.branch_name] : []), c.name, dTxt(c.day), monthTh(c.day.slice(0, 7)),
+    return [...(u ? [dTxt(u.d), u.an ?? ""] : []), c.resident_name, ...(global ? [c.branch_name] : []), c.name, dTxt(c.day), monthTh(c.day.slice(0, 7)),
       ...(fin ? [c.billed ? "ออกแล้ว" : c.price ? "รอออกใบ" : ""] : []), first(String(boughtTotal(c))), ...(fin ? [first(c.price ? money(c.price) : "")] : []),
-      u ? monthTh(u.d.slice(0, 7)) : "", ...csvMonths.flatMap((m) => { const on = u?.d.startsWith(m); return [on ? "1" : "", ...(fin ? [on ? money(u!.baht) : ""] : [])]; }),
-      first(uses.length ? String(uses.length) : ""), ...(fin ? [first(uses.length ? money(sumBaht(uses.map((x) => x.baht))) : "")] : []), first(String(c.used)), first(String(left(c)))];
-  }));
-  const csvCols = ["วันที่ใช้", "เลข AN", "ผู้รับบริการ", ...(global ? ["สาขา"] : []), "คอร์ส", "วันที่ซื้อ", "เดือนที่ซื้อ", ...(fin ? ["ใบแจ้งหนี้"] : []), "จำนวนในคอร์ส", ...(fin ? ["ราคาแพ็กเกจ (บาท)"] : []),
-      "เดือนที่ใช้", ...csvMonths.flatMap((m) => [`${monthTh(m)} (ครั้ง)`, ...(fin ? [`${monthTh(m)} (บาท)`] : [])]), "รวมช่วงที่เลือก (ครั้ง)", ...(fin ? ["รวมช่วงที่เลือก (บาท)"] : []), "ใช้แล้วทั้งหมด (ครั้ง)", "คงเหลือ (ครั้ง)"];
+      ...(u ? [monthTh(u.d.slice(0, 7))] : []),
+      ...csvMonths.flatMap((m) => { const on = (u ? [u] : uses).filter((x) => x.d.startsWith(m)); return [on.length ? String(on.length) : "", ...(fin ? [on.length ? money(sumBaht(on.map((x) => x.baht))) : ""] : [])]; }),
+      ...(csvSum ? [first(uses.length ? String(uses.length) : ""), ...(fin ? [first(uses.length ? money(sumBaht(uses.map((x) => x.baht))) : "")] : [])] : []), first(String(c.used)), first(String(left(c)))];
+  };
+  const csvRows = each ? [...picked].sort((x, y) => x.c.day.localeCompare(y.c.day)).flatMap(({ c, uses }) => uses.map((u, i) => csvRow(c, uses, u, i))) : picked.map(({ c, uses }) => csvRow(c, uses));
+  const csvCols = [...(each ? ["วันที่ใช้", "เลข AN"] : []), "ผู้รับบริการ", ...(global ? ["สาขา"] : []), "คอร์ส", "วันที่ซื้อ", "เดือนที่ซื้อ", ...(fin ? ["ใบแจ้งหนี้"] : []), "จำนวนในคอร์ส", ...(fin ? ["ราคาแพ็กเกจ (บาท)"] : []),
+    ...(each ? ["เดือนที่ใช้"] : []), ...csvMonths.flatMap((m) => [`${monthTh(m)} (ครั้ง)`, ...(fin ? [`${monthTh(m)} (บาท)`] : [])]), ...(csvSum ? ["ใช้ในช่วงที่เลือก (ครั้ง)", ...(fin ? ["ใช้ในช่วงที่เลือก (บาท)"] : [])] : []), "ใช้แล้วทั้งหมด (ครั้ง)", "คงเหลือ (ครั้ง)"];
   /** แถวสุดท้ายของไฟล์: รวมทุกคอลัมน์ที่เป็นจำนวนครั้งและบาท */
   const csvFoot = (l: string[][]) => csvCols.map((h, i) => {
     if (i === 0) return "รวมทั้งหมด";
@@ -88,21 +106,23 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
     const n = sumBaht(l.map((r) => Number(r[i].replace(/,/g, "")) || 0));
     return h.endsWith("(บาท)") ? money(n) : String(n);
   });
-  const exportCsv = () => downloadCsv(`คอร์สทีมฟื้นฟู-${tab}-${!mFrom ? "ทุกเดือน" : mFrom === mTo ? mFrom : `${mFrom}-ถึง-${mTo}`}`, csvCols, csvRows, csvFoot);
+  const exportCsv = () => downloadCsv(`คอร์สทีมฟื้นฟู-${each ? "รายครั้ง" : `รายคอร์ส-${tab}`}-${!mFrom ? "ทุกเดือน" : mFrom === mTo ? mFrom : `${mFrom}-ถึง-${mTo}`}`, csvCols, csvRows, csvFoot);
   const key = JSON.stringify(tiles.map((t) => [t.label, t.value, t.note]));
   useEffect(() => { onTiles?.(tiles); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (compact) return <MetricGrid items={tiles} />;
   return (
     <div>
       <MetricGrid items={tiles} />
-      <Section title="คอร์สทีมฟื้นฟู" sub={span ? `เฉพาะคอร์สที่ซื้อหรือใช้ใน ${span}` : "คอร์สที่ซื้อ ใช้ไป และคงเหลือ"}
+      <Section title="คอร์สทีมฟื้นฟู" sub={each ? `1 แถว = ฟื้นฟู 1 ครั้ง · ${span ? `เฉพาะที่ใช้ใน ${span}` : "ล่าสุดอยู่บนสุด"}` : span ? `เฉพาะคอร์สที่ซื้อหรือใช้ใน ${span}` : "คอร์สที่ซื้อ ใช้ไป และคงเหลือ"}
         actions={<>
-          <Tabs tabs={TABS} value={tab} onChange={setTab} />
+          <Tabs tabs={VIEWS} value={mode} onChange={setMode} />
+          {!each && <Tabs tabs={TABS} value={tab} onChange={setTab} />}
           <MonthRangePicker from={mFrom} to={mTo} max={nowMonth} right all ariaLabel="ช่วงเดือน (คอร์สที่ซื้อหรือใช้ในช่วงนี้)" onChange={(f, t) => { setM0(f); setM1(t); }} />
-          <button className="btn-soft" onClick={exportCsv} disabled={!csvRows.length} title={`${csvRows.length} แถว จาก ${csvList.length} คอร์สที่ซื้อหรือใช้ในช่วงเดือนที่เลือก`}><CsvIcon /> ส่งออก CSV ({csvRows.length})</button>
+          <button className="btn-soft" onClick={exportCsv} disabled={!csvRows.length} title={each ? "1 แถว = ฟื้นฟู 1 ครั้ง มีเลข AN · ตามช่วงเดือนที่เลือก" : "1 แถว = 1 คอร์ส · ตามแท็บและช่วงเดือนที่เลือก"}><CsvIcon /> ส่งออก CSV {each ? "รายครั้ง" : "รายคอร์ส"} ({csvRows.length})</button>
         </>}>
-        <DataTable columns={cols} rows={rows} badgeCols={fin ? [cols.length - 1] : []} empty={items ? (span ? `ไม่มีคอร์สที่ซื้อหรือใช้ใน ${span}` : tab === "ยังเหลือ" ? "ไม่มีคอร์สที่ยังใช้ไม่ครบ" : "ยังไม่มีคอร์สทีมฟื้นฟู") : "กำลังโหลด…"}
-          actions={[{ label: "ประวัติ / สรุปผล", hidden: (k) => !shown[k].used, onClick: (k) => setHist(shown[k]) }]} />
+        {each ? <DataTable key="visits" columns={visitCols} rows={visitRows} empty={none} actions={[{ label: "ดูบันทึก", onClick: (k) => setHist(visits[k].c) }]} />
+          : <DataTable key="courses" columns={cols} rows={rows} badgeCols={fin ? [cols.length - 1] : []} empty={none}
+            actions={[{ label: "ประวัติ / สรุปผล", hidden: (k) => !shown[k].used, onClick: (k) => setHist(shown[k]) }]} />}
       </Section>
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.resident_name ?? ""} onClose={() => setHist(null)} />
     </div>
