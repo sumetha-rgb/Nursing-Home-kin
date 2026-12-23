@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import BodyChart from "./BodyChart";
-import { EXAM, MS_CELLS, type BodyMark, type Exam, type ExamField } from "@/lib/physioExam";
+import { examForm, MS_CELLS, ROM_OPTS, TEST_OPTS, type BodyMark, type Exam, type ExamField } from "@/lib/physioExam";
 
 /**
  * Objective - ผลการตรวจประเมิน แบบติ๊ก (ตามแบบฟอร์มตรวจร่างกายของทีมฟื้นฟู · 11 ธ.ค. 2569)
+ *  แสดงหัวข้อตามแบบตรวจที่เลือก (value.form = Neuro / Ortho)
  *  ทุกหัวข้อไม่บังคับ · ติ๊กแล้วกดซ้ำ = เอาออก · แต่ละหมวดพับเก็บได้ (หัวหมวดบอกจำนวนช่องที่กรอกแล้ว)
  */
 export default function PhysioExam({ value, onChange }: { value: Exam; onChange: (e: Exam) => void }) {
@@ -31,6 +32,25 @@ export default function PhysioExam({ value, onChange }: { value: Exam; onChange:
             <textarea rows={3} value={m.note ?? ""} placeholder="รายละเอียด เช่น Hip flexor Rt 3/5 · Grip Lt 4/5" onChange={(x) => put("note", x.target.value)} aria-label="Muscle strength รายละเอียด" />
           </div>
         </div>); }
+    if (f.type === "rom" || f.type === "test") {
+      const m = (e[f.k] && typeof e[f.k] === "object" && !Array.isArray(e[f.k]) ? e[f.k] : {}) as Record<string, string>, rom = f.type === "rom";
+      const put = (k: string, v: string) => { const n = { ...m, [k]: v }; if (!v) delete n[k]; set(f.k, Object.keys(n).length ? n : undefined); };
+      const chip = (role: "radio" | "checkbox", on: boolean, t: string, tap: () => void) => (
+        <button key={t} type="button" role={role} aria-checked={on} className={on ? "is-on" : ""} onClick={tap}><span aria-hidden className="ex-box">{on ? "✓" : ""}</span>{t}</button>);
+      return (
+        <div key={f.k} className="ex-row"><span className="ex-l">{f.label}</span>
+          <div className="ex-in">
+            <input value={m.at ?? ""} placeholder={f.ph} onChange={(x) => put("at", x.target.value)} aria-label={f.label} />
+            <div className="pk-chips ex-chips" role="radiogroup" aria-label={`${f.label} ผล`}>{(rom ? ROM_OPTS : TEST_OPTS).map((o) => chip("radio", m.r === o, o, () => put("r", m.r === o ? "" : o)))}</div>
+            {rom && m.r === "Limit ROM" && <div className="ex-limit" role="group" aria-label={`${f.label} Limit by`}><small>Limit by</small>
+              {([["lp", "Pain at", "pain", "ตำแหน่งที่ปวด"], ["lr", "Resistance", "res", "___/___/___"]] as const).map(([k, t, d, ph]) => (
+                <div key={k} className="pk-chips ex-chips">{chip("checkbox", m[k] === "1", t, () => put(k, m[k] ? "" : "1"))}
+                  {m[k] === "1" && <input value={m[d] ?? ""} placeholder={ph} onChange={(x) => put(d, x.target.value)} aria-label={`${f.label} ${t}`} />}</div>))}
+            </div>}
+            {!rom && m.r === "Positive" && <input className="ex-sub" value={m.note ?? ""} placeholder="รายละเอียดผล Positive" onChange={(x) => put("note", x.target.value)} aria-label={`${f.label} รายละเอียดผล Positive`} />}
+          </div>
+        </div>);
+    }
     if (f.type === "body") return (
       <div key={f.k} className="ex-row is-wide"><span className="ex-l">{f.label}</span>
         <BodyChart value={(e.marks ?? []) as BodyMark[]} onChange={(m) => set("marks", m.length ? m : undefined)} /></div>);
@@ -58,7 +78,7 @@ export default function PhysioExam({ value, onChange }: { value: Exam; onChange:
 
   return (
     <div className="ex">
-      {EXAM.map((s) => { const n = filledOf(s.fields), open = !shut.has(s.title); return (
+      {examForm(e).sections.map((s) => { const n = filledOf(s.fields), open = !shut.has(s.title); return (
         <section key={s.title} className="ex-sec">
           <button type="button" className="ex-h" aria-expanded={open} onClick={() => { const x = new Set(shut); open ? x.add(s.title) : x.delete(s.title); setShut(x); }}>
             <b>{s.title}</b>{n > 0 && <small>กรอกแล้ว {n}</small>}<span aria-hidden>{open ? "−" : "+"}</span>

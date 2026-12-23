@@ -34,7 +34,9 @@ export default function PickList({ value, onChange, options, placeholder = "— 
     const r = btn.current?.getBoundingClientRect(); if (!r) return;
     const sheet = window.innerWidth < 640, H = 380, width = Math.min(Math.max(r.width, 340), window.innerWidth - 16);
     const below = window.innerHeight - r.bottom - 14, above = r.top - 14;
-    const up = below < H && above > below;
+    // รายการสั้นใช้ที่น้อยกว่า H: เปิดลงล่างถ้าพอจริง ไม่ต้องพลิกขึ้นไปทับหัวหน้าต่าง
+    const need = Math.min(H, 24 + options.length * 56 + new Set(options.map((o) => o.group).filter(Boolean)).size * 32 + (canSearch ? 60 : 0) + (action ? 50 : 0));
+    const up = below < need && above > below;
     // สูงไม่เกินพื้นที่ที่เหลือบนจอ (จอเตี้ย / ซูม 125% รายการท้าย ๆ ไม่ทะลุขอบจอ) ที่เหลือเลื่อนในกล่อง
     const maxH = Math.max(150, Math.min(H, up ? above : below));
     setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - width - 8)), top: up ? r.top - 6 : r.bottom + 6, width, up, sheet, maxH });

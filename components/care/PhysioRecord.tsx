@@ -9,7 +9,7 @@ import { useSession } from "@/lib/session";
 import { DISC_TH, discOf, toDisc } from "@/lib/roles";
 import { stampPhoto } from "@/lib/roster";
 import PhysioExam from "./PhysioExam";
-import { examFilled, examText, type Exam } from "@/lib/physioExam";
+import { cleanExam, EXAM_FORMS, examFilled, examForm, examOther, examText, type Exam } from "@/lib/physioExam";
 import { bmiOf, canEditRec, editLeft, EDIT_DAYS, MAX_PHOTOS, PhysioHistory, PhysioVisit, VITAL_FIELDS, Vitals, vitalsText, vitalWarnings } from "@/lib/physio";
 
 /** เคสที่จะบันทึก (ใช้ได้ทั้ง KinApp และโปรไฟล์ผู้รับบริการในระบบจัดการ) */
@@ -30,6 +30,8 @@ export type RecordTarget = {
 };
 /** cc = Subjective · pe = Objective (รายละเอียดเพิ่มเติม) · exam = Objective แบบติ๊ก · dx = Diagnosis · ix = Intervention · goal = Goal · plan = Plan · date/time = วันเวลาที่ทำ */
 type F = { photos: string[]; vit: Record<string, string>; cc: string; pe: string; exam: Exam; dx: string; ix: string; goal: string; plan: string; showVit: boolean; showTx: boolean; minutes: string; date: string; time: string };
+/** แบบติ๊กของบันทึกเดิม: บันทึกก่อนมีให้เลือกแบบตรวจ = Neuro · ไม่ได้กรอก = ยังไม่เลือก */
+const examOf = (e: Exam | null | undefined): Exam => (e && examFilled(e) ? { ...e, form: examForm(e).id } : {});
 const pad = (n: number) => String(n).padStart(2, "0");
 /** ตอนนี้ (เวลาเครื่อง) เป็น { date: YYYY-MM-DD, time: HH:MM } */
 const nowParts = () => { const d = new Date(); return { date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` }; };
@@ -78,6 +80,8 @@ export const stampFor = (u: string, title: string, resident: string, room: strin
  * ฟอร์มบันทึกการฟื้นฟู (ตัดคอร์ส 1 ครั้ง · 8 ธ.ค. 2569): วันที่/เวลาที่ทำ · 1 สัญญาณชีพ BP PR O₂sat BT RR (เตือนค่าที่เป็นไปไม่ได้)
  *  · 2 บันทึกการตรวจรักษา Subjective Objective Diagnosis Intervention Goal Plan · 3 รูปงาน (นักบำบัด)
  *  เลิกใช้ส่วน "ผลการฟื้นฟู" (กิจกรรม การเคลื่อนไหว ความปวด ADL) · บันทึกเก่าที่มีค่าเหล่านี้ยังแสดงในประวัติ
+ *  เปิดมาเป็นแบบสั้น (23 ธ.ค. 2569): เลือกแบบตรวจร่างกาย (Ortho / Neuro) · คัดลอกจากวันอื่น · Objective - รายละเอียดเพิ่มเติม แล้วตัดคอร์สได้เลย
+ *   เลือกแบบตรวจ หรือคัดลอก = ขยายเป็นแบบเต็ม (สัญญาณชีพ Subjective … Plan) · แบบสั้นบันทึกเฉพาะช่องที่เห็น
  *  อาการสำคัญ/วินิจฉัยดึงจากครั้งก่อน · onSaved ได้ { used, total } จาก server
  *  คัดลอกจากบันทึกเดิม (26 พ.ย. 2569): เลือกวันที่ (ครั้งก่อน หรือวันไหนก็ได้ ทุกคอร์สของผู้รับบริการคนนี้) → เติมบันทึกการตรวจรักษา
  *   สัญญาณชีพ และรูป ไม่คัดลอก (วัดใหม่ทุกครั้ง)
@@ -89,6 +93,8 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   const { user } = useSession();
   const [f, setF] = useState<F | null>(null);
   const [busy, setBusy] = useState<"busy" | "ok" | null>(null);
+  /** แบบเต็ม: เลือกแบบตรวจแล้ว คัดลอกมา หรือแก้ไขบันทึกเดิม · false = แบบสั้น */
+  const [full, setFull] = useState(false);
   /** บันทึกเดิมของผู้รับบริการคนนี้ (ล่าสุดก่อน) · เลือกวันที่จะคัดลอก */
   const [past, setPast] = useState<PhysioHistory[]>([]);
   const [pick, setPick] = useState("");
@@ -102,11 +108,12 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   }, [target]);
   useEffect(() => {
     if (!target) { setF(null); return; }
+    setFull(!!target.edit || !!target.copy);
     const e = target.edit;
     if (e) {
       // แก้ไข: ค่าเดิมทั้งหมด · บันทึกแบบเก่าที่มีแต่ข้อความรวม = ใส่ไว้ช่องตรวจร่างกาย
       const plain = !(e.cc || e.pe || e.dx || e.plan);
-      setF({ photos: [], exam: e.exam ?? {}, cc: e.cc ?? "", pe: e.pe ?? (plain ? e.body ?? "" : ""), dx: e.dx ?? "", ix: e.ix ?? "", goal: e.goal ?? "", plan: e.plan ?? "",
+      setF({ photos: [], exam: examOf(e.exam), cc: e.cc ?? "", pe: e.pe ?? (plain ? e.body ?? "" : ""), dx: e.dx ?? "", ix: e.ix ?? "", goal: e.goal ?? "", plan: e.plan ?? "",
         vit: Object.fromEntries(Object.entries(e.vitals ?? {}).filter(([k]) => k !== "bmi").map(([k, v]) => [k, String(v)])), showVit: true, showTx: true, minutes: e.minutes != null ? String(e.minutes) : "", ...partsOf(e) });
       return;
     }
@@ -114,7 +121,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     if (c) {
       // คัดลอก: บันทึกการตรวจรักษา · สัญญาณชีพวัดใหม่ · วันเวลา = ตอนนี้
       const plain = !(c.cc || c.pe || c.dx || c.plan);
-      setF({ photos: [], vit: {}, exam: c.exam ?? {}, cc: c.cc ?? "", pe: c.pe ?? (plain ? c.body ?? "" : ""), dx: c.dx ?? "", ix: c.ix ?? "", goal: c.goal ?? "", plan: c.plan ?? "", showVit: true, showTx: true, minutes: target.direct ? String(target.direct.minutes) : "", ...nowParts() });
+      setF({ photos: [], vit: {}, exam: examOf(c.exam), cc: c.cc ?? "", pe: c.pe ?? (plain ? c.body ?? "" : ""), dx: c.dx ?? "", ix: c.ix ?? "", goal: c.goal ?? "", plan: c.plan ?? "", showVit: true, showTx: true, minutes: target.direct ? String(target.direct.minutes) : "", ...nowParts() });
       return;
     }
     setF({ photos: [], vit: {}, exam: {}, cc: target.last?.cc ?? "", pe: "", dx: target.last?.dx ?? "", ix: "", goal: "", plan: "", showVit: true, showTx: true, minutes: target.direct ? String(target.direct.minutes) : "", ...nowParts() });
@@ -132,18 +139,22 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     return o;
   };
   const warn = vitalWarnings(vitals());
-  const txDone = [f.cc, f.pe, f.dx, f.ix, f.goal, f.plan].some((x) => x.trim()) || examFilled(f.exam);
+  // ที่จะบันทึกจริง: เฉพาะช่องของแบบตรวจที่เลือกอยู่ · ยังไม่เลือกแบบ = ไม่มีผลแบบติ๊ก
+  const exam = f.exam.form ? cleanExam(f.exam) : null, other = examOther(f.exam);
+  // แบบสั้นบันทึกเฉพาะช่องที่เห็น (ไม่พาค่าที่ดึงจากครั้งก่อนไปบันทึกโดยไม่มีใครเห็น)
+  const tv = full ? f : { ...f, cc: "", dx: "", ix: "", goal: "", plan: "" };
+  const txDone = [tv.cc, tv.pe, tv.dx, tv.ix, tv.goal, tv.plan].some((x) => x.trim()) || !!exam;
   const when = `${f.date} ${f.time}`;
-  const miss = [needPhoto && !f.photos.length && "รูปงาน", !txDone && "บันทึกการตรวจรักษา", direct && !(Number(f.minutes) >= 1 && Number(f.minutes) <= 300) && "ระยะเวลาที่ทำ (1–300 นาที)"].filter(Boolean) as string[];
+  const miss = [needPhoto && !f.photos.length && "รูปงาน", !txDone && (full ? "บันทึกการตรวจรักษา" : "Objective"), direct && !(Number(f.minutes) >= 1 && Number(f.minutes) <= 300) && "ระยะเวลาที่ทำ (1–300 นาที)"].filter(Boolean) as string[];
 
   const send = async () => {
     const v = vitals();
     // ข้อความรวม (แสดงในตาราง Progress note ของโปรไฟล์ผู้รับบริการ)
-    const obj = [examText(f.exam), f.pe.trim()].filter(Boolean).join("\n");
-    const body = [f.cc && `S: ${f.cc}`, obj && `O: ${obj}`, f.dx && `Dx: ${f.dx}`, f.ix && `Intervention: ${f.ix}`, f.goal && `Goal: ${f.goal}`, f.plan && `Plan: ${f.plan}`, vitalsText(v) && `สัญญาณชีพ: ${vitalsText(v)}`].filter(Boolean).join("\n");
+    const obj = [examText(exam), tv.pe.trim()].filter(Boolean).join("\n");
+    const body = [tv.cc && `S: ${tv.cc}`, obj && `O: ${obj}`, tv.dx && `Dx: ${tv.dx}`, tv.ix && `Intervention: ${tv.ix}`, tv.goal && `Goal: ${tv.goal}`, tv.plan && `Plan: ${tv.plan}`, vitalsText(v) && `สัญญาณชีพ: ${vitalsText(v)}`].filter(Boolean).join("\n");
     // วันเวลาที่ทำ: บันทึกใหม่ = ตอนกดบันทึก · แก้ไข = วันเวลาเดิมของบันทึกนั้น
     const at = nowParts();
-    const tx = { vitals: v, cc: f.cc, pe: f.pe, exam: examFilled(f.exam) ? f.exam : null, dx: f.dx, ix: f.ix, goal: f.goal, plan: f.plan, when: ed ? when : `${at.date} ${at.time}` };
+    const tx = { vitals: v, cc: tv.cc, pe: tv.pe, exam, dx: tv.dx, ix: tv.ix, goal: tv.goal, plan: tv.plan, when: ed ? when : `${at.date} ${at.time}` };
     setBusy("busy");
     if (ed) {
       const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
@@ -185,13 +196,17 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     const h = past.find((x) => x.id === pick);
     if (!h) return;
     const plain = !(h.cc || h.pe || h.dx || h.plan);
-    const run = () => { set({ exam: h.exam ?? {}, cc: h.cc ?? "", pe: h.pe ?? (plain ? h.body ?? "" : ""), dx: h.dx ?? "", ix: h.ix ?? "", goal: h.goal ?? "", plan: h.plan ?? "" }); toast(`คัดลอกจากบันทึก ${h.at.slice(0, 16)} แล้ว · ตรวจแก้ให้ตรงกับวันนี้ก่อนบันทึก`); };
-    if (examFilled(f.exam) || (["pe", "ix", "goal", "plan"] as const).some((k) => f[k].trim() && f[k] !== (h[k] ?? ""))) return confirm({ title: "คัดลอกทับที่กรอกไว้", message: "บันทึกการตรวจรักษามีข้อความแล้ว · คัดลอกทับใช่หรือไม่", okLabel: "คัดลอกทับ", onOk: run });
+    // บันทึกเดิมไม่มีผลแบบติ๊ก = คงแบบตรวจที่เลือกไว้
+    const has = examFilled(h.exam), swap = has && examForm(h.exam).id !== f.exam.form ? ` · เปลี่ยนเป็น${examForm(h.exam).name}ตามบันทึกเดิม` : "";
+    const run = () => { set({ exam: has ? examOf(h.exam) : f.exam.form ? { form: f.exam.form } : {}, cc: h.cc ?? "", pe: h.pe ?? (plain ? h.body ?? "" : ""), dx: h.dx ?? "", ix: h.ix ?? "", goal: h.goal ?? "", plan: h.plan ?? "" }); toast(`คัดลอกจากบันทึก ${h.at.slice(0, 16)} แล้ว${swap} · ตรวจแก้ให้ตรงกับวันนี้ก่อนบันทึก`); setFull(true); };
+    if (exam || (["pe", "ix", "goal", "plan"] as const).some((k) => f[k].trim() && f[k] !== (h[k] ?? ""))) return confirm({ title: "คัดลอกทับที่กรอกไว้", message: "บันทึกการตรวจรักษามีข้อความแล้ว · คัดลอกทับใช่หรือไม่", okLabel: "คัดลอกทับ", onOk: run });
     run();
   };
+  const setForm = (v: string) => setF((x) => { if (!x) return x; const { form: _f, ...rest } = x.exam; return { ...x, exam: (v ? { ...rest, form: v } : rest) as Exam }; }); // eslint-disable-line @typescript-eslint/no-unused-vars
+  const formOpts = EXAM_FORMS.map((x) => ({ value: x.id as string, title: x.name, sub: x.sub }));
   const step = (n: number, done: boolean) => <i className={done ? "is-done" : ""}>{done ? "✓" : n}</i>;
   return (
-    <Modal open wide title={`${ed ? "แก้ไขบันทึกการฟื้นฟู" : "บันทึกการฟื้นฟู"} · ${t.residentName || t.courseName}`} onClose={onClose}
+    <Modal open wide={full} title={`${ed ? "แก้ไขบันทึกการฟื้นฟู" : "บันทึกการฟื้นฟู"} · ${t.residentName || t.courseName}`} onClose={onClose}
       footer={<>{miss.length > 0 && <span className="pk-miss">ยังขาด: {miss.join(" · ")}</span>}
         <button className="btn-soft" onClick={onClose}>ยกเลิก</button>
         <SaveButton state={busy} disabled={miss.length > 0 || (!!ed && !left?.open)} onClick={save}>{ed ? "บันทึกการแก้ไข" : "บันทึก · ตัดคอร์ส 1 ครั้ง"}</SaveButton></>}>
@@ -202,12 +217,27 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
         </> : <p className="pk-who-line"><b>{t.residentName || t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`} title="ขึ้นตามตำแหน่งของคนที่เข้าระบบ">{DISC_TH[disc]}</i>{t.hn ? ` · ${t.hn}` : ""} · ครั้งที่ {t.used + 1}/{t.total}{t.visit ? ` · เช็คอิน ${t.visit.at} น.` : ""}{t.forName ? ` · บันทึกแทน ${t.forName}` : ""}</p>}
         {t.copy && !ed && <p className="pk-copied"><b>คัดลอกจากบันทึก {t.copy.at.slice(0, 16)}{t.copy.author ? ` · ${t.copy.author}` : ""}</b> ยังไม่บันทึก · ตรวจแก้ให้ตรงกับวันนี้ แล้วกด บันทึก เอง · สัญญาณชีพวัดใหม่</p>}
 
+        {/* 2 ช่องเลือกอยู่บนสุดเสมอ: แบบตรวจร่างกาย · คัดลอกจากวันอื่น */}
+        <div className="ex-pick2">
+          <div className="ex-pick-f"><span className="ex-title">แบบตรวจร่างกาย</span>
+            <PickList className="ex-pick" value={typeof f.exam.form === "string" ? f.exam.form : ""} placeholder="เลือกแบบตรวจร่างกาย" aria-label="เลือกแบบตรวจร่างกาย"
+              options={[...formOpts, ...(f.exam.form ? [{ value: "", title: "ไม่ใช้แบบตรวจ", tone: "muted" as const }] : [])]} onChange={(v) => { setForm(v); if (v) setFull(true); }} /></div>
+          {/* คัดลอกจากปุ่มข้างนอกมาแล้ว = ไม่แสดงช่องนี้ (กันสับสน) */}
+          {!ed && !t.copy && past.length > 0 && <div className="ex-pick-f"><span className="ex-title">คัดลอกจากวันอื่น</span>
+            <div className="ex-copy">
+              <PickList className="pk-copy-pick" value={pick} onChange={setPick} aria-label="เลือกวันที่บันทึกที่จะคัดลอก" title="คัดลอกจากบันทึกครั้งไหน"
+                options={past.map((h, i) => ({ value: h.id, title: h.at.slice(0, 16), sub: h.author ?? undefined, badge: i === 0 ? "ครั้งก่อน" : undefined }))} />
+              <button type="button" className="btn-soft" onClick={copyFrom}>คัดลอก</button>
+            </div></div>}
+        </div>
+        {!full && area("pe", "Objective - รายละเอียดเพิ่มเติม", "เช่น ROM เข่าขวา 0–110°")}
+
         {/* วันเวลาที่ทำ = เวลาตอนกดบันทึก (ไม่มีช่องให้เลือก · 9 ธ.ค. 2569) · แก้ไขบันทึกเดิม = คงวันเวลาเดิม แก้ได้แค่นาทีที่ทำ · ไม่ได้เช็คอิน = กรอกนาทีที่ทำ */}
         {(ed || direct) && <div className="pk-dt">
           <label className="pk-num"><span>ระยะเวลาที่ทำ (นาที)</span><span className="pk-num-in"><input type="number" inputMode="numeric" min={1} max={300} value={f.minutes} onChange={(e) => set({ minutes: e.target.value })} aria-label="ระยะเวลาที่ทำ (นาที)" /></span></label>
         </div>}
 
-        <section className="pk-step is-opt">
+        {full && <><section className="pk-step is-opt">
           <button type="button" className="pk-step-h" aria-expanded={f.showVit} onClick={() => set({ showVit: !f.showVit })}>
             <h4>{step(1, filled > 0)}สัญญาณชีพ<small>{filled ? `กรอกแล้ว ${filled} ค่า · ` : ""}วัดได้ช่องไหนกรอกช่องนั้น</small></h4>
             <span aria-hidden>{f.showVit ? "−" : "+"}</span>
@@ -226,29 +256,23 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
             <span aria-hidden>{f.showTx ? "−" : "+"}</span>
           </button>
           {f.showTx && <>
-            {/* คัดลอกจากปุ่มข้างนอกมาแล้ว = ไม่แสดงแถบนี้ (กันสับสน) */}
-            {!ed && !t.copy && past.length > 0 && <div className="pk-copy">
-              <span>คัดลอกจาก</span>
-              <PickList className="pk-copy-pick" value={pick} onChange={setPick} aria-label="เลือกวันที่บันทึกที่จะคัดลอก" title="คัดลอกจากบันทึกครั้งไหน"
-                options={past.map((h, i) => ({ value: h.id, title: h.at.slice(0, 16), sub: h.author ?? undefined, badge: i === 0 ? "ครั้งก่อน" : undefined }))} />
-              <button type="button" className="btn-soft" onClick={copyFrom}>คัดลอก</button>
-              <small>เติมบันทึกการตรวจรักษา · สัญญาณชีพวัดใหม่</small>
-            </div>}
             {(t.last?.cc || t.last?.dx) && <p className="pk-carry">Subjective และ Diagnosis ดึงจากครั้งก่อนให้แล้ว · แก้ได้</p>}
             {area("cc", "Subjective - อาการและข้อมูลจากผู้รับบริการ", "เช่น ปวดเข่าขวาเวลาเดิน")}
-            {/* Objective แบบติ๊กตามแบบฟอร์มตรวจร่างกาย + Body chart (11 ธ.ค. 2569) · ช่องพิมพ์เดิมเป็นรายละเอียดเพิ่มเติม */}
-            <div className="pk-full ex-wrap"><span className="ex-title">Objective - ผลการตรวจประเมิน <small>ติ๊กเฉพาะที่ตรวจ · ใส่รายละเอียดต่อท้ายได้</small></span>
-              <PhysioExam value={f.exam} onChange={(exam) => setF((x) => (x ? { ...x, exam } : x))} /></div>
+            {/* Objective แบบติ๊กตามแบบฟอร์มตรวจร่างกาย + Body chart (11 ธ.ค. 2569) · ช่องพิมพ์เดิมเป็นรายละเอียดเพิ่มเติม
+                แสดงหัวข้อตามแบบตรวจที่เลือกด้านบน · ไม่ใช้แบบตรวจ = เห็นแค่ช่องรายละเอียดเพิ่มเติม */}
+            {(f.exam.form || other > 0) && <div className="pk-full ex-wrap"><span className="ex-title">Objective - {f.exam.form ? examForm(f.exam).name : "ผลการตรวจประเมิน"}{f.exam.form ? <small>ติ๊กเฉพาะที่ตรวจ · ใส่รายละเอียดต่อท้ายได้</small> : null}</span>
+              {other > 0 && <p className="ex-lost">กรอกไว้ในแบบตรวจอื่น {other} ช่อง · จะไม่ถูกบันทึก · เลือกแบบเดิมกลับเพื่อใช้ค่านั้น</p>}
+              {f.exam.form ? <PhysioExam key={String(f.exam.form)} value={f.exam} onChange={(exam) => setF((x) => (x ? { ...x, exam } : x))} /> : null}</div>}
             {area("pe", "Objective - รายละเอียดเพิ่มเติม", "เช่น ROM เข่าขวา 0–110°")}
             {area("dx", "Diagnosis - การวินิจฉัย", "เช่น Knee OA (R)")}
             {area("ix", "Intervention - การบำบัดและฟื้นฟูที่ให้บริการ", "เช่น ฝึกเดิน 30 เมตร · ประคบร้อน 15 นาที")}
             {area("goal", "Goal - เป้าหมาย", "เช่น เดินได้เองด้วย walker 50 เมตร ใน 4 สัปดาห์")}
             {area("plan", "Plan - แผนการบำบัดและฟื้นฟู", "เช่น เพิ่มกำลังกล้ามเนื้อต้นขา 3 ครั้ง/สัปดาห์")}
           </>}
-        </section>
+        </section></>}
 
         {needPhoto && <section className="pk-step">
-          <h4>{step(3, f.photos.length > 0)}แนบรูปภาพ<small>{f.photos.length}/{MAX_PHOTOS} · อย่างน้อย 1 รูป</small></h4>
+          <h4>{step(full ? 3 : 1, f.photos.length > 0)}แนบรูปภาพ<small>{f.photos.length}/{MAX_PHOTOS} · อย่างน้อย 1 รูป</small></h4>
           {f.photos.length > 0 && <div className="pk-photos">{f.photos.map((ph, i) => (
             <span key={i}><img src={ph} alt={`รูปงาน ${i + 1}`} /><button type="button" aria-label={`ลบรูปที่ ${i + 1}`} onClick={() => set({ photos: f.photos.filter((_, k) => k !== i) })}>×</button></span>
           ))}</div>}

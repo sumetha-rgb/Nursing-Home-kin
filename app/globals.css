@@ -6385,6 +6385,18 @@ main.ka-tab-in > * { animation:ka-tab-in .25s ease-out; }
 .ex-box { display:inline-grid; place-items:center; width:16px; height:16px; border-radius:4px; border:1.5px solid #C9B48D; background:#fff; font-size:11px; line-height:1; color:#8a6a35; }
 .ex-chips button.is-on .ex-box { border-color:#fff; }
 .ex-chips button[role=radio] .ex-box { border-radius:999px; }
+.ex-pick { display:block; width:100%; }
+.ex-pick2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:10px 14px; }
+.ex-pick-f { display:grid; gap:6px; min-width:0; align-content:start; }
+.ex-pick-f .ex-title { font-size:14px; font-weight:600; color:#5C4829; }
+.ex-copy { display:flex; gap:8px; align-items:stretch; }
+.ex-copy .pk-copy-pick { flex:1 1 0; min-width:0; }
+.ex-lost { font-size:12.5px; font-weight:400; color:#A8402F; }
+.ex-limit { display:grid; gap:6px; padding:8px 10px; border-left:2px solid #E6D9C2; }
+.ex-limit small { font-size:12px; color:#8C7756; }
+.ex-limit .ex-chips { align-items:center; flex-wrap:nowrap; }
+.ex-limit .ex-chips button { flex:none; }
+.ex-limit .ex-chips input { flex:1 1 0; min-width:0; }
 .ex-ms { display:grid; grid-template-columns:auto 1fr; gap:10px; align-items:center; }
 .ex-cross { display:grid; grid-template-columns:repeat(2, 92px); }
 .ex-cross label { display:grid; gap:2px; padding:6px 8px; font-size:11px; color:#8C7756; }
