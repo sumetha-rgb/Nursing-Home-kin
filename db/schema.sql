@@ -1660,3 +1660,41 @@ CREATE TABLE IF NOT EXISTS rehab_evals (
 );
 CREATE INDEX IF NOT EXISTS rehab_evals_res ON rehab_evals (resident_id, disc, eval_date);
 COMMENT ON TABLE rehab_evals IS 'แบบประเมินทีมฟื้นฟูรายเดือน (PT/OT) Pre-test และ Post-test';
+
+-- ตารางทีมฟื้นฟูจาก Google Sheet (24 ธ.ค. 2569 · lib/rehabSheet) · ทางเดียว ชีต → ระบบ
+--  rehab_sheets      = การเชื่อมของแต่ละสาขา · key_hash = sha256 ของรหัสที่สคริปต์ในชีตใช้ส่งข้อมูล (ไม่เก็บรหัสจริง)
+--  rehab_sheet_days  = ตารางที่อ่านแล้วของแต่ละวัน (SheetDay) · วันที่มีในนี้ใช้แทนแผนในคอร์สตอนแสดง
+--  rehab_sheet_names = ที่หัวหน้าจับคู่ไว้ · ref ว่าง = ไม่ต้องดึง/ไม่อยู่ในระบบ
+CREATE TABLE IF NOT EXISTS rehab_sheets (
+  branch      text PRIMARY KEY,
+  key_hash    text NOT NULL UNIQUE,
+  key_hint    text,
+  is_on       boolean NOT NULL DEFAULT true,
+  since       date NOT NULL DEFAULT (now() AT TIME ZONE 'Asia/Bangkok')::date,
+  sheet_url   text,
+  last_at     timestamptz,
+  last_tab    text,
+  log         jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_by  text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS rehab_sheet_days (
+  branch      text NOT NULL REFERENCES rehab_sheets(branch) ON DELETE CASCADE,
+  day         date NOT NULL,
+  gid         text NOT NULL,
+  data        jsonb NOT NULL,
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (branch, day)
+);
+CREATE TABLE IF NOT EXISTS rehab_sheet_names (
+  branch      text NOT NULL REFERENCES rehab_sheets(branch) ON DELETE CASCADE,
+  kind        text NOT NULL CHECK (kind IN ('staff', 'resident', 'course')),
+  name        text NOT NULL,
+  ref         text,
+  made_by     text,
+  made_at     timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (branch, kind, name)
+);
+COMMENT ON TABLE rehab_sheets IS 'การเชื่อมตารางทีมฟื้นฟูกับ Google Sheet ต่อสาขา';
+COMMENT ON TABLE rehab_sheet_days IS 'ตารางทีมฟื้นฟูรายวันที่อ่านจาก Google Sheet';
+COMMENT ON TABLE rehab_sheet_names IS 'จับคู่ชื่อใน Google Sheet กับบัญชี ผู้รับบริการ และคอร์ส';

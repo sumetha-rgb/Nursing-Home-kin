@@ -18,6 +18,8 @@ import { courseLifeMonths, courseMinutes, dayLabel, dowOf, hideReasons, minOn, N
 import { INTAKE_SINCE } from "@/lib/vitalPlan";
 import { AUTO_BY, courseCut, voidQuery, type CourseCut } from "@/lib/physioPackages";
 import { thaiDateStamp } from "@/lib/receiptNo";
+import { applySheets, SHEET_LOCK, type SheetCase } from "@/lib/rehabSheet";
+import { loadSheets, sheetCovers } from "@/lib/rehabSheetServer";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -118,7 +120,7 @@ const TH_AT = (col: string) => `to_char(${col} AT TIME ZONE 'Asia/Bangkok', 'DD/
 const inTeam = (c: { therapist_id?: unknown; plan_slots?: unknown }, id: string) => c.therapist_id === id || JSON.stringify(c.plan_slots ?? {}).includes(`"${id}"`);
 /** SQL: ทีมของคอร์ส (plan_slots) มีรหัสนี้ · รหัสเป็น UUID ไม่มีอักขระพิเศษของ LIKE */
 const slotHas = (col: string, p: string) => `coalesce(${col}::text, '') LIKE '%"' || ${p} || '"%'`;
-type BusyCase = { id: string; resident_name: string; therapist_id: string | null; therapist_name: string | null; plan_days: number[] | null; plan_dates: string[] | null; plan_time: string | null; plan_minutes: number | null; plan_slots: PlanSlots | null };
+type BusyCase = { id: string; branch_name?: string; resident_name: string; therapist_id: string | null; therapist_name: string | null; plan_days: number[] | null; plan_dates: string[] | null; plan_time: string | null; plan_minutes: number | null; plan_slots: PlanSlots | null };
 /** เอาข้อมูลเฉพาะนัดของวันนั้นออก (ห้อง หมายเหตุ ความยาว เลขครั้ง) */
 function dropDay(s: PlanSlots, date: string): PlanSlots {
   const cut = <T,>(m?: Record<string, T>) => { const o = { ...(m ?? {}) }; delete o[date]; return o; };
@@ -160,15 +162,20 @@ async function offBlocks(ids: string[], from: string, to: string): Promise<{ blo
 async function busyOn(who: { id: string; name: string }, dates: string[], a0: number, a1: number, skipCourse: string) {
   if (!dates.length || Number.isNaN(a0)) return [] as { date: string; why: string }[];
   const span = [...dates].sort();
-  const [blk0, hrs, ks, tasks, hrOff] = await Promise.all([
+  const [blk0, hrs, ks, tasks, hrOff, sheets] = await Promise.all([
     sql(`SELECT date::text AS date, start_min AS s, end_min AS e, reason FROM physio_blocks WHERE therapist_id = $1 AND date = ANY($2::date[])`, [who.id, dates]).catch(() => []) as Promise<{ date: string; s: number | null; e: number | null; reason: string | null }[]>,
     sql(`SELECT start_min AS s, end_min AS e, days FROM physio_hours WHERE therapist_id = $1`, [who.id]).catch(() => []) as Promise<{ s: number; e: number; days: number[] | null }[]>,
-    sql(`SELECT id, resident_name, therapist_id, therapist_name, plan_days, plan_dates, plan_time, plan_minutes, plan_slots FROM physio_courses
+    sql(`SELECT id, resident_name, branch_name, therapist_id, therapist_name, plan_days, plan_dates, plan_time, plan_minutes, plan_slots FROM physio_courses
          WHERE id <> $1 AND used < total AND coalesce(status, '') <> 'ปิดคอร์ส' AND (therapist_id = $2 OR ${slotHas("plan_slots", "$2")})`, [skipCourse, who.id]) as unknown as Promise<BusyCase[]>,
     taskBlocks([who.id], span[0], span[span.length - 1]),
     hrOffDays([who.id], span[0], span[span.length - 1], true),
+    loadSheets(null, span[0]),
   ]);
-  const blk = [...hrOff.days.filter((x) => x.kind === "off").map((x) => ({ date: x.date, s: null, e: null, reason: "หยุดตามตารางเวร KIN HR" })), ...blk0, ...tasks];
+  // วันที่ใช้ตารางจาก Google Sheet: นัดและงานในชีตนับเป็นไม่ว่าง · แผนที่เก็บในคอร์สของสาขานั้นไม่นับ
+  const sheetBusy = sheets.flatMap((s) => s.days.flatMap((x) => [...x.appts.map((a) => ({ ...a, why: `${a.room} ${a.name}` })), ...x.busy.map((a) => ({ ...a, why: a.text }))]
+    .filter((a) => s.names.staff[a.nick]?.id === who.id).map((a) => ({ date: x.date, s: a.s, e: a.e, reason: `${a.why} (Google Sheet)` }))));
+  const inSheet = (branch: string | undefined, d: string) => sheets.some((s) => s.branch === branch && s.days.some((x) => x.date === d));
+  const blk = [...hrOff.days.filter((x) => x.kind === "off").map((x) => ({ date: x.date, s: null, e: null, reason: "หยุดตามตารางเวร KIN HR" })), ...blk0, ...tasks, ...sheetBusy];
   const wh = hrs[0], DAY = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
   const out: { date: string; why: string }[] = [];
   for (const d of dates) {
@@ -177,7 +184,7 @@ async function busyOn(who: { id: string; name: string }, dates: string[], a0: nu
       : wh?.days?.length && !wh.days.includes(dowOf(d)) ? `ไม่เข้างานวัน${DAY[dowOf(d)]}`
       : wh && (a0 < wh.s || a1 > wh.e) ? `นอกเวลางาน (${hmOf(wh.s)}–${hmOf(wh.e)})` : "";
     if (!why) {
-      const hit = ks.filter((x) => onDate(schedOf(x), d) && whoOn(x, d)?.id === who.id).find((x) => { const s = minOf(timeOn(x, d)); return !Number.isNaN(s) && s < a1 && a0 < s + minOn(x, d); });
+      const hit = ks.filter((x) => !inSheet(x.branch_name, d) && onDate(schedOf(x), d) && whoOn(x, d)?.id === who.id).find((x) => { const s = minOf(timeOn(x, d)); return !Number.isNaN(s) && s < a1 && a0 < s + minOn(x, d); });
       if (hit) { const s = minOf(timeOn(hit, d)); why = `มีนัด ${hit.resident_name} ${hmOf(s)}–${hmOf(s + minOn(hit, d))} (ยังทำไม่จบ)`; }
     }
     if (why) out.push({ date: d, why });
@@ -302,7 +309,7 @@ export async function GET(req: NextRequest) {
             FROM clinical_notes n WHERE n.kind = 'physio' AND n.author = $1 AND n.created_at > now() - interval '90 days' ORDER BY n.created_at`, [me.name]);
         // ติดตามการส่งงาน (42 วันล่าสุด): บันทึกจริง · เช็คอินที่ไม่ได้บันทึก (วันก่อน ๆ) · วันที่จ่ายเคส/แก้แผนล่าสุด (จากบันทึกการใช้งาน · อ่านอย่างเดียว)
         const ids = (cases as { id: string }[]).map((c) => c.id);
-        const [log, stale, assigned] = await Promise.all([
+        const [log, stale, assigned0, sheetRows] = await Promise.all([
           // by_id = นักบำบัดที่เช็คอินทำครั้งนั้นจริง (ไม่ใช่ผู้รับผิดชอบเคสปัจจุบัน · ย้ายเคสแล้วผลงานเดิมยังเป็นของคนเดิม)
           sql(`SELECT n.id, n.data->>'course_id' AS course_id, n.resident_name, n.author, ${DISC("n")} AS disc, ((n.created_at AT TIME ZONE 'Asia/Bangkok')::date)::text AS date, ${HM("n.created_at")} AS at, n.title,
                 (SELECT v.therapist_id FROM physio_visits v WHERE v.note_id = n.id LIMIT 1) AS by_id
@@ -312,7 +319,12 @@ export async function GET(req: NextRequest) {
                 ${wOr("branch_name", "therapist_id")} ${br ? "" : "AND $1::text IS NOT NULL"}`, pm),
           ids.length ? sql(`SELECT record_id AS course_id, ((max(at) AT TIME ZONE 'Asia/Bangkok')::date)::text AS date FROM audit_logs
               WHERE area = 'physio' AND action = 'update' AND (summary LIKE 'จ่ายเคสกายภาพ%' OR summary LIKE 'จ่ายเคสทีมฟื้นฟู%') AND record_id = ANY($1) GROUP BY record_id`, [ids]) : Promise.resolve([]),
+          loadSheets(br, shiftDate(d, -42)),
         ]);
+        // วันที่มีใน Google Sheet ใช้ตารางจากชีตแทนแผนในคอร์ส (lib/rehabSheet · ไม่บันทึกทับ)
+        const sh = sheetRows.length ? applySheets(sheetRows, cases as unknown as (Parameters<typeof applySheets>[1][number])[], log as { course_id: string | null; resident_name: string; date: string }[], d) : null;
+        const shown = sh ? sh.cases : cases, sheets = sh?.sheets;
+        const assigned = sh ? [...(assigned0 as { course_id: string; date: string }[]), ...sh.assigned.filter((x) => !(assigned0 as { course_id: string }[]).some((y) => y.course_id === x.course_id))] : assigned0;
         // ตารางทั้งทีมใน KinApp (team=1 · ดึงเฉพาะตอนเปิดมุมมองนี้): นักบำบัดเห็นตารางเดียวกับหัวหน้า แต่ดูอย่างเดียว และไม่เห็นเหตุผลที่เพื่อนร่วมทีมไม่ว่าง
         const team = onlyMine(me) && q.get("team") === "1";
         if (onlyMine(me) && !team) {
@@ -322,8 +334,8 @@ export async function GET(req: NextRequest) {
           const blocks = await sql(`SELECT id, therapist_id, therapist_name, date::text AS date, start_min AS s, end_min AS e, reason, created_by AS by FROM physio_blocks
               WHERE therapist_id = $1 AND date BETWEEN ${BKK_TODAY} - 7 AND ${BKK_TODAY} + 400 ORDER BY date, start_min NULLS FIRST`, [me.id]).catch(() => []);
           const [tasks, off] = await Promise.all([taskBlocks([me.id], shiftDate(d, -7), shiftDate(d, 90)), offBlocks([me.id], shiftDate(d, -7), shiftDate(d, 90))]);
-          return NextResponse.json({ cases, therapists, today, month: (month as { author: string }[]).filter((m) => m.author === me.name),
-            visits, mylog, log, stale, assigned, blocks: [...off.blocks, ...blocks, ...tasks], date: d });
+          return NextResponse.json({ cases: shown, therapists, today, month: (month as { author: string }[]).filter((m) => m.author === me.name),
+            visits, mylog, log, stale, assigned, blocks: [...off.blocks, ...blocks, ...tasks, ...(sh?.blocks ?? []).filter((b) => b.therapist_id === me.id)], sheets, date: d });
         }
         // ช่วงไม่ว่างของนักบำบัด (ลา ป่วย ประชุม) · ยังไม่มีตาราง = ไม่มี
         const blocks = await sql(`SELECT id, therapist_id, therapist_name, date::text AS date, start_min AS s, end_min AS e, reason, created_by AS by FROM physio_blocks
@@ -334,9 +346,9 @@ export async function GET(req: NextRequest) {
           taskBlocks(tids, shiftDate(d, -7), shiftDate(d, 90), br),
           offBlocks(tids, shiftDate(d, -7), shiftDate(d, 90)),
         ]);
-        const busy = [...off.blocks, ...blocks, ...tasks] as PhysioBlock[];
-        if (team) return NextResponse.json({ cases, therapists, today, month: [], visits, log, stale, assigned, blocks: hideReasons(busy, me.id), hrFailed: off.hrFailed, hours, date: d });
-        return NextResponse.json({ cases, therapists, today, month, visits, mylog, log, stale, assigned, blocks: busy, hrIds: off.hrIds, hrFailed: off.hrFailed, hours, date: d });
+        const busy = [...off.blocks, ...blocks, ...tasks, ...(sh?.blocks ?? [])] as PhysioBlock[];
+        if (team) return NextResponse.json({ sheets, cases: shown, therapists, today, month: [], visits, log, stale, assigned, blocks: hideReasons(busy, me.id), hrFailed: off.hrFailed, hours, date: d });
+        return NextResponse.json({ sheets, cases: shown, therapists, today, month, visits, mylog, log, stale, assigned, blocks: busy, hrIds: off.hrIds, hrFailed: off.hrFailed, hours, date: d });
       }
       case "physio_history": {
         if (!canRead(me) && !canPhysio(me)) return forbidden();
@@ -843,16 +855,20 @@ ${free}` : "") : free).slice(0, 4000);
         // นักบำบัดขอคนแทนนัดของตัวเอง (ป่วย ลา ติดงาน) · แจ้งผู้จัดการ/ฝ่ายขายของสาขา · cancel = ถอนคำขอของตัวเอง
         if (!can(me, "physio.record")) return forbidden("ขอคนแทนได้เฉพาะนักบำบัด");
         const [c] = (await sql`SELECT id, name, resident_name, branch_name, therapist_id, therapist_name, plan_days, plan_dates, plan_time, plan_slots FROM physio_courses WHERE id = ${String(b.courseId ?? "")} AND used < total`) as { id: string; name: string; resident_name: string; branch_name: string; therapist_id: string | null; therapist_name: string | null; plan_days: number[] | null; plan_dates: string[] | null; plan_time: string | null; plan_slots: PlanSlots | null }[];
-        if (!c || !c.therapist_id) return bad("ไม่พบนัดนี้", 404);
+        if (!c) return bad("ไม่พบนัดนี้", 404);
         const date = String(b.date ?? ""), cancel = b.cancel === true;
         const [{ d: todayIso }] = (await sql(`SELECT ${BKK_TODAY}::text AS d`)) as { d: string }[];
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < todayIso || !onDate(schedOf(c), date)) return bad("ขอคนแทนได้เฉพาะนัดวันนี้หรือวันข้างหน้า");
+        // วันที่ใช้ Google Sheet: ดูนัดจากชีต (คำขอยังเก็บในคอร์ส)
+        const shs = /^\d{4}-\d{2}-\d{2}$/.test(date) && (await sheetCovers(c.branch_name, [date])).size ? await loadSheets(c.branch_name, date) : [];
+        const all = shs.length ? (await sql`SELECT id, resident_id, resident_name, branch_name, name, total, used, therapist_id, therapist_name, plan_days, plan_dates, plan_time, plan_minutes, plan_slots FROM physio_courses WHERE branch_name = ${c.branch_name} AND used < total`) as unknown as (SheetCase & typeof c & { plan_minutes: number | null })[] : [];
+        const v = shs.length ? applySheets(shs, all, [], todayIso).cases.find((x) => x.id === c.id) ?? c : c;
+        if (!v.therapist_id || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < todayIso || !onDate(schedOf(v), date)) return bad("ขอคนแทนได้เฉพาะนัดวันนี้หรือวันข้างหน้า");
         const rq = { ...(c.plan_slots?.req ?? {}) };
         if (cancel) {
           if (rq[date]?.by.id !== me.id) return forbidden("ถอนได้เฉพาะคำขอของคุณ");
           delete rq[date];
         } else {
-          if (whoOn(c, date)?.id !== me.id) return forbidden("ขอคนแทนได้เฉพาะนัดของคุณ");
+          if (whoOn(v, date)?.id !== me.id) return forbidden("ขอคนแทนได้เฉพาะนัดของคุณ");
           const reason = text(b.reason, 200);
           if (!reason) return bad("กรุณาระบุเหตุผลที่ขอคนแทน");
           rq[date] = { by: { id: me.id, name: me.name }, reason, at: thNowText() };
@@ -860,7 +876,7 @@ ${free}` : "") : free).slice(0, 4000);
         const { req: _old, ...rest } = c.plan_slots ?? {};
         const slots = { ...rest, ...(Object.keys(rq).length ? { req: rq } : {}) };
         await sql`UPDATE physio_courses SET plan_slots = ${Object.keys(slots).length ? JSON.stringify(slots) : null}::jsonb WHERE id = ${c.id}`;
-        const when = `${["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."][dowOf(date)]} ${Number(date.slice(8, 10))}/${Number(date.slice(5, 7))} ${c.plan_time ?? ""} น.`;
+        const when = `${["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."][dowOf(date)]} ${Number(date.slice(8, 10))}/${Number(date.slice(5, 7))} ${timeOn(v, date)} น.`;
         if (!cancel) {
           // คนที่จัดคนแทนได้ในสาขา: ผู้จัดการสาขา ฝ่ายขาย/แคชเชียร์ หรือคนที่ได้สิทธิ์จ่ายเคสรายคน
           const boss = (await sql`SELECT id FROM staff_users WHERE coalesce(status, 'ทำงาน') = 'ทำงาน' AND branch_name = ${c.branch_name}
@@ -875,10 +891,12 @@ ${free}` : "") : free).slice(0, 4000);
         // ยกเลิกนัดวันเดียว (เลือกวันผิด / ผู้รับบริการไม่สะดวก) · วันอื่นไม่เปลี่ยน · ไม่นับเป็นการจ่ายเคสใหม่
         if (!can(me, "physio.assign")) return forbidden("บัญชีนี้ไม่มีสิทธิ์จ่ายเคสทีมฟื้นฟู");
         const [c] = (await sql`SELECT id, name, resident_name, branch_name, therapist_id, therapist_name, plan_days, plan_dates, plan_time, plan_slots FROM physio_courses WHERE id = ${String(b.courseId ?? "")} AND used < total`) as { id: string; name: string; resident_name: string; branch_name: string; therapist_id: string | null; therapist_name: string | null; plan_days: number[] | null; plan_dates: string[] | null; plan_time: string | null; plan_slots: PlanSlots | null }[];
-        if (!c || !c.therapist_id) return bad("ไม่พบคอร์สที่จ่ายเคสแล้ว", 404);
+        if (!c) return bad("ไม่พบคอร์สที่จ่ายเคสแล้ว", 404);
         if (scoped(me) && c.branch_name !== me.branch) return forbidden();
         const date = String(b.date ?? "");
         const [{ d: todayIso }] = (await sql(`SELECT ${BKK_TODAY}::text AS d`)) as { d: string }[];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) { if ((await sheetCovers(c.branch_name, [date])).size) return bad(SHEET_LOCK, 409); }
+        if (!c.therapist_id) return bad("ไม่พบคอร์สที่จ่ายเคสแล้ว", 404);
         const explicitPlan = !!c.plan_dates?.length;
         const onPlan = onDate(schedOf(c), date);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < todayIso || !onPlan) return bad("ยกเลิกได้เฉพาะนัดวันนี้หรือวันข้างหน้า");
@@ -931,6 +949,7 @@ ${free}` : "") : free).slice(0, 4000);
         if (scoped(me) && c.branch_name !== me.branch) return forbidden();
         const date = String(b.date ?? "");
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return bad("วันที่ไม่ถูกต้อง");
+        if ((await sheetCovers(c.branch_name, [date])).size) return bad(SHEET_LOCK, 409);
         const place = text(b.place, 60), memo = text(b.memo, 200);
         const s0 = c.plan_slots ?? {};
         const pa = { ...(s0.placeAt ?? {}) }, mm = { ...(s0.memo ?? {}) };
@@ -951,10 +970,12 @@ ${free}` : "") : free).slice(0, 4000);
         // คนทำแทนเฉพาะนัดวันนั้น (ลา / สลับเวร) · ไม่เปลี่ยนแผนทั้งคอร์ส · ไม่นับเป็นการจ่ายเคสใหม่ (วันเริ่มนับ "ไม่ได้ทำ" คงเดิม)
         if (!can(me, "physio.assign")) return forbidden("บัญชีนี้ไม่มีสิทธิ์จ่ายเคสทีมฟื้นฟู");
         const [c] = (await sql`SELECT id, name, resident_name, branch_name, therapist_id, therapist_name, plan_days, plan_dates, plan_time, plan_minutes, plan_slots FROM physio_courses WHERE id = ${String(b.courseId ?? "")} AND used < total`) as { id: string; name: string; resident_name: string; branch_name: string; therapist_id: string | null; therapist_name: string | null; plan_days: number[] | null; plan_dates: string[] | null; plan_time: string | null; plan_minutes: number | null; plan_slots: PlanSlots | null }[];
-        if (!c || !c.therapist_id) return bad("ไม่พบคอร์สที่จ่ายเคสแล้ว", 404);
+        if (!c) return bad("ไม่พบคอร์สที่จ่ายเคสแล้ว", 404);
         if (scoped(me) && c.branch_name !== me.branch) return forbidden();
         const date = String(b.date ?? "");
         const [{ d: todayIso }] = (await sql(`SELECT ${BKK_TODAY}::text AS d`)) as { d: string }[];
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) { if ((await sheetCovers(c.branch_name, [date])).size) return bad(SHEET_LOCK, 409); }
+        if (!c.therapist_id) return bad("ไม่พบคอร์สที่จ่ายเคสแล้ว", 404);
         const onPlan = onDate(schedOf(c), date);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < todayIso || !onPlan) return bad("เลือกได้เฉพาะนัดวันนี้หรือวันข้างหน้า");
         const tid = text(b.therapistId, 80);
@@ -1070,6 +1091,7 @@ ${free}` : "") : free).slice(0, 4000);
         const from = isMove ? String(b.from ?? "") : "", to = String(isMove ? b.to ?? "" : b.date ?? "");
         const time = /^\d{2}:\d{2}$/.test(String(b.time ?? "")) ? String(b.time) : "";
         if (!okDate(to) || to < todayIso) return bad("เลือกได้เฉพาะวันนี้หรือวันข้างหน้า");
+        if ((await sheetCovers(c.branch_name, isMove && okDate(from) ? [from, to] : [to])).size) return bad(SHEET_LOCK, 409);
         if (!isMove && !time) return bad("กรุณาเลือกเวลา");
         // ความยาวเฉพาะนัด (22 ธ.ค. 2569: ตั้งเองได้ ไม่ล็อก 1 ชม.) · ไม่ส่งมา = เท่าเดิมของนัด / ตามแผนของคอร์ส
         const planMin = c.plan_minutes ?? courseMinutes(c) ?? 60, askMin = b.minutes === undefined || b.minutes === null ? null : Number(b.minutes);
@@ -1202,9 +1224,11 @@ ${free}` : "") : free).slice(0, 4000);
           const a0 = minOf(time), a1 = a0 + minutes;
           const when: string[] = dates.length ? dates.filter((d) => d >= todayIso) : [];
           if (!dates.length) for (let i = 0, x = todayIso; i < 400 && when.length < Math.max(1, Math.min(left, 120)); i++, x = new Date(Date.parse(`${x}T00:00:00Z`) + 864e5).toISOString().slice(0, 10)) if (weekly.includes(dowOf(x)) && !keepSkip.includes(x)) when.push(x);
+          // วันที่ใช้ตารางจาก Google Sheet ไม่ใช้แผนนี้ จึงไม่ต้องตรวจว่าว่างไหม
+          const cov = await sheetCovers(c.branch_name as string, when);
           const doer = (d: string): { id: string; name: string } => (keepDate[d] as { id?: string; name?: string } | undefined)?.id ? keepDate[d] as { id: string; name: string } : dow[String(dowOf(d))] ?? { id: tid, name: tname ?? "-" };
           const byWho = new Map<string, { who: { id: string; name: string }; dates: string[] }>();
-          for (const d of when) { const w = doer(d); const g = byWho.get(w.id) ?? { who: w, dates: [] }; g.dates.push(d); byWho.set(w.id, g); }
+          for (const d of when.filter((x) => !cov.has(x))) { const w = doer(d); const g = byWho.get(w.id) ?? { who: w, dates: [] }; g.dates.push(d); byWho.set(w.id, g); }
           const issues = (await Promise.all([...byWho.values()].map(async (g) => (await busyOn(g.who, g.dates, a0, a1, c.id as string)).map((x) => `${dayLabel(x.date)} ${g.who.name} ${x.why}`)))).flat();
           if (issues.length) return NextResponse.json({ error: `บันทึกไม่ได้ · นักบำบัดไม่ว่าง ${issues.length} วัน: ${issues.slice(0, 4).join(" · ")}${issues.length > 4 ? ` และอีก ${issues.length - 4} วัน` : ""} · เลือกเวลา วัน หรือคนอื่น`, leave: issues }, { status: 409 });
         }

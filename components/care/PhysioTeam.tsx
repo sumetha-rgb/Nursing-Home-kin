@@ -12,13 +12,15 @@ import PhysioHistoryModal from "./PhysioHistoryModal";
  *  จัดหรือย้ายนัดได้เฉพาะผู้จัดการสาขาและหัวหน้าทีมฟื้นฟู ที่ระบบจัดการ · กดนัดที่ทำแล้ว = ดูบันทึก
  *  ข้อมูลจาก /api/clinic?op=physio_board&team=1 (ดึงเฉพาะตอนเปิดมุมมองนี้ · เหตุผลที่คนอื่นไม่ว่างถูกซ่อนจาก server)
  */
-export default function PhysioTeam({ user }: { user: SessionUser }) {
-  const [d, setD] = useState<PhysioBoard | null>(null);
+export default function PhysioTeam({ user, watch }: { user: SessionUser; /** ผู้บริหารดูมุมมองของคนนี้: ใช้ข้อมูลที่ส่งมา ไม่ดึงเอง */ watch?: { board: PhysioBoard } }) {
+  const [own, setD] = useState<PhysioBoard | null>(null);
+  const ro = !!watch, d = watch?.board ?? own;
   const [err, setErr] = useState(false);
   const [hist, setHist] = useState<{ id: string; name: string } | null>(null);
   const load = useCallback(() => {
+    if (ro) return;
     fetch("/api/clinic?op=physio_board&team=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : Promise.reject())).then((x) => { setD(x); setErr(false); }).catch(() => setErr(true));
-  }, []);
+  }, [ro]);
   usePushRefresh((t) => t.startsWith("physio"), load);
   usePoll(load, 120_000, [load]);
 

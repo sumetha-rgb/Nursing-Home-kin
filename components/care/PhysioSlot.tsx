@@ -79,6 +79,21 @@ export default function PhysioSlot({ target, cases, therapists, today, blocks, d
   const explicitPlan = !!c.plan_dates?.length, left = c.total - c.used;
   const after = projectDates(explicitPlan ? { ...c, plan_dates: c.plan_dates!.filter((x) => x !== date) } : { ...c, plan_slots: { ...c.plan_slots, skip: [...(c.plan_slots?.skip ?? []), date] } }, today, doneToday);
   const unplanned = Math.max(0, left - after.length);
+  // นัดจาก Google Sheet: ดูได้อย่างเดียว แก้ที่ชีต
+  if (c.sheet?.includes(date)) return (
+    <Modal open title={`นัดทีมฟื้นฟู · ${c.resident_name}`} onClose={onClose} footer={<button type="button" className="btn-soft" onClick={onClose}>ปิด</button>}>
+      <div className="space-y-3">
+        <div className="pa-slothead">
+          <b>{DAY_FULL[dowOf(date)]} {dayLabel(date).replace(/^\S+ /, "")} · {span} น.</b>
+          <span>{c.name} · ครั้งที่ {noWas || auto} จาก {c.total} · {len} นาที</span>
+          <span>คนทำนัดนี้: <b>{now?.name ?? "-"}</b></span>
+          {placeOn(c, date) && <span>ห้องที่ทำ: {placeOn(c, date)}</span>}
+          {c.plan_slots?.memo?.[date] && <span>หมายเหตุ: {c.plan_slots.memo[date]}</span>}
+        </div>
+        {c.plan_slots?.req?.[date] && <p className="pk-vwarn"><b>{c.plan_slots.req[date].by.name} ขอคนแทน</b> · {c.plan_slots.req[date].reason} · เปลี่ยนคนทำที่ Google Sheet</p>}
+        <p className="pc-sheetnote">นัดนี้มาจาก Google Sheet · เปลี่ยนเวลา คนทำ หรือยกเลิกที่ชีต แล้วระบบเปลี่ยนตามใน 1–2 นาที</p>
+      </div>
+    </Modal>);
   const dd = `${DAY_FULL[dowOf(date)]}ที่ ${Number(date.slice(8, 10))} ${TH_MON[Number(date.slice(5, 7)) - 1]}`;
   return (<>
     <Modal open title={`นัดทีมฟื้นฟู · ${c.resident_name}`} onClose={onClose}

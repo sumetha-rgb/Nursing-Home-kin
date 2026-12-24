@@ -1,5 +1,5 @@
 "use client";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { tutorialsFor } from "@/lib/tutorials";
 import Link from "next/link";
@@ -22,7 +22,7 @@ import { useAutoRefresh, usePoll } from "@/lib/autoRefresh";
 import { HEALTH } from "@/lib/mock";
 import { daysLeft, Drug, DRUGS0, drugsFor, iso, MEALS, nowTh, Pack } from "@/lib/pharmacy";
 import AlertsBell from "@/components/care/AlertsBell";
-import BranchNotice from "@/components/BranchNotice";
+import BranchNotice, { BranchMenu } from "@/components/BranchNotice";
 import type { AssignPlan, AssignResult, RoutineItem } from "@/components/views/AssignDialog";
 import { effectiveTasks } from "@/lib/taskPlan";
 import { MASTER_TASKS } from "@/lib/mock";
@@ -53,6 +53,7 @@ const VitalsDialog = dynamic(() => import("@/components/care/VitalsDialog"));
 const FamilyLinkDialog = dynamic(() => import("@/components/care/FamilyLinkDialog"));
 const TutorialVideos = dynamic(() => import("@/components/TutorialVideos"));
 const PhysioKin = dynamic(() => import("@/components/care/PhysioKin"));
+const PhysioWatch = dynamic(() => import("@/components/care/PhysioWatch"));
 
 /* ---------- ข้อมูลจำลอง ---------- */
 /** งานวันนี้ใน KinApp (มาจากหน้างานประจำวันของผู้จัดการ) */
@@ -175,14 +176,22 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const dual = !!user.dual;
   const [side, setSide] = useState<"nurse" | "rehab">(isTherapist(user.role) ? "rehab" : "nurse");
   const physio = dual ? side === "rehab" : isTherapist(user.role);
-  const tabs = physio ? PHYSIO_TABS : TABS;
+  // ผู้บริหาร: สลับไปดูมุมมองของทีมฟื้นฟูได้ (เลือกดูทีละคน · ดูอย่างเดียว · components/care/PhysioWatch)
+  const boss = !dual && (user.viewAs ?? user.role) === "Global Admin", watching = boss && side === "rehab";
+  // ผู้บริหารกดชื่อสาขาบนหัวแอปเพื่อเลือกดูทีละสาขา (ตัวเดียวกับเว็บ · /api/auth/view) · โหลดใหม่แล้วกลับมาแท็บเดิม
+  const [brOpen, setBrOpen] = useState(false);
+  const closeBr = useCallback(() => setBrOpen(false), []);
+  const allBr = boss && !user.viewAs, brName = allBr ? "ทุกสาขา" : user.branch || "-";
+  const tabs = physio || watching ? PHYSIO_TABS : TABS;
   const [tab, setTab] = useState<Tab>(physio ? "ptoday" : "tasks");
   const sideKey = `kin.app.side.${user.id}`;
-  const pickSide = (v: "nurse" | "rehab") => { setSide(v); setTab(v === "rehab" ? "ptoday" : "tasks"); try { localStorage.setItem(sideKey, v); } catch {} };
+  const rehabTab: Tab = boss ? "pweek" : "ptoday";
+  const pickSide = (v: "nurse" | "rehab") => { setSide(v); setTab(v === "rehab" ? rehabTab : "tasks"); try { localStorage.setItem(sideKey, v); } catch {} };
   useEffect(() => {
-    if (!dual) return;
-    try { const v = localStorage.getItem(sideKey); if ((v === "nurse" || v === "rehab") && v !== side) { setSide(v); setTab(v === "rehab" ? "ptoday" : "tasks"); } } catch {}
-  }, [dual]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (!dual && !boss) return;
+    try { const v = localStorage.getItem(sideKey); if ((v === "nurse" || v === "rehab") && v !== side) { setSide(v); setTab(v === "rehab" ? rehabTab : "tasks"); }
+      const back = sessionStorage.getItem("kin.app.back"); if (back) { sessionStorage.removeItem("kin.app.back"); if ((v === "rehab" ? PHYSIO_TABS : TABS).some((x) => x.id === back)) setTab(back as Tab); } } catch {}
+  }, [dual, boss]); // eslint-disable-line react-hooks/exhaustive-deps
   // เปลี่ยนแท็บ: เนื้อหาค่อย ๆ ขึ้น (ไม่โผล่ทั้งก้อน)
   const mainRef = useRef<HTMLElement>(null), firstTab = useRef(true);
   useEffect(() => {
@@ -677,7 +686,8 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
           <Avatar kind="staff" id={user.id} name={user.name} size={36} />
         </button>
         <div className="min-w-0 flex-1 leading-tight">
-          <p className="truncate text-[14px] font-semibold text-gold-900" title={`สาขา${user.branch || "-"}`}>{user.branch || "-"}{shownShift ? ` · เวร${shownShift}` : ""}</p>
+          {boss ? <button type="button" className={`ka-br ${allBr ? "" : "is-view"}`} aria-haspopup="menu" aria-expanded={brOpen} aria-label={`กำลังดู${allBr ? "ทุกสาขา" : `สาขา${brName}`} กดเพื่อเปลี่ยนสาขา`} onClick={() => setBrOpen(true)}><Icon name="building" className="h-4 w-4 shrink-0" /><b>{brName}</b><Icon name="chevron" className="h-4 w-4 shrink-0" /></button>
+            : <p className="truncate text-[14px] font-semibold text-gold-900" title={`สาขา${user.branch || "-"}`}>{user.branch || "-"}{shownShift ? ` · เวร${shownShift}` : ""}</p>}
           <p className="truncate text-xs text-gold-600">{shownShift ? `${shiftRange(shStart, shownShift === "ดึก")} · ` : ""}{new Date(now).toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short" })} · {new Date(now).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" })}</p>
         </div>
         <AlertsBell compact />
@@ -691,7 +701,9 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         )}
         <div className="absolute inset-x-0 top-full"><OfflineBar /></div>
       </header>
-      {dual && (
+      {/* นอก header: พื้นเบลอของ header ทำให้ฉากหลังที่กดปิดครอบไม่เต็มจอ */}
+      {boss && brOpen && <div className="ka-brmenu"><BranchMenu user={user} align="left" onClose={closeBr} onPicked={() => { try { sessionStorage.setItem("kin.app.back", tab); } catch { /* ไม่จำก็ได้ */ } }} /></div>}
+      {(dual || boss) && (
         <div className="ka-side" role="radiogroup" aria-label="เลือกงาน">
           {([["nurse", "check", "งานพยาบาล"], ["rehab", "pulse", "ทีมฟื้นฟู"]] as const).map(([v, ic, t]) => (
             <button key={v} type="button" role="radio" aria-checked={side === v} className={side === v ? "is-on" : ""} onClick={() => pickSide(v)}><Icon name={ic} className="h-4 w-4" />{t}</button>
@@ -857,9 +869,10 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         {/* ให้ยา: ไม่มีจัดซอง/QA แล้ว · ยาตามมื้อของทุกคน กดให้ยาทีละคน (แบบผสม) · บันทึกเป็นการเบิกชุดเดียวกับ KINmed */}
         {tab === "meds" && <GiveMeds drugs={drugs} people={RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "") }))} stockLink={can(user, "app.pharmacy")} />}
 
-        {tab === "ptoday" && <><CheckInCard user={user} compact />{nudgeRows()}</>}
-        {PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} taskOf={physioTask} otherTasks={physioOther} otherN={myPending.length + myFacLeft.length} />}
-        {tab === "ptoday" && pushBar()}
+        {watching && PHYSIO_VIEWS.includes(tab) && <PhysioWatch view={tab as "ptoday" | "pweek" | "pcases"} user={user} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} />}
+        {!watching && tab === "ptoday" && <><CheckInCard user={user} compact />{nudgeRows()}</>}
+        {!watching && PHYSIO_VIEWS.includes(tab) && <PhysioKin view={tab as "ptoday" | "pweek" | "pcases"} user={user} onCount={setPkCount} onResident={(id, t) => { setProfTab(t ?? null); setProfile(id); }} taskOf={physioTask} otherTasks={physioOther} otherN={myPending.length + myFacLeft.length} />}
+        {!watching && tab === "ptoday" && pushBar()}
 
         {/* ผู้รับบริการ (แบบใหม่): แถวละคน จัดกลุ่มตามห้อง · ป้ายสถานะสั้น 1–3 อัน · กดแถว = หน้ารายคน */}
         {tab === "residents" && (() => {
@@ -883,7 +896,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
           ];
           const roomName = (rm: string) => (rm === "-" || !rm ? "ยังไม่มีห้อง" : `ห้อง ${rm}`);
           return <>
-            <div className="ka-head"><div><h1>ผู้รับบริการ</h1><p>{RESIDENTS.length} คน · สาขา{user.branch || "-"}</p></div></div>
+            <div className="ka-head"><div><h1>ผู้รับบริการ</h1><p>{RESIDENTS.length} คน · {allBr ? "ทุกสาขา" : `สาขา${user.branch || "-"}`}</p></div></div>
             <div className="kn-find">
               <label className="ka-search"><Icon name="search" className="h-4 w-4" /><input value={resQ} onChange={(e) => setResQ(e.target.value)} placeholder="ค้นหาชื่อหรือเลขห้อง" aria-label="ค้นหาผู้รับบริการ" /></label>
               {rooms.length > 1 && <button type="button" className={`kn-roombtn ${resRoom ? "is-on" : ""}`} onClick={() => setRoomOpen(true)} aria-label={`เลือกห้อง · ตอนนี้ ${resRoom ? roomName(resRoom) : "ทุกห้อง"}`}>
@@ -1025,7 +1038,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
               <p className="ka-h">บัญชีและตั้งค่า</p>
               <section className="ka-me-card">
                 <AvatarEdit kind="staff" id={user.id} name={user.name} size={76} onDone={(m) => toast(m)}
-                  title={<span className="ka-me-name"><b>{user.name}</b><small>{ROLE_INFO[user.role].th} · สาขา{user.branch || "-"}</small></span>} />
+                  title={<span className="ka-me-name"><b>{user.name}</b><small>{ROLE_INFO[user.viewAs ?? user.role].th} · {allBr ? "ทุกสาขา" : `${user.viewAs ? "กำลังดู" : ""}สาขา${user.branch || "-"}`}</small></span>} />
               </section>
               <ul className="ka-set" aria-label="ตั้งค่าและบัญชี">
                 {push.state !== "loading" && push.state !== "none" && <li><button type="button" disabled={push.busy} onClick={togglePush}>
@@ -1048,7 +1061,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         {/* แคปซูลของแท็บที่เลือก เลื่อนไปหาแท็บใหม่ (แทนการกระโดด) */}
         {tabs.some((x) => x.id === tab) && <span className="ka-nav-pill" aria-hidden style={{ ["--i" as string]: tabs.findIndex((x) => x.id === tab) }} />}
         {tabs.map((x) => {
-          const n = x.id === "tasks" ? myPending.length : x.id === "meds" ? ready.length : x.id === "ptoday" ? pkCount + myPending.length + myFacLeft.length : 0;
+          const n = x.id === "tasks" ? myPending.length : x.id === "meds" ? ready.length : x.id === "ptoday" && !watching ? pkCount + myPending.length + myFacLeft.length : 0;
           return (
             <button key={x.id} type="button" aria-current={tab === x.id ? "page" : undefined} className={tab === x.id ? "is-on" : ""} onClick={() => { setTab(x.id); setFab(false); window.scrollTo(0, 0); }}>
               <span className="ka-nav-ic"><Icon name={x.icon} className="h-[22px] w-[22px]" />{n > 0 && <i className={`ka-bdg ${(x.id === "tasks" || x.id === "ptoday") && myLate.length ? "is-bad" : ""}`}>{n > 99 ? "99+" : n}</i>}</span>{x.label}

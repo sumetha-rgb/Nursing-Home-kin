@@ -17,6 +17,8 @@ export type PhysioCase = {
   plan_dates?: string[] | null;
   /** นักบำบัดหลายคน: คนทำตามวันในสัปดาห์ (dow) และคนทำแทนเฉพาะวัน (date) · ไม่มี = ผู้รับผิดชอบหลักทำทุกนัด */
   plan_slots?: PlanSlots | null;
+  /** วันที่ที่นัดมาจาก Google Sheet (แก้ที่ชีต) */
+  sheet?: string[];
   /** บันทึกล่าสุด 3 ครั้ง (ใหม่ก่อน) */
   recent: PhysioNote[];
   /** วันที่ประเมินรายเดือนล่าสุดของผู้รับบริการ แยก PT/OT (YYYY-MM-DD) · null = ยังไม่เคยประเมิน */
@@ -156,12 +158,12 @@ export const recBy = (d: Pick<PhysioBoard, "therapists">, r: Pick<PhysioRecord, 
 /** นักบำบัดไม่ว่าง (ลา ป่วย ประชุม) · s/e = นาทีของวัน · ว่าง = ทั้งวัน */
 export type PhysioBlock = { id: string; therapist_id: string; therapist_name: string | null; date: string; s: number | null; e: number | null; reason: string | null; by?: string | null;
   /** งานทั่วไปที่มอบให้คนนี้ (ตาราง daily_tasks · แก้หรือยกเลิกที่หน้า มอบหมายและตรวจงาน) */ task?: boolean; /** ส่งงานแล้ว */ done?: boolean;
-  /** วันหยุดจากตารางเวร KIN HR (แก้ที่ KIN HR · lib/hrOff) */ off?: boolean; /** เหตุผลถูกซ่อน (hideReasons) */ hid?: boolean; /** ขอหยุดใน KIN HR ยังรออนุมัติ = เตือนเท่านั้น ยังวางนัดได้ */ wish?: boolean };
+  /** วันหยุดจากตารางเวร KIN HR (แก้ที่ KIN HR · lib/hrOff) */ off?: boolean; /** เหตุผลถูกซ่อน (hideReasons) */ hid?: boolean; /** มาจาก Google Sheet (lib/rehabSheet) · แก้ที่ชีต */ sheet?: boolean; /** เป็นนัดผู้รับบริการจากชีตที่ยังลงคอร์สไม่ได้ (ไม่มีคอร์ส · นัดที่ 2 ของวัน) */ pt?: boolean; /** ขอหยุดใน KIN HR ยังรออนุมัติ = เตือนเท่านั้น ยังวางนัดได้ */ wish?: boolean };
 /** ตารางทั้งทีมที่นักบำบัดเห็น (24 ธ.ค. 2569): ช่วงไม่ว่างของเพื่อนร่วมทีมบอกแค่วันหยุด / ไม่ว่าง ไม่บอกเหตุผล (ลาป่วย ชื่องาน) และไม่ส่งคำขอหยุดที่รออนุมัติ · ของตัวเองเห็นครบ */
 export const hideReasons = (blocks: PhysioBlock[], me: string): PhysioBlock[] => blocks.filter((b) => b.therapist_id === me || !b.wish)
   .map((b) => (b.therapist_id === me || b.off ? b : { id: b.id, therapist_id: b.therapist_id, therapist_name: b.therapist_name, date: b.date, s: b.s, e: b.e, reason: "ไม่ว่าง", hid: true }));
 /** ป้ายของนัดที่ทับช่วงไม่ว่าง: มีลา/ไม่ว่าง = ชนวันลา · มีแต่งานทั่วไป = ชนงานอื่น · ไม่เปิดเผยเหตุผล = ไม่ว่าง */
-export const clashWord = (l: PhysioBlock[]) => (l.some((b) => b.hid) ? "ไม่ว่าง" : l.some((b) => !b.task && !b.off) ? "ชนวันลา" : l.some((b) => b.off) ? "ตรงวันหยุด" : "ชนงานอื่น");
+export const clashWord = (l: PhysioBlock[]) => (l.some((b) => b.hid) ? "ไม่ว่าง" : l.some((b) => !b.task && !b.off && !b.sheet) ? "ชนวันลา" : l.some((b) => b.off) ? "ตรงวันหยุด" : "ชนงานอื่น");
 /** ช่วงไม่ว่างของนักบำบัดที่ทับเวลา a–e (นาที) ของวันนั้น · ทั้งวัน = ทับเสมอ */
 export const blockHit = (blocks: PhysioBlock[] | undefined, tid: string, date: string, a?: number, e?: number) =>
   (blocks ?? []).filter((b) => !b.wish && b.therapist_id === tid && b.date === date && (b.s == null || b.e == null || a == null || e == null || (b.s < e && a < b.e)));
@@ -179,13 +181,24 @@ export const hoursOn = (hours: PhysioHours[] | undefined, tid: string, date: str
   if (!h) return DEFAULT_HOURS;
   return h.days?.length && !h.days.includes(dowOf(date)) ? null : { s: h.s, e: h.e };
 };
-export type PhysioBoard = { hours?: PhysioHours[]; blocks?: PhysioBlock[]; /** คนที่วันหยุดมาจากตารางเวร KIN HR */ hrIds?: string[]; /** ดึงวันหยุดจาก KIN HR ไม่สำเร็จ */ hrFailed?: boolean; cases: PhysioCase[]; therapists: Therapist[]; today: PhysioDone[]; month: { author: string; n: number; hours?: number; cases?: number; sub?: number }[]; visits?: PhysioVisit[]; mylog?: PhysioLog[];
+export type PhysioBoard = { /** วันที่ใช้ตารางจาก Google Sheet ต่อสาขา (lib/rehabSheet) · วันเหล่านี้แก้ที่ชีตเท่านั้น */ sheets?: { branch: string; dates: string[]; url: string | null }[]; hours?: PhysioHours[]; blocks?: PhysioBlock[]; /** คนที่วันหยุดมาจากตารางเวร KIN HR */ hrIds?: string[]; /** ดึงวันหยุดจาก KIN HR ไม่สำเร็จ */ hrFailed?: boolean; cases: PhysioCase[]; therapists: Therapist[]; today: PhysioDone[]; month: { author: string; n: number; hours?: number; cases?: number; sub?: number }[]; visits?: PhysioVisit[]; mylog?: PhysioLog[];
   log?: PhysioRecord[];
   /** เช็คอินวันก่อน ๆ ที่ไม่ได้บันทึก */
   stale?: { course_id: string; resident_name: string; therapist_name: string | null; date: string; at: string }[];
   /** วันที่จ่ายเคส/แก้แผนล่าสุดของแต่ละคอร์ส (นับ "ไม่ได้ทำ" ตั้งแต่วันนี้เป็นต้นไป) */
   assigned?: { course_id: string; date: string }[];
   date: string };
+
+/**
+ * ผู้บริหารดูมุมมองของนักบำบัด 1 คน: คัดจากข้อมูลทั้งหมดให้เหลือแบบที่คนนั้นเห็น (เคสของสาขาตัวเอง + เคสข้ามสาขาที่มีชื่ออยู่)
+ *  บันทึกของฉัน (mylog) = บันทึกที่คนนั้นเขียน · ย้อนได้ 42 วันตาม log
+ */
+export function boardFor(d: PhysioBoard, t: { id: string; name: string; branch: string }): PhysioBoard {
+  const cases = d.cases.filter((c) => c.branch_name === t.branch || inCase(c, t.id)), ids = new Set(cases.map((c) => c.id));
+  const mates = new Set(d.therapists.filter((x) => x.branch === t.branch).map((x) => x.name));
+  const log = (d.log ?? []).filter((l) => l.author === t.name || ids.has(l.course_id ?? "") || mates.has(l.author ?? ""));
+  return { ...d, cases, log, mylog: log.filter((l) => l.author === t.name) as PhysioBoard["mylog"], stale: d.stale?.filter((s) => ids.has(s.course_id)) };
+}
 
 /** สถานะนัดทีมฟื้นฟู (ติดตามการส่งงาน) */
 export type TrackStatus = "done" | "missed" | "noRecord" | "live" | "todo" | "planned";
@@ -228,7 +241,7 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
       const status: TrackStatus = rec ? "done" : date < today ? (stale ? "noRecord" : "missed") : date === today ? (live.has(c.id) ? "live" : "todo") : "planned";
       const w = whoOn(c, date);
       // เวลา = เวลานัดเสมอ (บันทึกหลังทำเสร็จ การ์ดไม่เลื่อนไปตามเวลาที่กดบันทึก) · เวลาบันทึกอยู่ที่ at
-      rows.push({ date, time: timeOn(c, date) || (rec?.at ?? ""), resident: c.resident_name, therapist: rec ? rec.author ?? "-" : w?.name ?? "-", therapistId: rec ? recBy(d, rec) : w?.id ?? null, status, cover: !rec && !!c.plan_slots?.date?.[date], req: rec ? undefined : c.plan_slots?.req?.[date]?.reason, at: rec?.at ?? stale?.at, author: rec?.author ?? undefined, caseId: c.id, n: n && n > 0 ? n : undefined, no: c.plan_slots?.no?.[date] });
+      rows.push({ date, time: timeOn(c, date) || (rec?.at ?? ""), resident: c.resident_name, therapist: rec ? rec.author ?? "-" : w?.name ?? "-", therapistId: rec ? recBy(d, rec) : w?.id ?? null, status, cover: !rec && !!c.plan_slots?.date?.[date] && !c.sheet?.includes(date), req: rec ? undefined : c.plan_slots?.req?.[date]?.reason, at: rec?.at ?? stale?.at, author: rec?.author ?? undefined, caseId: c.id, n: n && n > 0 ? n : undefined, no: c.plan_slots?.no?.[date] });
     }
   }
   for (const r of recs) if (!used.has(r.id)) {

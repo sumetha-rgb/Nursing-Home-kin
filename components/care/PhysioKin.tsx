@@ -27,13 +27,16 @@ const short = (n: string) => n.replace(/^(คุณ|นาย|นางสาว
  *  แท็บวันนี้ / ตาราง: กดบันทึกการฟื้นฟูได้เลยเช่นกัน (รูปงานบังคับ · ตัดคอร์ส 1 ครั้ง) · เช็คอินเก่าที่ค้างอยู่ยังเขียนบันทึกต่อได้
  *  ข้อมูลจาก /api/clinic?op=physio_board (สาขาตัวเอง) · onCount = จำนวนเคสวันนี้ที่ยังไม่ได้บันทึก (ตัวเลขบนเมนูล่าง)
  */
-export default function PhysioKin({ view, user, onCount, onResident, taskOf, otherTasks, otherN = 0 }: { view: PhysioView; user: SessionUser; onCount: (n: number) => void;
+export default function PhysioKin({ view, user, onCount, onResident, taskOf, otherTasks, otherN = 0, watch }: {
+  /** ผู้บริหารดูมุมมองของนักบำบัดคนนี้ (user = คนที่ถูกดู): ใช้ข้อมูลที่ส่งมา ไม่ดึงเอง · ไม่มีปุ่มบันทึก แก้ หรือขอคนแทน */ watch?: { board: PhysioBoard; reload: () => void };
+  view: PhysioView; user: SessionUser; onCount: (n: number) => void;
   /** เปิดหน้าประวัติผู้รับบริการ (tab = แท็บที่เปิด เช่น "ทีมฟื้นฟู") */ onResident?: (id: string, tab?: string) => void;
   /** งานทั่วไป (รหัสงาน) → ส่งงานได้จากรายการวันนี้ */ taskOf?: (id: string) => TaskAct | null;
   /** จำนวนงานทั่วไปของฉันที่ยังไม่ได้ส่ง (รวมกับนัด = ตัวเลขบนตัวกรอง งานของฉัน ตรงกับเมนูล่าง) */ otherN?: number;
   /** ส่วนใต้นัดของฉัน: งานอื่นที่ไม่ได้อยู่ในรายการ (shown = รหัสงานที่แสดงไปแล้ว) */ otherTasks?: (shown: Set<string>) => ReactNode }) {
   const { toast, confirm } = useApp();
-  const [d, setD] = useState<PhysioBoard | null>(null);
+  const [own, setD] = useState<PhysioBoard | null>(null);
+  const ro = !!watch, d = watch?.board ?? own;
   const [recT, setRecT] = useState<RecordTarget | null>(null);
   const [busy, setBusy] = useState(false);
   /** หน้าต่างขอคนแทน */
@@ -59,8 +62,9 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const [roomOpen, setRoomOpen] = useState(false);
   const [appt, setAppt] = useState<{ c: PhysioCase; date: string; n: number; doneAt?: string } | null>(null);
   const load = useCallback(() => {
+    if (ro) return;
     fetch("/api/clinic?op=physio_board", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((x) => x && setD(x)).catch(() => {});
-  }, []);
+  }, [ro]);
   // ได้แจ้งเตือนเรื่องกายภาพ (ได้เคส เปลี่ยนนัด ทำแทน ยกเลิก) = ดึงใหม่ทันที ไม่ต้องรอรอบ 1 นาที
   usePushRefresh((t) => t.startsWith("physio"), load);
   usePoll(load, 60_000, [load]);
@@ -115,6 +119,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   /** ขอคนแทน: นัดของฉันที่ทำไม่ได้ (ป่วย ลา ติดงาน) → แจ้งผู้จัดการ/ฝ่ายขาย · มีคำขอแล้ว = แสดงสถานะ + ถอนคำขอ */
   const reqBox = (c: PhysioCase, date: string, after?: () => void) => {
     const r = c.plan_slots?.req?.[date];
+    if (ro) return r && r.by.id === user.id ? <div className="pk-reqnote" role="status"><b>ขอคนแทนแล้ว</b> · {r.reason}</div> : null;
     if (r && r.by.id === user.id) return (
       <div className="pk-reqnote" role="status"><b>ขอคนแทนแล้ว</b> · {r.reason} · รอผู้จัดการหรือฝ่ายขายจัดให้
         <button type="button" onClick={async () => { try { await post({ op: "slot_request", courseId: c.id, date, cancel: true }); toast("ถอนคำขอคนแทนแล้ว"); after?.(); load(); } catch (e) { fail(e); } }}>ถอนคำขอ</button></div>
@@ -135,7 +140,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
    *  ไม่นับนัดที่บันทึกแล้ววันนี้ และวันที่เพิ่งเข้าช่วง 14 วัน (กันแจ้งผิด)
    */
   useEffect(() => {
-    if (!d?.date) return;
+    if (!d?.date || ro) return;
     const today = d.date, end = addDays(today, 14), doneT = new Set((d.today ?? []).map((x) => x.course_id));
     const now: Record<string, string> = {};
     for (const c of d.cases) if (inCase(c, user.id)) for (const p of projectDates(c, today, doneT.has(c.id)))
@@ -166,6 +171,10 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const evalBar = (c: PhysioCase) => {
     const last = c.evals?.[evalDiscOf(user.role)], due = last ? nextDue(last) : null, now = !due || due <= tIso;
     const th = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${String(Number(s.slice(0, 4)) + 543).slice(2)}`;
+    if (ro) return (
+      <div className={`pk-eval ${now ? "is-due" : ""}`}><Icon name="chart" className="h-5 w-5" />
+        <span><b>แบบประเมินรายเดือน</b><small>{!last ? "ยังไม่ได้ประเมินครั้งแรก" : now ? `ครบกำหนดแล้ว · ล่าสุด ${th(last)}` : `ครั้งถัดไป ${th(due!)}`}</small></span></div>
+    );
     return (
       <button type="button" className={`pk-eval ${now ? "is-due" : ""}`} onClick={() => setEvalC(c)}>
         <Icon name="chart" className="h-5 w-5" />
@@ -179,7 +188,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const card = (c: PhysioCase, opts: { time?: boolean; who?: boolean; note?: string } = {}) => {
     const dn = done.get(c.id), left = leftOf(c), last = c.recent[0], v = visitOf(c);
     /** นัดวันนี้ที่ได้มาจากการทำแทน */
-    const cover = c.plan_slots?.date?.[tIso]?.id === user.id;
+    const cover = c.plan_slots?.date?.[tIso]?.id === user.id && !c.sheet?.includes(tIso);
     // งานของทีม: บันทึกได้ทุกเคส · มีคนอื่นกำลังทำ = บอกชื่อแทนปุ่ม · นัดวันนี้เป็นของคนอื่น = บอกไว้ (ทำแทนได้)
     const busy = v ? null : busyOf(c);
     const other = !dn && onDate(schedOf(c), tIso) && !myDay(c, tIso) ? whoOn(c, tIso)?.name : null;
@@ -201,7 +210,8 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         {c.recent.length > 1 && c.recent.some((n) => n.pain) && <p className="pk-trend">ความปวด {c.recent.slice().reverse().map((n) => n.pain || "–").join(" → ")}</p>}
         {life && life.tone !== "ok" && <p className={`pc-life is-${life.tone}`}>{life.text}{expired ? " · บันทึกไม่ได้ แจ้งผู้จัดการสาขาให้ต่ออายุคอร์ส" : ""}</p>}
         {payOf(c) !== "free" && <p className={`pk-pay is-${payOf(c)}`}>{payOf(c) === "paid" ? "✓ " : ""}{PAY_TEXT[payOf(c)]}</p>}
-        {v ? <>
+        {ro ? (v || busy) && <p className="pk-live is-other"><i aria-hidden />{(v ?? busy)!.therapist_name ?? "นักบำบัด"} กำลังทำ · เริ่ม {(v ?? busy)!.at} น.</p>
+          : v ? <>
             <button type="button" className="btn-primary pk-go" onClick={() => open(c, v)}><Icon name="doc" className="h-5 w-5" /> เขียนบันทึกต่อ (เริ่ม {v.at} น.)</button>
             <button type="button" className="pk-again" onClick={() => cancelIn(c, v)}>ยกเลิกครั้งนี้</button>
           </> : busy ? <p className="pk-live is-other"><i aria-hidden />{busy.therapist_name ?? "นักบำบัดคนอื่น"} กำลังทำ · เริ่ม {busy.at} น.</p>
@@ -220,7 +230,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const taskId = (b: PhysioBlock) => b.id.replace(/^task:/, "");
   const blkRow = (b: PhysioBlock, you = "") => {
     const all = b.s == null || b.e == null, tm = <b>{all ? "ทั้งวัน" : <>{hm(b.s!)}<small>ถึง {hm(b.e!)}</small></>}</b>;
-    if (!b.task) return <li key={`blk${b.id}`} className="pk-blk">{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>{you}{b.off ? "ตามตารางเวร KIN HR" : "ไม่รับนัดช่วงนี้"}{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
+    if (!b.task) return <li key={`blk${b.id}`} className={`pk-blk ${b.pt ? "is-pt" : ""}`}>{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>{you}{b.off ? "ตามตารางเวร KIN HR" : b.pt ? "นัดผู้รับบริการ · จาก Google Sheet" : b.sheet ? "จาก Google Sheet" : "ไม่รับนัดช่วงนี้"}{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
     // งานทั่วไป: กดชื่องานดูรายละเอียด · กดส่ง = ถ่ายรูปส่งให้หัวหน้าตรวจ (เฉพาะงานของวันนี้)
     const t = taskOf?.(taskId(b)) ?? null, dn = t ? t.done : !!b.done, late = !!t?.late && !dn;
     const body = <><strong>{b.reason}</strong><small>{you}งานทั่วไป{dn ? " · ส่งงานแล้ว ✓" : late ? " · เลยเวลาแล้ว" : t?.send ? " · เสร็จแล้วถ่ายรูปส่ง" : ""}</small></>;
@@ -351,7 +361,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         const row = (x: { c: PhysioCase; n: number; doneAt?: string }, date: string) => (
           <li key={`${x.c.id}${date}${x.n}`}><button type="button" className={`pk-appt ${x.doneAt ? "is-done" : ""}`} onClick={() => setAppt({ c: x.c, date, n: x.n, doneAt: x.doneAt })}>
             <b>{slotT(x, date) || "--:--"}</b>
-            <span><strong>{x.c.resident_name}{!x.doneAt && x.c.plan_slots?.date?.[date]?.id === user.id && <em className="pk-cover">ทำแทน</em>}{!x.doneAt && x.c.plan_slots?.req?.[date]?.by.id === user.id && <em className="pk-req">ขอคนแทนแล้ว</em>}</strong><small>{x.c.room ? `ห้อง ${x.c.room} · ` : ""}ครั้งที่ {x.c.plan_slots?.no?.[date] ?? x.n}/{x.c.total}{x.doneAt ? ` · บันทึก ${x.doneAt} น.` : ` · ${minOn(x.c, date)} นาที`}</small>{!x.doneAt && slotInfo(x.c, date)}</span>
+            <span><strong>{x.c.resident_name}{!x.doneAt && x.c.plan_slots?.date?.[date]?.id === user.id && !x.c.sheet?.includes(date) && <em className="pk-cover">ทำแทน</em>}{!x.doneAt && x.c.plan_slots?.req?.[date]?.by.id === user.id && <em className="pk-req">ขอคนแทนแล้ว</em>}</strong><small>{x.c.room ? `ห้อง ${x.c.room} · ` : ""}ครั้งที่ {x.c.plan_slots?.no?.[date] ?? x.n}/{x.c.total}{x.doneAt ? ` · บันทึก ${x.doneAt} น.` : ` · ${minOn(x.c, date)} นาที`}</small>{!x.doneAt && slotInfo(x.c, date)}</span>
             <i aria-hidden>{x.doneAt ? "✓" : "›"}</i>
           </button></li>
         );
@@ -365,7 +375,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
               </button>
             ))}
           </div>
-          {cal === "team" ? <PhysioTeam user={user} /> : cal === "week" ? <ul className="pk-week">{weekDates(tIso).map((dt) => {
+          {cal === "team" ? <PhysioTeam user={user} watch={watch} /> : cal === "week" ? <ul className="pk-week">{weekDates(tIso).map((dt) => {
             const list = byDay.get(dt) ?? [];
             return (
               <li key={dt} className={dt === tIso ? "is-today" : dt < tIso ? "is-past" : ""}>
@@ -425,7 +435,11 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
               <p className="pk-do-h"><b>{c.name}</b>{left <= 2 && <span className="pk-st is-warn">เหลือ {left}</span>}</p>
               <p className="pk-meta">ใช้แล้ว {c.used}/{c.total} ครั้ง{next ? <> · <b className="pk-do-next">{next === tIso ? "นัดของคุณวันนี้" : `นัดของคุณ ${dayLabel(next)}`}{timeOn(c, next) ? ` ${timeOn(c, next)} น.` : ""}</b></> : ""}</p>
               {(pay === "none" || pay === "open") && <p className={`pk-pay is-${pay}`}>{PAY_TEXT[pay]}</p>}
-              {v ? <>
+              {ro ? (v || b ? <p className="pk-live is-other"><i aria-hidden />{(v ?? b)!.therapist_name ?? "นักบำบัด"} กำลังทำ · เริ่ม {(v ?? b)!.at} น.</p>
+                  : dn ? <button type="button" className="pk-do-ok" onClick={() => openHist(c)}><span>✓ บันทึกแล้ววันนี้ {dn.at} น.{dn.an && <small>{dn.an}</small>}</span><em>ดูบันทึก ›</em></button>
+                  : expired ? <p className="pc-life is-bad">คอร์สหมดอายุ</p>
+                  : c.used > 0 && <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูประวัติทั้งหมด ({c.used} ครั้ง)</button>)
+                : v ? <>
                   <button type="button" className="btn-primary pk-go" onClick={() => open(c, v)}><Icon name="doc" className="h-5 w-5" /> เขียนบันทึกต่อ (เริ่ม {v.at} น.)</button>
                   <button type="button" className="pk-again" onClick={() => cancelIn(c, v)}>ยกเลิกครั้งนี้</button>
                 </>
@@ -438,7 +452,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         };
         return <>
           <div className="ka-head"><div><h1>ผู้รับบริการ</h1><p>{people.length} คนที่มีคอร์สทีมฟื้นฟู · {shown.length} คอร์ส</p></div></div>
-          <p className="pk-howto">ทำเสร็จแล้วกด <b>บันทึกการฟื้นฟู</b> → เขียนบันทึกและแนบรูป → กดบันทึก · ระบบตัดคอร์ส 1 ครั้ง</p>
+          {!ro && <p className="pk-howto">ทำเสร็จแล้วกด <b>บันทึกการฟื้นฟู</b> → เขียนบันทึกและแนบรูป → กดบันทึก · ระบบตัดคอร์ส 1 ครั้ง</p>}
           <div className="kn-find"><label className="ka-search"><Icon name="search" className="h-4 w-4" /><input value={rq} onChange={(e) => setRq(e.target.value)} placeholder="ค้นหาชื่อ ห้อง หรือ HN" aria-label="ค้นหาผู้รับบริการ" />
             {rq && <button type="button" className="pk-clear" aria-label="ล้างคำค้นหา" onClick={() => setRq("")}>×</button>}</label>{roomBtn}</div>
           {roomNote}
@@ -478,7 +492,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         </div>}
       </Modal>
       <Modal open={!!hist} title={hist ? `ประวัติการฟื้นฟู · ${hist.c.resident_name}` : ""} onClose={() => setHist(null)} footer={<button className="btn-primary" onClick={() => setHist(null)}>ปิด</button>}>
-        {hist && <PhysioSessions items={hist.items} empty="ยังไม่มีบันทึก" onEdit={(h) => setRecT({ courseId: hist.c.id, courseName: hist.c.name, used: hist.c.used, total: hist.c.total, residentName: hist.c.resident_name, edit: h })} />}
+        {hist && <PhysioSessions items={hist.items} empty="ยังไม่มีบันทึก" onEdit={ro ? undefined : (h) => setRecT({ courseId: hist.c.id, courseName: hist.c.name, used: hist.c.used, total: hist.c.total, residentName: hist.c.resident_name, edit: h })} />}
       </Modal>
       <Modal open={!!evalC} wide title={evalC ? `แบบประเมินรายเดือน · ${evalC.resident_name}` : ""} onClose={() => { setEvalC(null); load(); }} footer={<button className="btn-primary" onClick={() => { setEvalC(null); load(); }}>ปิด</button>}>
         {evalC && <RehabEval courseId={evalC.id} defaultDisc={evalDiscOf(user.role)} />}
@@ -490,8 +504,8 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
       <Modal open={!!appt} title={appt ? appt.c.resident_name : ""} onClose={() => setAppt(null)}
         footer={appt ? <>
           {appt.c.used > 0 && <button className="btn-soft" onClick={() => { const c = appt.c; setAppt(null); openHist(c); }}>{appt.doneAt ? "ดูสิ่งที่บันทึก" : "ดูประวัติทั้งหมด"}</button>}
-          {appt.date === tIso && !appt.doneAt && !visitOf(appt.c) && !busyOf(appt.c) && !courseExpired(appt.c) && <button className="btn-primary" onClick={() => { const c = appt.c; setAppt(null); open(c); }}>บันทึกการฟื้นฟู</button>}
-          {appt.date === tIso && !appt.doneAt && visitOf(appt.c) && <button className="btn-primary" onClick={() => { const c = appt.c, v = visitOf(c)!; setAppt(null); open(c, v); }}>เขียนบันทึกต่อ</button>}
+          {!ro && appt.date === tIso && !appt.doneAt && !visitOf(appt.c) && !busyOf(appt.c) && !courseExpired(appt.c) && <button className="btn-primary" onClick={() => { const c = appt.c; setAppt(null); open(c); }}>บันทึกการฟื้นฟู</button>}
+          {!ro && appt.date === tIso && !appt.doneAt && visitOf(appt.c) && <button className="btn-primary" onClick={() => { const c = appt.c, v = visitOf(c)!; setAppt(null); open(c, v); }}>เขียนบันทึกต่อ</button>}
           <button className="btn-soft" onClick={() => setAppt(null)}>ปิด</button>
         </> : undefined}>
         {appt && !appt.doneAt && appt.date >= tIso && !(appt.date === tIso && visitOf(appt.c)) && <div className="mb-3">{reqBox(appt.c, appt.date, () => setAppt(null))}</div>}
@@ -514,7 +528,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
           {payOf(appt.c) !== "free" && <p className={`pk-pay is-${payOf(appt.c)}`}>{payOf(appt.c) === "paid" ? "✓ " : ""}{PAY_TEXT[payOf(appt.c)]}</p>}
         </div>}
       </Modal>
-      <button type="button" className="pk-refresh" onClick={load} aria-label="โหลดเคสใหม่"><Icon name="history" className="h-4 w-4" /> โหลดใหม่</button>
+      <button type="button" className="pk-refresh" onClick={watch?.reload ?? load} aria-label="โหลดเคสใหม่"><Icon name="history" className="h-4 w-4" /> โหลดใหม่</button>
     </>
   );
 }

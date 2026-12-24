@@ -46,8 +46,11 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   const drop = drag ?? saving;
   const skipClick = useRef(false);
   /** ย้ายได้: นัดที่ยังไม่ทำ (วันนี้/ข้างหน้า) และนัดที่ไม่ได้ทำ (ย้ายไปเป็นนัดชดเชย) */
-  const movable = (x: TrackRow) => canAssign && !!onMove && !!x.caseId && (x.status === "planned" || x.status === "todo" || x.status === "missed");
-  const canAdd = (dt: string) => canAssign && !!onAdd && dt >= today;
+  /** วันที่ใช้ตารางจาก Google Sheet: ลงนัด/ย้ายในระบบไม่ได้ · ดูทุกสาขา = เทียบสาขาของนักบำบัดในคอลัมน์ */
+  const sheetOn = (dt: string, tid?: string) => !!d.sheets?.some((s) => s.dates.includes(dt) && (!tid || d.therapists.find((t) => t.id === tid)?.branch === s.branch) && (tid || cases.every((c) => c.branch_name === s.branch)));
+  const fromSheet = (x: TrackRow) => !!cases.find((c) => c.id === x.caseId)?.sheet?.includes(x.date);
+  const movable = (x: TrackRow) => !fromSheet(x) && canAssign && !!onMove && !!x.caseId && (x.status === "planned" || x.status === "todo" || x.status === "missed");
+  const canAdd = (dt: string, tid?: string) => canAssign && !!onAdd && dt >= today && !sheetOn(dt, tid);
   // เริ่มที่รายวัน: แบบเดียวกับตารางงานทีมใน Google Sheet (คอลัมน์ต่อคน · แถวทีละ 15 นาที)
   const [mode, setMode] = useState<"day" | "sheet" | "week" | "month">("day");
   const HOUR = mode === "day" || mode === "sheet" ? HOUR_DAY : HOUR_WEEK;
@@ -99,6 +102,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     if (!c) return "ไม่พบคอร์สนี้";
     if (t.date !== x.date && onDate(schedOf(c), t.date)) return "คอร์สนี้มีนัดวันนั้นแล้ว";
     if (!id) return "วางในคอลัมน์ของนักบำบัด";
+    if (d.sheets?.some((s) => s.branch === c.branch_name && s.dates.includes(t.date))) return "วันนี้ใช้ตารางจาก Google Sheet";
     const a = toMin(t.time), e = a + minutesOf(x);
     if (Number.isNaN(a)) return "";
     if (e > 1440) return "เกินเที่ยงคืน";
@@ -253,10 +257,10 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   const colBody = (c: Col, dt: string, first = false) => {
     const rows = c.rows.filter((x) => x.date === dt), k = `${dt}|${c.id}`;
     return (
-      <div key={`b${k}`} className={`pc-col ${dt === today ? "is-today-soft" : ""} ${dt < today ? "is-past" : ""} ${canAdd(dt) ? "can-add" : ""} ${first ? "is-dstart" : ""}`} style={{ height: hours.length * HOUR }}
-        title={canAdd(dt) ? "กดช่องว่างเพื่อวางนัด" : undefined}
-        onClick={(e) => { if (skipClick.current || !canAdd(dt) || (e.target as HTMLElement).closest(".pc-ev")) return; onAdd!(dt, timeAt(e), c.id || undefined); }}
-        onMouseMove={(e) => { if (!canAdd(dt) || (e.target as HTMLElement).closest(".pc-ev")) { if (hov) setHov(null); return; } const t = timeAt(e); if (hov?.date !== k || hov.time !== t) setHov({ date: k, time: t }); }}
+      <div key={`b${k}`} className={`pc-col ${dt === today ? "is-today-soft" : ""} ${dt < today ? "is-past" : ""} ${canAdd(dt, c.id) ? "can-add" : ""} ${sheetOn(dt, c.id) && canAssign ? "is-sheet" : ""} ${first ? "is-dstart" : ""}`} style={{ height: hours.length * HOUR }}
+        title={canAdd(dt, c.id) ? "กดช่องว่างเพื่อวางนัด" : canAssign && dt >= today && sheetOn(dt, c.id) ? "ตารางวันนี้มาจาก Google Sheet · แก้ที่ชีต" : undefined}
+        onClick={(e) => { if (skipClick.current || !canAdd(dt, c.id) || (e.target as HTMLElement).closest(".pc-ev")) return; onAdd!(dt, timeAt(e), c.id || undefined); }}
+        onMouseMove={(e) => { if (!canAdd(dt, c.id) || (e.target as HTMLElement).closest(".pc-ev")) { if (hov) setHov(null); return; } const t = timeAt(e); if (hov?.date !== k || hov.time !== t) setHov({ date: k, time: t }); }}
         onMouseLeave={() => setHov(null)}
         data-date={dt} data-tid={c.id}>
         {hours.flatMap((h) => [0, 15, 30, 45].map((m) => <i key={`${h}:${m}`} className={`pc-line ${m ? "is-q" : ""}`} style={{ top: (h - h0 + m / 60) * HOUR }} />))}
@@ -270,8 +274,8 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
           // ช่วงไม่ว่างซ้อนเวลากัน = แบ่งช่องข้างกัน ไม่บังกัน
           const same = b.s == null ? [b] : all.filter((x) => x.s != null && x.s < z && a < x.e!), w = 100 / same.length;
           return (
-          <div key={b.id} className={`pc-blk ${b.task ? "is-task" : b.off ? "is-off" : ""}`} style={{ top: ((a - h0 * 60) / 60) * HOUR, height: Math.max(((z - a) / 60) * HOUR, 22), ...(same.length > 1 ? { left: `calc(${same.indexOf(b) * w}% + 2px)`, right: "auto", width: `calc(${w}% - 4px)` } : {}) }}
-            title={`${b.task ? "งานทั่วไป: " : ""}${blockText(b)}${b.task ? `${b.done ? " · ส่งงานแล้ว" : ""} · แก้หรือยกเลิกที่ มอบหมายและตรวจงาน` : b.off ? " · ตามตารางเวร KIN HR" : ""}`}><b>{b.reason || "ไม่ว่าง"}{b.done ? " ✓" : ""}</b>{b.off && <small>ตารางเวร KIN HR</small>}{b.s != null && b.e != null && <small>{b.task ? "งานทั่วไป · " : ""}{hm(b.s)}–{hm(b.e)}</small>}</div>); })}
+          <div key={b.id} className={`pc-blk ${b.task ? "is-task" : b.off ? "is-off" : b.pt ? "is-pt" : ""}`} style={{ top: ((a - h0 * 60) / 60) * HOUR, height: Math.max(((z - a) / 60) * HOUR, 22), ...(same.length > 1 ? { left: `calc(${same.indexOf(b) * w}% + 2px)`, right: "auto", width: `calc(${w}% - 4px)` } : {}) }}
+            title={`${b.task ? "งานทั่วไป: " : ""}${blockText(b)}${b.task ? `${b.done ? " · ส่งงานแล้ว" : ""} · แก้หรือยกเลิกที่ มอบหมายและตรวจงาน` : b.off ? " · ตามตารางเวร KIN HR" : b.sheet ? " · จาก Google Sheet" : ""}`}><b>{b.reason || "ไม่ว่าง"}{b.done ? " ✓" : ""}</b>{b.off && <small>ตารางเวร KIN HR</small>}{b.s != null && b.e != null && <small>{b.task ? "งานทั่วไป · " : ""}{hm(b.s)}–{hm(b.e)}</small>}</div>); })}
         {hov?.date === k && !drop && <div className="pc-hover" style={{ top: ((toMin(hov.time) - h0 * 60) / 60) * HOUR + 1, height: HOUR / 2 - 3 }} aria-hidden><span>+ เริ่ม {hov.time}</span></div>}
         {lay(rows).map(({ x, s, e, lane, of }, j) => (
           <div key={`${x.caseId}${j}`} className="pc-slot" style={{ top: ((s - h0 * 60) / 60) * HOUR + 1, height: Math.max(((e - s) / 60) * HOUR - 3, 30), left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` }}>
@@ -309,6 +313,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       </div>
       {who.length > 1 && <div className="pc-chosen" aria-label="นักบำบัดที่เลือก">{therapists.filter((t) => who.includes(t.id)).map((t) => <button key={t.id} type="button" title="กดเพื่อเอาออก" aria-label={`เอา ${t.name} ออก`} onClick={() => setPicked(who.filter((x) => x !== t.id))}>{t.name}<Icon name="close" className="h-3 w-3" /></button>)}</div>}
       {d.hrFailed && <p className="pc-hrfail" role="status">ดึงวันหยุดจากตารางเวร KIN HR ไม่สำเร็จ · ตารางอาจไม่แสดงวันหยุด</p>}
+      {canAssign && !!d.sheets?.some((s) => s.dates.some((x) => x >= from && x <= to)) && <p className="pc-sheetnote" role="note">ช่วงนี้ใช้ตารางจาก Google Sheet · ย้ายหรือเพิ่มนัดที่ชีต แล้วที่นี่เปลี่ยนตามใน 1–2 นาที{d.sheets.length === 1 && d.sheets[0].url && <> · <a href={d.sheets[0].url} target="_blank" rel="noreferrer">เปิดชีต</a></>}</p>}
       <p className="pc-label">{label} · {list.length} นัด{filtered ? " (กรองอยู่)" : ""}</p>
 
       {mode === "day" || mode === "sheet" ? (() => {

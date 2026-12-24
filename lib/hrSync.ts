@@ -134,6 +134,15 @@ export async function hrRoster(branch: string | null, from: string, to: string):
  *  ids = บัญชี KIN Care · จับคู่ด้วยอีเมลและสาขา (เหมือน syncHr) · linked = คนที่จับคู่ได้
  *  จำไว้ 1 นาที · fresh = ดึงใหม่ (ตรวจก่อนวางนัด) · ดึงไม่ได้ = ใช้ของเดิม (ไม่มี = ไม่มีวันหยุด และ failed)
  */
+/** ชื่อเล่นใน KIN HR ของบัญชีเหล่านี้ (จับคู่ด้วยอีเมล · อีเมลซ้ำหลายคน = ไม่ใช้) · ใช้แนะนำตอนจับคู่ชื่อใน Google Sheet */
+export async function hrNicknames(ids: string[]): Promise<Record<string, string>> {
+  if (!hrEnabled() || !ids.length) return {};
+  try {
+    const staff = (await sql`SELECT id, lower(trim(email)) AS email FROM staff_users WHERE id = ANY(${ids}) AND coalesce(trim(email), '') <> ''`) as { id: string; email: string }[];
+    const emps = (await hr()`SELECT lower(trim(email)) AS email, nickname FROM employees WHERE status <> 'resigned' AND lower(trim(email)) = ANY(${staff.map((s) => s.email)})`) as { email: string; nickname: string | null }[];
+    return Object.fromEntries(staff.flatMap((s) => { const m = emps.filter((e) => e.email === s.email); return m.length === 1 && m[0].nickname ? [[s.id, m[0].nickname]] : []; }));
+  } catch (e) { console.error("[hrNicknames]", e); return {}; }
+}
 export type HrOff = { linked: string[]; days: { staff: string; date: string; kind: HrOffKind }[]; failed?: boolean };
 const offCache = new Map<string, { at: number; v: HrOff }>();
 export async function hrOffDays(ids: string[], from: string, to: string, fresh = false): Promise<HrOff> {

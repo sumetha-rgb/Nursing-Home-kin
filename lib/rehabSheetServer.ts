@@ -1,0 +1,41 @@
+// ใช้ฝั่ง server เท่านั้น: ตารางทีมฟื้นฟูจาก Google Sheet ในฐานข้อมูล (กติกาอ่าน/จับคู่อยู่ใน lib/rehabSheet)
+import { createHash } from "node:crypto";
+import { sql } from "./db";
+import type { SheetDay, SheetNames } from "./rehabSheet";
+
+export type SheetLog = { at: string; tab: string; text: string; lines?: string[] };
+export type SheetRow = { branch: string; on: boolean; since: string; url: string | null; last_at: string | null; last_tab: string | null; key_hint: string | null; log: SheetLog[] };
+export type SheetState = SheetRow & { days: SheetDay[]; names: SheetNames };
+export const keyHash = (k: string) => createHash("sha256").update(k).digest("hex");
+const TH = (c: string) => `to_char(${c} AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI')`;
+const COLS = `branch, is_on AS "on", since::text AS since, sheet_url AS url, ${TH("last_at")} AS last_at, last_tab, key_hint, log`;
+/** ยังไม่ได้สร้างตาราง = ยังไม่ใช้ชีต (หน้าอื่นทำงานปกติ) */
+export const noTable = (e: unknown) => /rehab_sheet/.test(String((e as Error)?.message ?? "")) && /does not exist/.test(String((e as Error)?.message ?? ""));
+
+export const namesOf = (rows: { kind: string; name: string; ref: string | null; ref_name: string | null }[]): SheetNames => {
+  const o: SheetNames = { staff: {}, resident: {}, course: {} };
+  for (const r of rows) {
+    if (r.kind === "staff") o.staff[r.name] = r.ref ? { id: r.ref, name: r.ref_name ?? "-" } : null;
+    else if (r.kind === "resident") o.resident[r.name] = r.ref;
+    else if (r.kind === "course" && r.ref) o.course[r.name] = r.ref;
+  }
+  return o;
+};
+/** ชีตของสาขา (ไม่ระบุ = ทุกสาขาที่เชื่อม) · days ตั้งแต่ from · onlyOn = เฉพาะที่เปิดใช้อยู่ */
+export async function loadSheets(branch: string | null, from: string, onlyOn = true): Promise<SheetState[]> {
+  try {
+    const rows = (await sql(`SELECT ${COLS},
+        coalesce((SELECT json_agg(d.data ORDER BY d.day) FROM rehab_sheet_days d WHERE d.branch = s.branch AND d.day >= greatest($2::date, s.since)), '[]') AS days,
+        coalesce((SELECT json_agg(json_build_object('kind', n.kind, 'name', n.name, 'ref', n.ref, 'ref_name', u.full_name)) FROM rehab_sheet_names n LEFT JOIN staff_users u ON n.kind = 'staff' AND u.id = n.ref WHERE n.branch = s.branch), '[]') AS names
+      FROM rehab_sheets s WHERE ($1::text IS NULL OR s.branch = $1) AND (s.is_on OR NOT $3::boolean)`, [branch, from, onlyOn])) as unknown as (SheetRow & { days: SheetDay[]; names: Parameters<typeof namesOf>[0] })[];
+    return rows.map((r) => ({ ...r, names: namesOf(r.names) }));
+  } catch (e) { if (!noTable(e)) console.error("[rehabSheet] อ่านไม่สำเร็จ", e); return []; }
+}
+/** วันไหนบ้างที่สาขานี้ใช้ตารางจากชีต (ใช้ล็อกการแก้ในระบบ) */
+export async function sheetCovers(branch: string | null, dates: string[]): Promise<Set<string>> {
+  if (!branch || !dates.length) return new Set();
+  try {
+    const r = (await sql(`SELECT d.day::text AS d FROM rehab_sheet_days d JOIN rehab_sheets s ON s.branch = d.branch WHERE s.is_on AND d.branch = $1 AND d.day >= s.since AND d.day = ANY($2::date[])`, [branch, dates])) as { d: string }[];
+    return new Set(r.map((x) => x.d));
+  } catch (e) { if (!noTable(e)) console.error("[rehabSheet] อ่านไม่สำเร็จ", e); return new Set(); }
+}

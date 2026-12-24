@@ -23,7 +23,9 @@ const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports S
 export const RELEASE: Release = {
   date: "24 ธ.ค. 2569",
   items: [
-    { text: "แท็บตารางมีมุมมองทั้งทีม เห็นตารางเดียวกับที่หัวหน้าจัด", where: "app", for: REHAB },
+    { text: "ลาดพร้าว 71: เชื่อมตารางทีมฟื้นฟูกับ Google Sheet ได้", where: "console", for: ["Branch Admin"] },
+    { text: "เลือกดูทีละสาขาได้ที่ชื่อสาขาบนหัวแอป", where: "app", for: ["Global Admin"] },
+    { text: "ดูตารางและเคสของนักบำบัดแต่ละคนได้", where: "app", for: ["Global Admin"] },
   ],
 };
 

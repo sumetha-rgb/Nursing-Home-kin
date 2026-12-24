@@ -15,6 +15,8 @@ import PhysioAvail from "@/components/care/PhysioAvail";
 import PhysioBlockDialog, { BlockTarget } from "@/components/care/PhysioBlock";
 import PhysioHoursDialog, { HoursTarget } from "@/components/care/PhysioHours";
 import ResidentProfile from "@/components/care/ResidentProfile";
+import PhysioSheet from "@/components/care/PhysioSheet";
+import { SHEET_BRANCHES } from "@/lib/rehabSheet";
 import PhysioCloseCourse, { CloseTarget } from "@/components/care/PhysioCloseCourse";
 import { discTag, staffTag, teamOf, teamText, timeOn } from "@/lib/physio";
 import { useSession } from "@/lib/session";
@@ -36,6 +38,9 @@ const PAY_SHORT: Record<PayState, string> = { free: "คอร์สฟรี", 
 /** ชื่อแท็บ: ตารางงานทีมฟื้นฟู (นัดทั้งหมด) · ตารางว่างทีมฟื้นฟู (ใครว่างวันไหน) */
 const PAGES = ["ตารางงานทีมฟื้นฟู", "ตารางว่างทีมฟื้นฟู", "ติดตามการส่งงาน", "เคสทั้งหมด", "ผลงานเดือนนี้"];
 
+/** เฉพาะสาขาที่ยังจัดตารางใน Google Sheet (lib/rehabSheet) */
+const SHEET_TAB = "เชื่อม Google Sheet";
+
 export function Physio() {
   const { user } = useSession();
   const global = user?.role === "Global Admin";
@@ -43,6 +48,7 @@ export function Physio() {
   const branches = useBranchNames();
   const [branch, setBranch] = useState("");
   const br = global ? branch : user?.branch ?? "";
+  const sheetTab = canAssign && SHEET_BRANCHES.includes(br);
   const [d, setD] = useState<PhysioBoard | null>(null);
   const [pick, setPick] = useState<PhysioCase | null>(null);
   /** แท็บของหน้า (หน้ายาว 6 ส่วน → แยกเป็น 4 แท็บ) */
@@ -78,6 +84,7 @@ export function Physio() {
       .then((r) => (r.ok ? r.json() : null)).then((x) => setD(x ?? { cases: [], therapists: [], today: [], month: [], date: "" })).catch(() => {});
   }, [br]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (!sheetTab) setPg((x) => (x === SHEET_TAB ? PAGES[0] : x)); }, [sheetTab]);
   // ได้แจ้งเตือนเรื่องกายภาพ (เช่น นักบำบัดขอคนแทน) = ดึงตารางใหม่ทันที
   usePushRefresh((t) => t.startsWith("physio"), load);
 
@@ -162,11 +169,12 @@ export function Physio() {
           <div className="is-good"><b>{d.today.length}<small> / {todayPlan.length}</small></b><span>ทำแล้ววันนี้ / ตามแผนวัน{DAY_FULL[today] ?? ""}</span></div>
         </div>
 
-        <div className="pt-pages"><Tabs tabs={PAGES} value={pg} onChange={setPg} /></div>
-        <div className="disc-pick" role="group" aria-label="เลือกดูตามสาขาวิชา">
+        <div className="pt-pages"><Tabs tabs={sheetTab ? [...PAGES, SHEET_TAB] : PAGES} value={pg} onChange={setPg} /></div>
+        {pg === SHEET_TAB && sheetTab && <PhysioSheet branch={br} onChanged={load} />}
+        {pg !== SHEET_TAB && <div className="disc-pick" role="group" aria-label="เลือกดูตามสาขาวิชา">
           {([["", "ทั้งทีม", DISCS.reduce((s, x) => s + nDisc(x), 0)] as const, ...DISCS.filter((x) => x === "PT" || nDisc(x) > 0 || disc === x).map((x) => [x, `${x} ${DISC_TH[x]}`, nDisc(x)] as const)]).map(([k, t, n]) => (
             <button key={k || "all"} type="button" aria-pressed={disc === k} className={disc === k ? "is-selected" : ""} onClick={() => setDisc(k)}>{t} <small>{n}</small></button>))}
-        </div>
+        </div>}
 
         {pg === "ตารางงานทีมฟื้นฟู" && <>
         <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · ลากนัดไปช่องใหม่เพื่อย้ายเวลาหรือเปลี่ยนคนทำทันที · กดนัดเพื่อดูรายละเอียดหรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>

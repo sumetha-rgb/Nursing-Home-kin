@@ -6,13 +6,13 @@ import type { SessionUser } from "@/lib/roles";
 
 type BranchRow = { name: string; status?: string | null; legal?: string | null };
 const coShort = (c: string) => c.replace(/^บริษัท\s*/, "").replace(/\s*จำกัด(\s*\(มหาชน\))?$/, "");
-const isExec = (u: SessionUser) => (u.viewAs ?? u.role) === "Global Admin";
+export const isExec = (u: SessionUser) => (u.viewAs ?? u.role) === "Global Admin";
 
 /**
  * ผู้บริหารเลือกดูทีละสาขา: กดป้าย "กำลังดู" (แถบด้านบน) หรือการ์ดสาขา (แถบซ้าย) → รายการสาขาแยกตามบริษัท
  *  เลือกแล้วทุกหน้าเห็นเฉพาะสาขานั้น (server กรองให้ · /api/auth/view) แล้วโหลดหน้าใหม่ · "ทุกสาขา" = กลับไปดูทั้งหมด
  */
-function BranchMenu({ user, align, onClose }: { user: SessionUser; align: "left" | "right"; onClose: () => void }) {
+export function BranchMenu({ user, align, onClose, onPicked }: { user: SessionUser; align: "left" | "right"; onClose: () => void; /** เปลี่ยนสำเร็จ ก่อนโหลดหน้าใหม่ */ onPicked?: () => void }) {
   const [rows, setRows] = useState<BranchRow[] | null>(null);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -30,6 +30,7 @@ function BranchMenu({ user, align, onClose }: { user: SessionUser; align: "left"
     setBusy(branch || "all"); setErr("");
     const r = await fetch("/api/auth/view", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ branch }) }).catch(() => null);
     if (!r || !r.ok) { setBusy(""); setErr((await r?.json().catch(() => ({})))?.error || "เปลี่ยนสาขาไม่สำเร็จ ลองอีกครั้ง"); return; }
+    onPicked?.();
     window.location.reload();
   };
   const groups = new Map<string, BranchRow[]>();
