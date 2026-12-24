@@ -25,7 +25,8 @@ const hm = (n: number) => `${String(Math.floor(n / 60) % 24).padStart(2, "0")}:$
 type Drop = { x: TrackRow; date: string; time: string; tid?: string; bad: string };
 const tone = (s: TrackStatus) => (s === "done" || s === "live" ? "ok" : s === "missed" ? "bad" : s === "noRecord" ? "warn" : "plan");
 
-export default function PhysioCalendar({ d, cases, therapists, today, canAssign, onOpen, onAdd, onMove, onBadDrop, onlyIds }: {
+export default function PhysioCalendar({ d, cases, therapists, today, canAssign, onOpen, onAdd, onMove, onBadDrop, onlyIds, meId }: {
+  /** KinApp: คอลัมน์ของฉันอยู่แรกและมีป้าย (ฉัน) */ meId?: string;
   d: PhysioBoard; cases: PhysioCase[];
   /** กรองทีมฟื้นฟูตามสาขาวิชา (PT/OT): แสดงเฉพาะนัดของคนเหล่านี้ · ไม่ส่ง = ทั้งทีม */ onlyIds?: Set<string> | null;
   /** นักบำบัดที่เลือกกรองได้ */ therapists: { id: string; name: string }[];
@@ -229,7 +230,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     for (const t of therapists) if (inWho(t.id)) ids.set(t.id, t.name);
     for (const x of rows) if (x.therapistId && !ids.has(x.therapistId) && (!onlyIds || onlyIds.has(x.therapistId))) ids.set(x.therapistId, x.therapist);
     const cols: { id: string; name: string; rows: TrackRow[] }[] = [...ids.entries()].map(([id, name]) => ({ id, name, rows: rows.filter((x) => x.therapistId === id) }))
-      .sort((a, b) => unitRank(a.id) - unitRank(b.id) || a.name.localeCompare(b.name, "th"));
+      .sort((a, b) => Number(b.id === meId) - Number(a.id === meId) || unitRank(a.id) - unitRank(b.id) || a.name.localeCompare(b.name, "th"));
     const none = rows.filter((x) => !x.therapistId);
     if (none.length) cols.push({ id: "", name: "ยังไม่มีคนทำ", rows: none });
     return cols;
@@ -240,9 +241,9 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     const n = c.rows.filter((x) => x.date === dt).length;
     const wh = c.id ? hoursOn(d.hours, c.id, dt) : null, off = c.id ? blockHit(d.blocks, c.id, dt).find((b) => b.s == null || b.e == null) : null;
     return (
-      <span key={`h${dt}${c.id}`} className="pc-dh pc-th">
+      <span key={`h${dt}${c.id}`} className={`pc-dh pc-th ${meId && c.id === meId ? "is-me" : ""}`}>
         {c.id && <i className="pc-unit-h">{unitOf(c.id)}</i>}
-        <b title={c.name}>{c.name.replace(/ · (PTA|PT|OT|ST|TCM|SS)$/, "")}</b>
+        <b title={c.name}>{meId && c.id === meId ? "(ฉัน) " : ""}{c.name.replace(/ · (PTA|PT|OT|ST|TCM|SS)$/, "")}</b>
         <small>{!c.id ? `${n} นัด` : off ? (off.reason || "ไม่ว่าง") : wh ? `${hm(wh.s)}–${hm(wh.e)}${mode === "day" ? ` · ${n ? `${n} นัด` : "ว่าง"}` : ""}` : "ไม่เข้างาน"}</small>
         {c.id && !off && wishOn(d.blocks, c.id, dt) && <small className="pc-wish" title="ขอหยุดไว้ใน KIN HR ยังรออนุมัติ · วางนัดได้">ขอหยุด · รออนุมัติ</small>}
       </span>

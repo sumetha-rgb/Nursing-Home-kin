@@ -11,6 +11,7 @@ import RehabEval from "./RehabEval";
 import { nextDue } from "@/lib/rehabEval";
 import PhysioRecordModal, { RecordTarget } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
+import PhysioTeam from "./PhysioTeam";
 import { hm, toMin } from "./PhysioFields";
 import { addDays, minOn, placeOn, courseMinutes, courseExpired, courseLifeText, inCase, timeOn, whoOn, trackRows, TRACK_TEXT, type PhysioBlock, type TrackRow } from "@/lib/physio";
 import { addMonth, DAY_FULL, DAY_TH, dayLabel, dowOf, monthCells, monthLabel, projectDates, WEEK, leftOf, loadOf, onDate, PAY_TEXT, payOf, PhysioBoard, PhysioCase, PhysioHistory, PhysioVisit, photoUrl, schedOf, vitalsText, weekDates } from "@/lib/physio";
@@ -41,8 +42,8 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   /** แบบประเมินรายเดือน (PT/OT) ของเคสนี้ */
   const [evalC, setEvalC] = useState<PhysioCase | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
-  /** แท็บตาราง: สัปดาห์ / เดือน · วันที่เลือกในปฏิทิน · รายละเอียดนัด */
-  const [cal, setCal] = useState<"week" | "month">("week");
+  /** แท็บตาราง: ของฉัน สัปดาห์ / เดือน · ทั้งทีม (ตารางเดียวกับหัวหน้า ดูอย่างเดียว) · วันที่เลือกในปฏิทิน · รายละเอียดนัด */
+  const [cal, setCal] = useState<"week" | "month" | "team">("week");
   const [ym, setYm] = useState(() => new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 7));
   const [pick, setPick] = useState("");
   /** แท็บวันนี้: ค้นหา (ชื่อ ห้อง HN คอร์ส นักบำบัด) · ช่วงวันที่ (วันนี้ = บันทึกได้ · ช่วงอื่น = ดูนัด/ผลงาน) · นัดของฉัน / ทั้งทีม */
@@ -357,14 +358,14 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         return <>
           <div className="ka-head"><div><h1>ตาราง</h1><p>{mine.length} เคส · {loadOf(cases, user.id).hours} ชม./สัปดาห์</p></div></div>
           {/* สลับมุมมอง: แถบเต็มความกว้าง ไอคอน + คำอธิบาย กดง่ายบนมือถือ */}
-          <div className="pk-seg" role="radiogroup" aria-label="มุมมองตาราง">
-            {([["week", "table", "สัปดาห์", "รายการทีละวัน"], ["month", "calendar", "เดือน", "ปฏิทินทั้งเดือน"]] as const).map(([v, ic, t, sub]) => (
+          <div className="pk-seg is-3" role="radiogroup" aria-label="มุมมองตาราง">
+            {([["week", "table", "สัปดาห์", "ของฉัน"], ["month", "calendar", "เดือน", "ของฉัน"], ["team", "users", "ทั้งทีม", "ทุกคน"]] as const).map(([v, ic, t, sub]) => (
               <button key={v} type="button" role="radio" aria-checked={cal === v} className={cal === v ? "is-on" : ""} onClick={() => setCal(v)}>
                 <Icon name={ic} className="h-5 w-5" /><span><b>{t}</b><small>{sub}</small></span>
               </button>
             ))}
           </div>
-          {cal === "week" ? <ul className="pk-week">{weekDates(tIso).map((dt) => {
+          {cal === "team" ? <PhysioTeam user={user} /> : cal === "week" ? <ul className="pk-week">{weekDates(tIso).map((dt) => {
             const list = byDay.get(dt) ?? [];
             return (
               <li key={dt} className={dt === tIso ? "is-today" : dt < tIso ? "is-past" : ""}>

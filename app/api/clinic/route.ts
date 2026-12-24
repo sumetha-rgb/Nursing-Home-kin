@@ -14,7 +14,7 @@ import { hasDetail, scoreTest, TESTS } from "@/lib/rehabTests";
 import { ptMeasure } from "@/lib/rehabEval";
 import { cleanExam } from "@/lib/physioExam";
 import { pushTo } from "@/lib/push";
-import { courseLifeMonths, courseMinutes, dayLabel, dowOf, minOn, NO_RE, onDate, packSlots, schedOf, teamOf, thNowText, timeOn, whoOn, type PhysioBlock, type PlanSlots } from "@/lib/physio";
+import { courseLifeMonths, courseMinutes, dayLabel, dowOf, hideReasons, minOn, NO_RE, onDate, packSlots, schedOf, teamOf, thNowText, timeOn, whoOn, type PhysioBlock, type PlanSlots } from "@/lib/physio";
 import { INTAKE_SINCE } from "@/lib/vitalPlan";
 import { AUTO_BY, courseCut, voidQuery, type CourseCut } from "@/lib/physioPackages";
 import { thaiDateStamp } from "@/lib/receiptNo";
@@ -40,6 +40,7 @@ export const fetchCache = "force-no-store";
  *  POST { op: "course_cancel", courseId }                  ยกเลิกคอร์สที่ยังไม่ได้ใช้และยังไม่ออกใบแจ้งหนี้ (เช่น กดซ้ำ)
  *  POST { op: "course_cancel_bill", courseId, reason }     ยกเลิกคอร์สที่ออกใบแล้วแต่ยังไม่ใช้ (ใบยังไม่รับเงิน · สิทธิ์ขายคอร์ส + ยกเลิกใบ): ใบมีแค่คอร์สนี้ = ยกเลิกใบ · มีรายการอื่น = เอาบรรทัดคอร์สออก คิดยอดใหม่ (lib/physioPackages courseCut)
  *  GET  ?op=physio_board[&branch=]  ตารางทีมฟื้นฟู: คอร์สที่ยังเหลือครั้ง + ผู้รับผิดชอบ/แผน · นักบำบัดในสาขา · ทำแล้ววันนี้ · จำนวนครั้งเดือนนี้ต่อคน
+ *       &team=1 = ตารางทั้งทีมแบบดูอย่างเดียวของนักบำบัด (KinApp แท็บตาราง → ทั้งทีม) · เหตุผลไม่ว่างของคนอื่นถูกซ่อน
  *  GET  ?op=physio_today            บันทึกการฟื้นฟูของวันนี้ในสาขา (KinApp พยาบาลเห็นว่าใครทำแล้ว)
  *  GET  ?op=physio_history&course=[&resident=1]  ประวัติการฟื้นฟูทุกครั้งของคอร์ส (resident=1 = ทุกคอร์สของผู้รับบริการคนนี้ · ใช้คัดลอกบันทึกเดิม) + เวลาเช็คอิน/บันทึก/ระยะเวลาจริง (ไม่ส่งรูป)
  *  GET  ?op=physio_photo&visit=&kind=checkin|work   รูปเช็คอิน / รูปงาน (ไฟล์รูป ใส่ใน <img src> ได้)
@@ -312,7 +313,9 @@ export async function GET(req: NextRequest) {
           ids.length ? sql(`SELECT record_id AS course_id, ((max(at) AT TIME ZONE 'Asia/Bangkok')::date)::text AS date FROM audit_logs
               WHERE area = 'physio' AND action = 'update' AND (summary LIKE 'จ่ายเคสกายภาพ%' OR summary LIKE 'จ่ายเคสทีมฟื้นฟู%') AND record_id = ANY($1) GROUP BY record_id`, [ids]) : Promise.resolve([]),
         ]);
-        if (onlyMine(me)) {
+        // ตารางทั้งทีมใน KinApp (team=1 · ดึงเฉพาะตอนเปิดมุมมองนี้): นักบำบัดเห็นตารางเดียวกับหัวหน้า แต่ดูอย่างเดียว และไม่เห็นเหตุผลที่เพื่อนร่วมทีมไม่ว่าง
+        const team = onlyMine(me) && q.get("team") === "1";
+        if (onlyMine(me) && !team) {
           // นักบำบัด: คอร์สเป็นงานของทีม (ไม่มีการจ่ายเคสรายคน) · เห็นทุกเคสของสาขา + เคสข้ามสาขาที่มีชื่ออยู่
           // เช็คอินที่ค้าง (visits) ส่งของทุกคน ให้รู้ว่าเคสไหนมีคนกำลังทำ · ผลงานเดือนนี้ = ของตัวเอง
           // ช่วงไม่ว่างที่หัวหน้า/ผู้จัดการตั้งไว้ (ราวน์วอร์ด ประชุม ลา) · ส่งเฉพาะของตัวเอง ไม่เห็นวันลาของคนอื่น
@@ -331,7 +334,9 @@ export async function GET(req: NextRequest) {
           taskBlocks(tids, shiftDate(d, -7), shiftDate(d, 90), br),
           offBlocks(tids, shiftDate(d, -7), shiftDate(d, 90)),
         ]);
-        return NextResponse.json({ cases, therapists, today, month, visits, mylog, log, stale, assigned, blocks: [...off.blocks, ...blocks, ...tasks], hrIds: off.hrIds, hrFailed: off.hrFailed, hours, date: d });
+        const busy = [...off.blocks, ...blocks, ...tasks] as PhysioBlock[];
+        if (team) return NextResponse.json({ cases, therapists, today, month: [], visits, log, stale, assigned, blocks: hideReasons(busy, me.id), hrFailed: off.hrFailed, hours, date: d });
+        return NextResponse.json({ cases, therapists, today, month, visits, mylog, log, stale, assigned, blocks: busy, hrIds: off.hrIds, hrFailed: off.hrFailed, hours, date: d });
       }
       case "physio_history": {
         if (!canRead(me) && !canPhysio(me)) return forbidden();

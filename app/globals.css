@@ -6745,3 +6745,14 @@ button.tw-pill:hover { border-color:#d3bb8c; background:#fff; }
 .pk-eval b { font-size:15px; font-weight:600; line-height:1.4; } .pk-eval small { font-size:13px; line-height:1.4; color:#6b5a3e; } .pk-eval i { font-style:normal; font-size:20px; line-height:1; color:#8a6a35; }
 .pk-eval.is-due { background:#FFF3DF; border-color:#D9A45A; } .pk-eval.is-due small { color:#8a4b0c; font-weight:600; }
 .pk-eval:focus-visible { outline:3px solid #b89560; outline-offset:2px; }
+
+/* ---------- KinApp แท็บตาราง → ทั้งทีม (components/care/PhysioTeam) ดูอย่างเดียว ---------- */
+.pk-seg.is-3 { grid-template-columns:repeat(3, 1fr); } .pk-seg.is-3 button { gap:7px; padding:0 6px; }
+.pk-team { display:grid; gap:12px; min-width:0; } .pk-team .pcal { min-width:0; }
+.pk-team .pc-seg { width:100%; } .pk-team .pc-seg button { flex:1 1 auto; padding:8px 4px; font-size:13.5px; white-space:nowrap; }
+.pk-team .pc-bar > .pc-pick { flex:1 1 100%; } .pk-team .pc-nav { flex:1; margin-left:0; } .pk-team .pc-nav button { flex:1; min-height:44px; padding:0 10px; white-space:nowrap; } .pk-team .pc-bar select { flex:1 1 40%; }
+.pk-team .pc-bar .btn-soft { display:none; }
+.pk-team .pc-wwrap { max-height:72dvh; overflow:auto; overscroll-behavior-x:contain; }
+.pk-team .pc-hours { position:sticky; left:0; z-index:4; background:#fff; } .pk-team .pc-corner { position:sticky; left:0; top:0; z-index:6; }
+.pk-team .pc-day .pc-dh, .pk-team .pc-week .pc-dh { position:sticky; top:0; z-index:5; } .pk-team .pc-sheet .pc-th { position:static; }
+.pc-th.is-me { background:#fbeed3; } .pc-th.is-me b { color:#6b4f1e; }

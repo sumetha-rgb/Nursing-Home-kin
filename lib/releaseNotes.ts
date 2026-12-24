@@ -21,10 +21,9 @@ const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"];
 
 export const RELEASE: Release = {
-  date: "23 ธ.ค. 2569",
+  date: "24 ธ.ค. 2569",
   items: [
-    { text: "คอร์สทีมฟื้นฟูในภาพรวมและรายงาน ดูทีละครั้งและค้นหาเลข AN ได้", where: "console", for: [...BOSS, "Finance"] },
-    { text: "ส่งออก CSV คอร์สทีมฟื้นฟูได้ทั้งแบบรายคอร์สและรายครั้ง", where: "console", for: [...BOSS, "Finance"] },
+    { text: "แท็บตารางมีมุมมองทั้งทีม เห็นตารางเดียวกับที่หัวหน้าจัด", where: "app", for: REHAB },
   ],
 };
 

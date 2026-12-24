@@ -156,9 +156,12 @@ export const recBy = (d: Pick<PhysioBoard, "therapists">, r: Pick<PhysioRecord, 
 /** นักบำบัดไม่ว่าง (ลา ป่วย ประชุม) · s/e = นาทีของวัน · ว่าง = ทั้งวัน */
 export type PhysioBlock = { id: string; therapist_id: string; therapist_name: string | null; date: string; s: number | null; e: number | null; reason: string | null; by?: string | null;
   /** งานทั่วไปที่มอบให้คนนี้ (ตาราง daily_tasks · แก้หรือยกเลิกที่หน้า มอบหมายและตรวจงาน) */ task?: boolean; /** ส่งงานแล้ว */ done?: boolean;
-  /** วันหยุดจากตารางเวร KIN HR (แก้ที่ KIN HR · lib/hrOff) */ off?: boolean; /** ขอหยุดใน KIN HR ยังรออนุมัติ = เตือนเท่านั้น ยังวางนัดได้ */ wish?: boolean };
-/** ป้ายของนัดที่ทับช่วงไม่ว่าง: มีลา/ไม่ว่าง = ชนวันลา · มีแต่งานทั่วไป = ชนงานอื่น */
-export const clashWord = (l: PhysioBlock[]) => (l.some((b) => !b.task && !b.off) ? "ชนวันลา" : l.some((b) => b.off) ? "ตรงวันหยุด" : "ชนงานอื่น");
+  /** วันหยุดจากตารางเวร KIN HR (แก้ที่ KIN HR · lib/hrOff) */ off?: boolean; /** เหตุผลถูกซ่อน (hideReasons) */ hid?: boolean; /** ขอหยุดใน KIN HR ยังรออนุมัติ = เตือนเท่านั้น ยังวางนัดได้ */ wish?: boolean };
+/** ตารางทั้งทีมที่นักบำบัดเห็น (24 ธ.ค. 2569): ช่วงไม่ว่างของเพื่อนร่วมทีมบอกแค่วันหยุด / ไม่ว่าง ไม่บอกเหตุผล (ลาป่วย ชื่องาน) และไม่ส่งคำขอหยุดที่รออนุมัติ · ของตัวเองเห็นครบ */
+export const hideReasons = (blocks: PhysioBlock[], me: string): PhysioBlock[] => blocks.filter((b) => b.therapist_id === me || !b.wish)
+  .map((b) => (b.therapist_id === me || b.off ? b : { id: b.id, therapist_id: b.therapist_id, therapist_name: b.therapist_name, date: b.date, s: b.s, e: b.e, reason: "ไม่ว่าง", hid: true }));
+/** ป้ายของนัดที่ทับช่วงไม่ว่าง: มีลา/ไม่ว่าง = ชนวันลา · มีแต่งานทั่วไป = ชนงานอื่น · ไม่เปิดเผยเหตุผล = ไม่ว่าง */
+export const clashWord = (l: PhysioBlock[]) => (l.some((b) => b.hid) ? "ไม่ว่าง" : l.some((b) => !b.task && !b.off) ? "ชนวันลา" : l.some((b) => b.off) ? "ตรงวันหยุด" : "ชนงานอื่น");
 /** ช่วงไม่ว่างของนักบำบัดที่ทับเวลา a–e (นาที) ของวันนั้น · ทั้งวัน = ทับเสมอ */
 export const blockHit = (blocks: PhysioBlock[] | undefined, tid: string, date: string, a?: number, e?: number) =>
   (blocks ?? []).filter((b) => !b.wish && b.therapist_id === tid && b.date === date && (b.s == null || b.e == null || a == null || e == null || (b.s < e && a < b.e)));
