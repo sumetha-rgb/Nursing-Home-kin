@@ -146,6 +146,7 @@ export function Residents() {
             { label: "บันทึกแรกรับ", tone: "primary", hidden: (k) => pendingOf(shown[k].i) === undefined || (noRoomOf(shown[k].r) && can(user, "rooms") && !reservedOf(shown[k].r)), onClick: (k) => openAdmit(shown[k].i) },
             { label: lite ? "ทีมฟื้นฟู / ซื้อคอร์ส" : "ประวัติ", more: !lite, onClick: (k) => setProfile(ids[shown[k].i]) },
             { label: "ลิงก์ครอบครัว", more: true, hidden: () => lite, onClick: (k) => setFamily(ids[shown[k].i]) },
+            { label: "ข้อมูล OPD", more: true, hidden: (k) => !isOpd(shown[k].r[5]) || !can(user, "contracts"), onClick: (k) => { const i = shown[k].i; setKindFor({ id: ids[i], name: rows[i][0], branch: rows[i][3], age: rows[i][1], edit: true }); } },
             { label: "แก้ไขข้อมูล", more: true, hidden: () => lite, onClick: (k) => setDlg({ mode: "edit", i: shown[k].i }) },
             // ลบได้เฉพาะผู้จัดการสาขา/ผู้บริหาร และคนที่ไม่เคยมีสัญญา (เช่น บันทึกผิด) · คนที่มีสัญญาให้ D/C / ย้ายออกแทน (server ตรวจซ้ำ)
             { label: "ลบ…", danger: true, more: true, hidden: (k) => !canDelete || contractsOf(shown[k].r).length > 0,

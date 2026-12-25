@@ -117,7 +117,7 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
         actions={fresh.length ? <button type="button" className="btn-primary" disabled={busy} onClick={() => setAsk("people")}>เพิ่มเป็นผู้รับบริการ ({fresh.length})</button> : undefined}>
         <ul className="ps2-list">
           {d.todo.resident.map((x) => <li key={x.key} className="is-wait">
-            <span className="ps2-who"><b>{x.name}</b><small>ห้อง {x.room} · {x.n} นัด</small></span>
+            <span className="ps2-who"><b>{x.name}</b><small>{x.room ? `ห้อง ${x.room}` : "OPD"} · {x.n} นัด</small></span>
             <span className="ps2-pick"><SearchSelect ariaLabel={`ผู้รับบริการ ${x.name}`} placeholder={x.guess ? `ห้องเดียวกัน: ${residents.find((r) => r.value === x.guess)?.label ?? ""}` : "เลือกจากทะเบียน · พิมพ์ค้นหา"} value="" items={residents} onChange={(v) => v && match([{ kind: "resident", name: x.key, ref: v }], `จับคู่ ${x.name} แล้ว`)} /></span>
             <span className="ps2-act">{fresh.some((f) => f.key === x.key) && <button type="button" className="btn-soft" disabled={busy} onClick={() => addPeople([x.key])}>เพิ่มคนใหม่</button>}<button type="button" className="row-action" disabled={busy} onClick={() => match([{ kind: "resident", name: x.key, ref: null }], "ซ่อนจากรายการแล้ว")}>ไม่ใช่ผู้รับบริการ</button></span>
           </li>)}
@@ -135,7 +135,7 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
             <span className="ps2-courses" role="group" aria-label={`คอร์สของ ${x.name}`}>{x.options.map((o) => <button key={o.id} type="button" className="btn-soft" disabled={busy} onClick={() => match([{ kind: "course", name: x.key, ref: o.id }], `เลือกคอร์สของ ${x.name} แล้ว`)}>{o.name} · ใช้ไป {o.used}/{o.total}</button>)}</span>
           </li>)}
           {d.todo.mismatch.map((x) => <li key={`m${x.name}${x.total}`}><span className="ps2-who"><b>{x.name}</b><small>{x.n} นัด</small></span><span className="ps2-done">ในชีตเขียน /{x.total} แต่ในระบบมี {x.course} · ใช้คอร์สนี้และนับครั้งตามระบบ</span><span className="ps2-act"><button type="button" className="row-action" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
-          {d.todo.nocourse.map((x) => <li key={`n${x.name}`} className="is-wait"><span className="ps2-who"><b>{x.name}</b><small>ห้อง {x.room} · {x.n} นัด</small></span><span className="ps2-done">{x.total ? `ในชีตเขียน ${x.no || "-"}/${x.total} · ` : ""}ยังไม่มีคอร์สในระบบ จึงตัดคอร์สไม่ได้</span><span className="ps2-act"><button type="button" className="btn-soft" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
+          {d.todo.nocourse.map((x) => <li key={`n${x.name}`} className="is-wait"><span className="ps2-who"><b>{x.name}</b><small>{x.room ? `ห้อง ${x.room}` : "OPD"} · {x.n} นัด</small></span><span className="ps2-done">{x.total ? `ในชีตเขียน ${x.no || "-"}/${x.total} · ` : ""}ยังไม่มีคอร์สในระบบ จึงตัดคอร์สไม่ได้</span><span className="ps2-act"><button type="button" className="btn-soft" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
         </ul>
       </Section>}
 
@@ -168,7 +168,7 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
     <Modal open={ask === "people"} title={`เพิ่มผู้รับบริการ ${fresh.length} คน`} onClose={() => setAsk("")}
       footer={<><button type="button" className="btn-soft" onClick={() => setAsk("")}>ยกเลิก</button><button type="button" className="btn-primary" disabled={busy} onClick={() => addPeople(fresh.map((f) => f.key))}>เพิ่ม {fresh.length} คน</button></>}>
       <p>เพิ่มเข้าทะเบียนเป็น <b>รอเปิดสัญญา</b> · นักบำบัดบันทึกได้เลย แคชเชียร์เปิดสัญญาต่อ · ยังไม่นับเตียงและยังไม่ออก HN</p>
-      <ul className="ps2-people">{fresh.map((f) => <li key={f.key}><span>{f.name}</span><small>ห้อง {f.room}</small></li>)}</ul>
+      <ul className="ps2-people">{fresh.map((f) => <li key={f.key}><span>{f.name}</span><small>{f.room ? `ห้อง ${f.room}` : "OPD"}</small></li>)}</ul>
     </Modal>
     <Modal open={!!ask && ask !== "people"} title={ask === "off" ? "หยุดใช้ตารางจากชีต" : "สร้างโค้ดใหม่"} onClose={() => setAsk("")}
       footer={<><button type="button" className="btn-soft" onClick={() => setAsk("")}>ไม่เปลี่ยน</button>

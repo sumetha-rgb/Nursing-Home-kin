@@ -5,10 +5,11 @@ import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { can, canAdmission, canNurseNote, NURSE_NOTE_KINDS } from "@/lib/perms";
+import { opdOf, pickCare } from "@/lib/opdServer";
 import { attention } from "@/lib/attention";
 import { hrDualEmails, hrOffDays } from "@/lib/hrSync";
 import { SHIFT_DAY_MIN_SQL } from "@/lib/shiftsServer";
-import { discOf, isTherapist, THERAPIST_ROLES, type SessionUser } from "@/lib/roles";
+import { DISCS, discOf, isTherapist, THERAPIST_ROLES, type SessionUser } from "@/lib/roles";
 import { ADL_TESTS, ADM_PARTS, NOTE_KINDS, NOTE_LABEL, NoteKind, partKeys, RECORDS, RECORD_KINDS, TMSE_IDS, tmseSummary, type AdlData, type AdmPart, type RecordKind } from "@/lib/clinic";
 import { hasDetail, scoreTest, TESTS } from "@/lib/rehabTests";
 import { ptMeasure } from "@/lib/rehabEval";
@@ -86,6 +87,16 @@ const canPhysio = (me: SessionUser) => can(me, "physio") || can(me, "physio.assi
  * ฝ่ายขาย/แคชเชียร์ (ดูกายภาพได้แต่ไม่มีสิทธิ์ข้อมูลการดูแล และไม่ใช่นักบำบัด · 8 ธ.ค. 2569):
  *  เห็นคอร์ส ครั้งที่ใช้/เหลือ วันเวลาที่ทำ ผู้ทำ นาที · ไม่เห็นเนื้อหาการรักษา (S/O/Dx/Intervention/Goal/Plan ปวด การเคลื่อนไหว สัญญาณชีพ) และรูป
  */
+/** แพ้ยา แพ้อาหาร โรคประจำตัว ที่ต้องเห็นก่อนบันทึกการฟื้นฟู (จากสัญญา หรือตอนลงทะเบียน OPD) */
+async function careOf(id?: string | null) {
+  if (!id) return null;
+  const [[r], [k], o] = await Promise.all([
+    sql`SELECT status, chronic_diseases FROM residents WHERE id = ${id}` as unknown as Promise<{ status: string; chronic_diseases: string | null }[]>,
+    sql(`SELECT drug_allergy, food_allergy FROM contracts WHERE resident_id = $1 AND coalesce(status, '') <> 'ยกเลิกสัญญา' ORDER BY (status IN ('ใช้งานอยู่', 'รอชำระเงินมัดจำ')) DESC NULLS LAST, created_at DESC LIMIT 1`, [id]) as unknown as Promise<Record<string, unknown>[]>,
+    opdOf(id).catch(() => null)]);
+  const x = pickCare(r?.status, k, o);
+  return { drug: x?.drug_allergy ?? null, food: x?.food_allergy ?? null, chronic: r?.chronic_diseases ?? null };
+}
 const physioMeta = (me: SessionUser) => !canRead(me) && !can(me, "physio.record");
 const CLIN_KEYS = ["body", "pain", "adl", "mobility", "plan", "activities", "vitals", "cc", "pe", "dx", "ix", "goal"];
 const NOTE_META = ["course_id", "nocourse", "minutes", "minutes_fixed", "when", "edited_at", "edited_by", "disc"];
@@ -111,10 +122,11 @@ const HM = (col: string) => `to_char(${col} AT TIME ZONE 'Asia/Bangkok', 'HH24:M
 /** บันทึกที่ยังไม่มีคอร์ส: ไม่มีแถวใน physio_visits (ต้องมีคอร์ส) · รูปและนาทีอยู่กับบันทึก */
 const NOTE_VISITS = ` UNION ALL SELECT 'note:' || id, id, NULL, ${HM("created_at")}, coalesce((data->>'minutes_fixed')::int, (data->>'minutes')::int), ${WORK_N("(data->>'work_img')")} FROM clinical_notes WHERE resident_id = $1 AND kind = 'physio' AND data->>'nocourse' = 'true' AND data ? 'work_img'`;
 /** ผู้จัดการสาขา/ผู้บริหารบันทึกแทน: คนที่ทำจริงตามตาราง (การ์ดอยู่ในคอลัมน์ของคนนั้น) · ผู้บันทึกยังเป็นคนที่เข้าระบบ */
-async function doneBy(me: SessionUser, forId: unknown): Promise<{ id: string; name: string; disc: ReturnType<typeof discOf>; role?: string }> {
+/** disc = หน่วยตามชีต เมื่อหัวหน้าบันทึกจากคอลัมน์ที่ยังไม่จับคู่บัญชี (นักบำบัดใช้หน่วยของตัวเองเสมอ) */
+async function doneBy(me: SessionUser, forId: unknown, disc?: unknown): Promise<{ id: string; name: string; disc: ReturnType<typeof discOf>; role?: string }> {
   const id = isBoss(me) && typeof forId === "string" ? forId.slice(0, 80) : "";
   const [t] = id && id !== me.id ? (await sql`SELECT id, full_name AS name, access_level AS role FROM staff_users WHERE id = ${id}`) as { id: string; name: string; role: string }[] : [];
-  return t ? { ...t, disc: discOf(t.role) } : { id: me.id, name: me.name, disc: discOf(me.role) };
+  return t ? { ...t, disc: discOf(t.role) } : { id: me.id, name: me.name, disc: (isBoss(me) && DISCS.find((x) => x === disc)) || discOf(me.role) };
 }
 /** ผู้จัดการสาขาขึ้นไป (อนุมัติคอร์สฟรี) */
 const isBoss = (me: SessionUser) => me.role === "Branch Admin" || me.role === "Global Admin";
@@ -393,7 +405,8 @@ export async function GET(req: NextRequest) {
               to_char(n.created_at + interval '7 days', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS edit_until
             FROM clinical_notes n LEFT JOIN physio_visits v ON v.note_id = n.id
             WHERE n.kind = 'physio' AND ${q.get("resident") && (c as { resident_id?: string | null }).resident_id ? "(n.data->>'course_id' = $1 OR n.resident_id = $2)" : "n.data->>'course_id' = $1"} ORDER BY n.created_at DESC LIMIT 200`, q.get("resident") && (c as { resident_id?: string | null }).resident_id ? [c.id, (c as { resident_id?: string | null }).resident_id] : [c.id]);
-        return NextResponse.json({ items: physioMeta(me) ? (items as Record<string, unknown>[]).map(stripPhysio) : items, course: { name: c.name, total: c.total, used: c.used, branch: c.branch_name, resident: c.resident_name } });
+        return NextResponse.json({ items: physioMeta(me) ? (items as Record<string, unknown>[]).map(stripPhysio) : items, course: { name: c.name, total: c.total, used: c.used, branch: c.branch_name, resident: c.resident_name },
+          ...(q.get("resident") && !physioMeta(me) ? { care: await careOf((c as { resident_id?: string | null }).resident_id) } : {}) });
       }
       case "records": {
         // ผลตรวจรายบุคคลชนิดเดียว (ไม่ส่งรูป · n = จำนวนรูป เปิดทีละรูปที่ record_photo)
@@ -784,7 +797,7 @@ ${free}` : "") : free).slice(0, 4000);
         }
         /** บันทึกโดยไม่ได้เช็คอิน: นาทีที่ทำ = ที่กรอก (ไม่กรอก = ตามแผน) */
         const direct = field && !visitId, askMin = Math.round(Number(obj(b.data).minutes)) || Number(c.plan_minutes) || 60, mins = Math.min(300, Math.max(1, askMin));
-        const workPhoto = photos.length ? JSON.stringify(await Promise.all(photos.map((p) => saveFile(p, "physio")))) : null, by = await doneBy(me, b.forId);
+        const workPhoto = photos.length ? JSON.stringify(await Promise.all(photos.map((p) => saveFile(p, "physio")))) : null, by = await doneBy(me, b.forId, b.disc);
         // ซื้อคอร์สแล้วทำกายภาพได้ทันที ไม่ต้องรอใบแจ้งหนี้ (หน้าจอบอกสถานะ: ยังไม่ออกใบ / รอชำระ / ชำระแล้ว)
         // ตัดครั้งในคำสั่งเดียว กันสองเครื่องกดพร้อมกันจนเกินจำนวน
         // ลายเซ็นผู้รับบริการ/ญาติ (ไม่บังคับ): ข้อมูลผู้เซ็นอยู่ใน data.sign · รูปอยู่ใน data.sign_img (ไม่ส่งไปกับรายการบันทึก · เปิดดูที่ op=physio_sign)
@@ -1380,11 +1393,11 @@ ${free}` : "") : free).slice(0, 4000);
         if (!r) return bad("ไม่พบผู้รับบริการ", 404);
         if (scoped(me) && r.branch_name !== me.branch) return forbidden();
         const cell = text(b.cell, 10), [st] = await loadSheets(r.branch_name, r.today), day = st?.days.filter((x) => x.date === r.today) ?? [];
-        const mine = day.length ? resolve(day, st.names, await casesOf(r.branch_name), st.residents).placed.filter((x) => x.rid === r.id) : [], a = mine.find((x) => x.cell === cell);
+        const mine = day.length ? resolve(day, st.names, await casesOf(r.branch_name), st.residents, true).placed.filter((x) => x.rid === r.id) : [], a = mine.find((x) => x.cell === cell);
         if (!a || a.name !== text(b.name, 80)) return bad(st ? "นัดนี้ในชีตเพิ่งเปลี่ยน · ปิดแล้วเปิดตารางใหม่" : "ต้องมีคอร์สทีมฟื้นฟูก่อนจึงจะบันทึกได้", 409);
         if (a.course || a.why === PICK_WHY) return bad("ตอนนี้มีคอร์สแล้ว · ปิดแล้วกดนัดนี้ใหม่เพื่อตัดคอร์ส", 409);
         const photos = (Array.isArray(b.photos) ? b.photos : []).map(imgOf).filter(Boolean).slice(0, 10);
-        const mins = Math.min(300, Math.max(1, Math.round(Number(obj(b.data).minutes)) || a.e - a.s || 60)), by = await doneBy(me, b.forId);
+        const mins = Math.min(300, Math.max(1, Math.round(Number(obj(b.data).minutes)) || a.e - a.s || 60)), by = await doneBy(me, b.forId, b.disc);
         const workImg = photos.length ? JSON.stringify(await Promise.all(photos.map((p) => saveFile(p, "physio")))) : "";
         const id = randomUUID(), at = `${String(Math.floor(a.s / 60)).padStart(2, "0")}:${String(a.s % 60).padStart(2, "0")}`, no = sheetNo(a.no);
         const data = { ...physioData(obj(b.data)), minutes: mins, nocourse: true, by_id: by.id, disc: by.disc, sheet: { cell, at, no: a.no, total: a.total }, ...(workImg ? { work_img: workImg } : {}) };

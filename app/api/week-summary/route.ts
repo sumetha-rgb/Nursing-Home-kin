@@ -101,7 +101,7 @@ async function gather(r: { id: string; full_name: string; branch_name: string | 
           coalesce(json_agg(json_build_object('task', task_name, 'date', to_char(work_date, 'DD/MM'))) FILTER (WHERE coalesce(status, '') NOT IN ('เสร็จแล้ว', 'ตรวจแล้ว')), '[]') AS pending
         FROM daily_tasks WHERE ${MINE()} AND work_date BETWEEN $4::date AND least($5::date, (now() AT TIME ZONE 'Asia/Bangkok')::date - 1)`),
     q(`SELECT name, total, used, status FROM physio_courses WHERE ${MINE()} AND (status = 'ใช้งานอยู่' OR id IN (SELECT data->>'course_id' FROM clinical_notes WHERE kind = 'physio' AND ${MINE()} AND ${IN_WEEK("created_at")}))`),
-    q(`SELECT kind, title, score, note, to_char(rec_date, 'DD/MM/YYYY') AS date, to_jsonb(resident_records) -> 'data' AS data FROM resident_records WHERE ${MINE()} AND (rec_date BETWEEN $4::date AND $5::date OR ${IN_WEEK("created_at")}) ORDER BY rec_date LIMIT ${L(10)}`),
+    q(`SELECT kind, title, score, note, to_char(rec_date, 'DD/MM/YYYY') AS date, to_jsonb(resident_records) -> 'data' AS data FROM resident_records WHERE ${MINE()} AND kind <> 'opd' AND (rec_date BETWEEN $4::date AND $5::date OR ${IN_WEEK("created_at")}) ORDER BY rec_date LIMIT ${L(10)}`),
     // ($2 $3 อ้างไว้ให้ครบทุกพารามิเตอร์ · Postgres ต้องรู้ชนิดของทุกตัว)
     // แบบประเมินทีมฟื้นฟูรายเดือนที่ทำในสัปดาห์นี้ + ครั้งก่อนหน้าของสาขาวิชาเดียวกัน (ให้ AI เทียบผลได้)
     q(`SELECT e.disc, to_char(e.eval_date, 'DD/MM/YYYY') AS date, e.scores, e.note,

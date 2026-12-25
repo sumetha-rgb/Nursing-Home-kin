@@ -16,7 +16,7 @@ import PhysioBlockDialog, { BlockTarget } from "@/components/care/PhysioBlock";
 import PhysioHoursDialog, { HoursTarget } from "@/components/care/PhysioHours";
 import ResidentProfile from "@/components/care/ResidentProfile";
 import PhysioSheet from "@/components/care/PhysioSheet";
-import { SHEET_BRANCHES } from "@/lib/rehabSheet";
+import { SHEET_BRANCHES, unitDisc } from "@/lib/rehabSheet";
 import PhysioCloseCourse, { CloseTarget } from "@/components/care/PhysioCloseCourse";
 import Icon from "@/components/Icon";
 import PhysioLink from "@/components/care/PhysioLink";
@@ -104,7 +104,7 @@ export function Physio() {
   const low = cases.filter((c) => leftOf(c) <= 2);
   const unpaid = cases.filter((c) => payOf(c) === "none");
   const tIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
-  const todayPlan = cases.filter((c) => c.therapist_id && onDate(schedOf(c), tIso));
+  const todayPlan = cases.filter((c) => (c.therapist_id || c.sheet?.includes(tIso)) && onDate(schedOf(c), tIso));
   /** วันจันทร์–อาทิตย์ของสัปดาห์นี้ (ตารางสัปดาห์ใช้วันที่จริง รองรับนัดแบบเลือกวันเอง) */
   /** สัปดาห์นี้ (ใช้กับติดตามการส่งงาน) · wk = สัปดาห์ที่กำลังดูในตาราง */
   const wk0 = weekDates(tIso);
@@ -194,7 +194,7 @@ export function Physio() {
 
         {pg === "ตารางงานทีมฟื้นฟู" && <>
         <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · ลากนัดไปช่องใหม่เพื่อย้ายเวลาหรือเปลี่ยนคนทำทันที · กดนัดเพื่อดูรายละเอียดหรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>
-          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set(rows.map((r) => r.id)) : null} onBlock={canAssign || canRec ? setLinkB : undefined}
+          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set([...rows.map((r) => r.id), ...(d.sheets ?? []).flatMap((s) => s.nicks ?? []).filter((n) => unitDisc(n.unit) === disc).map((n) => n.id)]) : null} onBlock={canAssign || canRec ? setLinkB : undefined}
             onAdd={(date, time, tid) => setBook({ mode: "add", date, time, tid })}
             onMove={moveNow} onBadDrop={(why) => toast({ type: "warn", title: "ย้ายมาตรงนี้ไม่ได้", detail: `${why} · นัดอยู่ที่เดิม` })} />
         </Section>

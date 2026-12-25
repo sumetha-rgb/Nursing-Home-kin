@@ -1,42 +1,47 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Field, Modal } from "../ui";
 import { ResidentPicker } from "../SearchSelect";
 import { useSession } from "@/lib/session";
 import { discOf, type SessionUser } from "@/lib/roles";
 import { courseMinutes, whoOn, type PhysioBlock, type PhysioCase, type PhysioVisit, type Therapist } from "@/lib/physio";
-import { sheetNo } from "@/lib/rehabSheet";
+import { isNick, sheetNo, unitDisc } from "@/lib/rehabSheet";
 import PhysioRecordModal, { type RecordTarget } from "./PhysioRecord";
 
 const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 type Who = Pick<SessionUser, "id" | "role"> | null | undefined;
 /** บันทึกแทนคนในตาราง: ชื่อขึ้นบนฟอร์ม · ผู้จัดการสาขา/ผู้บริหารบันทึก = เก็บคนที่ทำจริงและสาขาวิชาตามคนในตาราง */
-const forWho = (me: Who, id: string | null | undefined, name: string | null | undefined, staff: Therapist[]): Pick<RecordTarget, "forName" | "forId" | "disc"> => {
+const forWho = (me: Who, id: string | null | undefined, name: string | null | undefined, staff: Therapist[], unit?: string): Pick<RecordTarget, "forName" | "forId" | "disc"> => {
   if (!id || id === me?.id) return {};
   const boss = me?.role === "Global Admin" || me?.role === "Branch Admin";
+  // คอลัมน์ที่ยังไม่จับคู่บัญชี: บันทึกเป็นชื่อคนที่กด (ไม่รู้ว่าเป็นบัญชีไหน) · ผู้จัดการ/ผู้บริหารกด = สาขาวิชาตามหน่วยในชีต
+  if (isNick(id)) return boss ? { disc: unitDisc(unit) } : {};
   return { forName: name ?? null, ...(boss ? { forId: id, disc: discOf(staff.find((t) => t.id === id)?.role) } : {}) };
 };
+const nickNote = (id: string | null | undefined, name: string | null | undefined) => (isNick(id) ? `ชื่อ “${name}” ในชีตยังไม่จับคู่กับบัญชี · บันทึกนี้จะเป็นชื่อของคุณ` : "");
 const unsure = (used: number) => `ระบบจะนับครั้งนี้เป็นครั้งที่ ${used + 1} · ถ้าไม่ตรง แจ้งหัวหน้าทีมฟื้นฟูก่อนบันทึก`;
 /** นัดที่รู้คอร์สแล้ว → ฟอร์มบันทึกของวันนี้ (v = เช็คอินค้างไว้ · b = นัดที่ nth ของวันในคอร์สเดียวกัน) */
 export const caseTarget = (c: PhysioCase, today: string, me: Who, staff: Therapist[], v?: PhysioVisit, b?: PhysioBlock): RecordTarget => {
-  const w = b ? { id: b.therapist_id, name: b.therapist_name } : whoOn(c, today);
+  const w = b ? { id: b.therapist_id, name: b.therapist_name, unit: b.ap?.unit } : whoOn(c, today), notes = [nickNote(w?.id, w?.name), c.sheet_unsure ? `${c.sheet_unsure} · ${unsure(c.used)}` : ""].filter(Boolean);
   return {
     courseId: c.id, courseName: c.name, used: c.used, total: c.total, residentName: c.resident_name, hn: c.hn, room: c.room,
     ...(v ? { visit: v } : { direct: { minutes: b && b.s != null && b.e != null ? b.e - b.s : c.plan_slots?.dur?.[today] ?? c.plan_minutes ?? courseMinutes(c) ?? 60, ...(b ? { nth: (b.ap?.did ?? 0) + 1 } : {}) } }),
     last: { cc: c.recent[0]?.cc, dx: c.recent[0]?.dx, pain: c.recent[0]?.pain, mobility: c.recent[0]?.mobility },
-    ...(c.sheet_unsure ? { notes: [`${c.sheet_unsure} · ${unsure(c.used)}`] } : {}),
-    ...forWho(me, w?.id, w?.name, staff),
+    ...(notes.length ? { notes } : {}),
+    ...(b ? (b.ap?.pin && b.ap.cell ? { pin: { branch: b.branch, date: b.date, cell: b.ap.cell, name: b.ap.name } } : {}) : c.sheet_pin ? { pin: { branch: c.branch_name, date: today, ...c.sheet_pin } } : {}),
+    ...forWho(me, w?.id, w?.name, staff, w?.unit),
   };
 };
 
 type Pick1 = { id: string; name: string; room: string | null };
 type Course1 = { id: string; name: string; used: number; total: number; fit?: boolean };
 type Check = { need: "person"; near: Pick1[]; canNew: boolean } | { need: "course"; options: Course1[]; units: string[] | null; own: Omit<Course1, "id"> | null }
-  | { need: null; nocourse: string; resident: { id: string | null; name: string; room: string | null; fresh: boolean; wait: boolean }; course: { id: string | null; name: string; used: number; total: number; warn: string } | null };
+  | { need: null; nocourse: string; pin?: boolean; resident: { id: string | null; name: string; room: string | null; fresh: boolean; wait: boolean }; course: { id: string | null; name: string; used: number; total: number; warn: string } | null };
 
 /**
  * แตะช่องสีฟ้าในตาราง (นัดจากชีตที่ยังไม่ผูกคอร์ส) = เปิดแบบบันทึกทันที (25 ธ.ค. 2569)
- *  ระบบถามก่อนเฉพาะที่ไม่รู้จริง: ชื่อคล้ายกับคนในทะเบียน หรือมีหลายคอร์ส · ชื่อ/คอร์สที่ต้องเพิ่ม เพิ่มตอนกดบันทึกเท่านั้น (ปิดฟอร์ม = ไม่มีอะไรเปลี่ยน) · ไม่แก้อะไรในชีต
+ *  ระบบถามก่อนเฉพาะที่ไม่รู้จริง: ชื่อคล้ายกับคนในทะเบียน หรือมีหลายคอร์ส · เลือกแล้วจำทันที ไม่ต้องรอกดบันทึก (เลือกผิดกดเลือกใหม่ในฟอร์ม)
+ *  ชื่อ/คอร์สที่ต้องเพิ่มใหม่ เพิ่มตอนกดบันทึกเท่านั้น (ปิดฟอร์ม = ไม่เพิ่ม) · ไม่แก้อะไรในชีต
  */
 export default function PhysioTap({ b, today, cases, therapists, testMode, onClose, onSaved }: {
   b: PhysioBlock | null; today: string; cases: PhysioCase[]; therapists: Therapist[]; testMode?: boolean; onClose: () => void; onSaved: () => void;
@@ -47,28 +52,33 @@ export default function PhysioTap({ b, today, cases, therapists, testMode, onClo
   const [err, setErr] = useState("");
   const [form, setForm] = useState<RecordTarget | null>(null);
   const [more, setMore] = useState(false);
+  /** เพิ่งเลือก/เลิกเลือก: ปิดแล้วต้องโหลดตารางใหม่ · นัดที่เลิกเลือกแล้วไม่ใช้คอร์สเดิมที่ค้างในตาราง */
+  const dirty = useRef(false), redo = useRef(new WeakSet<PhysioBlock>());
+  const close = () => { const d = dirty.current; dirty.current = false; (d ? onSaved : onClose)(); };
   const a = b?.ap, can = !!b && !!a && b.date === today && !b.done;
   useEffect(() => { setSel({}); setMore(false); }, [b]);
   useEffect(() => {
     setX(null); setErr(""); setForm(null);
     if (!b || !a || !can) return;
-    if (a.nth && a.course) {
+    if (a.nth && a.course && !redo.current.has(b)) {
       const c = cases.find((k) => k.id === a.course);
       if (c) setForm(caseTarget(c, today, user, therapists, undefined, b)); else setErr("ยังเปิดบันทึกไม่ได้ · ปิดแล้วโหลดตารางใหม่");
       return;
     }
     let live = true;
     const at = { branch: b.branch, date: b.date, cell: a.cell, name: a.name, ...sel };
-    fetch("/api/rehab-sheet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "link", check: true, ...at }) })
+    fetch("/api/rehab-sheet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "link", check: true, remember: !!sel.residentId || (!!sel.courseId && sel.courseId !== "new"), ...at }) })
       .then(async (r) => { const d = await r.json().catch(() => null); if (!r.ok || !d) throw new Error(d?.error || "เปิดแบบบันทึกไม่สำเร็จ"); return d as Check; })
       .then((d) => {
+        if (sel.residentId || (sel.courseId && sel.courseId !== "new")) dirty.current = true;
         if (!live) return;
         if (d.need) return setX(d);
         const c = d.course, r = d.resident, n = sheetNo(a.no);
         setForm({
           courseId: c?.id ?? "", courseName: c?.name ?? "", used: c?.used ?? 0, total: c?.total ?? 0, residentName: r.name, room: r.room, direct: { minutes: b.s != null && b.e != null ? b.e - b.s : 60 },
-          sheet: at, nocourse: !c, ...forWho(user, b.therapist_id, b.therapist_name, therapists),
+          sheet: at, nocourse: !c, ...(d.pin && a.cell ? { pin: { branch: b.branch, date: b.date, cell: a.cell, name: a.name } } : {}), ...forWho(user, b.therapist_id, b.therapist_name, therapists, a.unit),
           notes: [
+            nickNote(b.therapist_id, b.therapist_name),
             r.fresh ? "ชื่อนี้ยังไม่มีในทะเบียน · กดบันทึกแล้วระบบเพิ่มชื่อเป็น รอเปิดสัญญา ให้แคชเชียร์เปิดต่อ" : r.wait ? "ยังไม่ได้เปิดสัญญา · บันทึกได้เลย แล้วแจ้งแคชเชียร์เปิดสัญญา" : "",
             !c ? `${d.nocourse}${n && a.total ? ` (ในชีต ${n}/${a.total})` : ""} · บันทึกได้ แต่ยังไม่ตัดครั้ง ระบบส่งให้แคชเชียร์กำหนดราคา` : !c.id ? `เพิ่มคอร์ส ${c.name} ให้ตอนกดบันทึก · นับต่อจากในชีต ใช้ไปแล้ว ${c.used} ครั้ง` : c.warn ? `${c.warn} · ${unsure(c.used)}` : "",
           ].filter(Boolean),
@@ -77,11 +87,11 @@ export default function PhysioTap({ b, today, cases, therapists, testMode, onClo
     return () => { live = false; };
   }, [b, sel]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!b || !a) return null;
-  if (form) return <PhysioRecordModal target={form} testMode={testMode} onClose={onClose} onSaved={onSaved} />;
+  if (form) return <PhysioRecordModal target={form} testMode={testMode} onClose={close} onSaved={() => { dirty.current = false; onSaved(); }} onForgot={() => { dirty.current = true; redo.current.add(b); setMore(false); setForm(null); setSel({}); }} />;
 
   const n = sheetNo(a.no);
   return (
-    <Modal open title={`${a.room} ${a.name}`} onClose={onClose} footer={<button type="button" className="btn-soft" onClick={onClose}>ปิด</button>}>
+    <Modal open title={`${a.room} ${a.name}`.trim()} onClose={close} footer={<button type="button" className="btn-soft" onClick={close}>ปิด</button>}>
       <div className="form-grid">
         <dl className="pk-kv md:col-span-2">
           <dt>เวลานัด</dt><dd>{b.s == null || b.e == null ? "-" : `${hm(b.s)}–${hm(b.e)} น.`}{b.therapist_name ? ` · ${b.therapist_id === user?.id ? "คุณ" : b.therapist_name}` : ""}</dd>
@@ -92,7 +102,7 @@ export default function PhysioTap({ b, today, cases, therapists, testMode, onClo
           : err ? <p className="md:col-span-2 pl-warn" role="alert">{err}</p>
           : !x ? <p className="md:col-span-2 pk-empty" role="status">กำลังเปิดแบบบันทึก…</p>
           : x.need === "person" ? <>
-            <Field label={x.near.length ? "มีชื่อคล้ายกันในทะเบียน · คนนี้คือใคร" : "เลือกผู้รับบริการ"} className="md:col-span-2">
+            <Field label={x.near.length ? "มีชื่อคล้ายกันในทะเบียน · คนนี้คือใคร (เลือกครั้งเดียว ครั้งต่อไประบบจำให้)" : "เลือกผู้รับบริการ (เลือกครั้งเดียว ครั้งต่อไประบบจำให้)"} className="md:col-span-2">
               <div className="pl-pick">
                 {x.near.map((r) => <button key={r.id} type="button" onClick={() => setSel({ residentId: r.id })}><b>{r.name}</b><small>{r.room ? `ห้อง ${r.room}${r.room.replace(/\s/g, "") === a.room.replace(/\s/g, "") ? " · ห้องเดียวกับในชีต" : ""}` : "ยังไม่มีห้อง"}</small></button>)}
                 {x.canNew && <button type="button" onClick={() => setSel({ newPerson: true })}><b>คนใหม่ ยังไม่มีในทะเบียน</b><small>เพิ่ม {a.name} เป็น รอเปิดสัญญา ตอนกดบันทึก</small></button>}

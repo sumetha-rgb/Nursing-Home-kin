@@ -23,13 +23,11 @@ const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports S
 export const RELEASE: Release = {
   date: "25 ธ.ค. 2569",
   items: [
-    { text: "เมนูรอเปิดสัญญา รวมคนที่เริ่มทำแล้วแต่ยังไม่มีสัญญา", where: "console", for: ["Cashier", ...BOSS] },
-    { text: "เปิดสัญญาให้คนที่รอ เลือก IPD หรือ OPD ได้", where: "console", for: ["Cashier", "Branch Admin"] },
-    { text: "ลาดพร้าว 71: จำนวนครั้งของคอร์สนับต่อจาก Google Sheet", for: [...REHAB, "Branch Admin", "Cashier"] },
-    { text: "กดช่องในตารางแล้วบันทึกและตัดคอร์สได้เลย", where: "app", for: REHAB },
-    { text: "บันทึกการฟื้นฟูได้โดยไม่ต้องแนบรูป", where: "app", for: REHAB },
-    { text: "เพิ่มคอร์สยกมา ตั้งจำนวนครั้งและครั้งเริ่มต้นได้", for: [...REHAB, "Branch Admin"] },
-    { text: "โหลดตารางทีมฟื้นฟูเป็น CSV ได้", for: [...REHAB, "Branch Admin"] },
+    { text: "ตารางทีมฟื้นฟูแบบสัปดาห์และเดือน เห็นทุกคนในทีม", where: "app", for: REHAB },
+    { text: "ติ๊กเลือกดูตารางของฉันหรือของเพื่อนได้หลายคน", where: "app", for: REHAB },
+    { text: "ลาดพร้าว 71: นัด OPD ขึ้นชื่อคนไข้ และบันทึกได้จากตาราง", for: [...REHAB, "Branch Admin"] },
+    { text: "เลือกชื่อหรือคอร์สครั้งเดียว ระบบจำให้ทุกคนในทีม", for: [...REHAB, "Branch Admin"] },
+    { text: "ลงทะเบียน OPD กรอกเบอร์โทร ประวัติแพ้ และผู้ติดต่อได้", where: "console", for: ["Cashier", "Branch Admin"] },
   ],
 };
 

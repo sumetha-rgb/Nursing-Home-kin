@@ -22,6 +22,8 @@ export type PhysioCase = {
   sheet?: string[];
   /** เลขครั้งที่ที่พิมพ์ในชีต (วันที่ → เลข) · ใช้เทียบกับที่ระบบนับ ไม่ใช้แสดงแทน */
   sheet_no?: Record<string, string>;
+  /** นัดวันนี้ในชีตที่มีคนกดเลือกคน/คอร์สไว้ (ชื่อในชีต) · ฟอร์มบันทึกบอกให้ตรวจ และเลือกใหม่ได้ */
+  sheet_pin?: { cell: string; name: string };
   /** ใช้ไปกี่ครั้งก่อนเริ่มบันทึกในระบบ ตามเลขในชีต · sheet_unsure = เลขในชีตใช้ไม่ได้ ต้องให้คนตรวจ */
   from_sheet?: number | null;
   sheet_unsure?: string;
@@ -85,7 +87,7 @@ export function courseMinutes(c: { price_code?: string | null; name?: string | n
   return t >= 10 && t <= 180 ? t : null;
 }
 /** คนทำนัด (รหัส + ชื่อ) */
-export type Slot = { id: string; name: string };
+export type Slot = { id: string; name: string; /** หน่วยในชีต (เฉพาะชื่อเล่นที่ยังไม่จับคู่บัญชี) */ unit?: string };
 /** dow: "0"–"6" (0 = อาทิตย์) → คนทำทุกวันนั้น · date: YYYY-MM-DD → คนทำแทนเฉพาะวันนั้น */
 export type PlanSlots = { dow?: Record<string, Slot>; date?: Record<string, Slot>; /** วันที่ยกเลิกนัด (แผนทุกสัปดาห์ · ข้ามเฉพาะวันนั้น) */ skip?: string[];
   /** นักบำบัดขอคนแทน (วันที่ → ผู้ขอ เหตุผล เวลาไทย) · ล้างเมื่อจัดคนแทน/ยกเลิกนัดวันนั้น */
@@ -164,7 +166,7 @@ export type PhysioRecord = { id: string; course_id: string | null; resident_name
 /** นักบำบัดที่ทำบันทึกนั้นจริง (รหัสจากเช็คอิน · ไม่มี = เทียบชื่อผู้บันทึก) · ไม่ผูกกับผู้รับผิดชอบเคสปัจจุบัน */
 export const recBy = (d: Pick<PhysioBoard, "therapists">, r: Pick<PhysioRecord, "by_id" | "author">) => r.by_id ?? d.therapists.find((t) => t.name === r.author)?.id ?? null;
 /** นัดจากชีตที่ยังลงคอร์สไม่ได้ · cell = ช่องในชีต · rid = ผู้รับบริการที่รู้แล้ว · course = คอร์สที่รู้แล้ว (นัดที่ nth ของวันในคอร์สเดียวกัน · did = วันนั้นบันทึกคอร์สนี้ไปแล้วกี่ครั้ง) */
-export type SheetAp = { room: string; name: string; no: string; total: number | null; place: string; why: string; cell?: string; unit?: string; rid?: string; course?: string; nth?: number; did?: number };
+export type SheetAp = { room: string; name: string; no: string; total: number | null; place: string; why: string; cell?: string; unit?: string; rid?: string; course?: string; nth?: number; did?: number; pin?: true };
 /** นักบำบัดไม่ว่าง (ลา ป่วย ประชุม) · s/e = นาทีของวัน · ว่าง = ทั้งวัน */
 export type PhysioBlock = { id: string; therapist_id: string; therapist_name: string | null; date: string; s: number | null; e: number | null; reason: string | null; by?: string | null;
   /** งานทั่วไปที่มอบให้คนนี้ (ตาราง daily_tasks · แก้หรือยกเลิกที่หน้า มอบหมายและตรวจงาน) */ task?: boolean; /** ส่งงานแล้ว */ done?: boolean;
@@ -191,7 +193,7 @@ export const hoursOn = (hours: PhysioHours[] | undefined, tid: string, date: str
   if (!h) return DEFAULT_HOURS;
   return h.days?.length && !h.days.includes(dowOf(date)) ? null : { s: h.s, e: h.e };
 };
-export type PhysioBoard = { /** วันที่ใช้ตารางจาก Google Sheet ต่อสาขา (lib/rehabSheet) · วันเหล่านี้แก้ที่ชีตเท่านั้น */ sheets?: { branch: string; dates: string[]; url: string | null }[]; hours?: PhysioHours[]; blocks?: PhysioBlock[]; /** คนที่วันหยุดมาจากตารางเวร KIN HR */ hrIds?: string[]; /** ดึงวันหยุดจาก KIN HR ไม่สำเร็จ */ hrFailed?: boolean; cases: PhysioCase[]; therapists: Therapist[]; today: PhysioDone[]; month: { author: string; n: number; hours?: number; cases?: number; sub?: number }[]; visits?: PhysioVisit[]; mylog?: PhysioLog[];
+export type PhysioBoard = { /** วันที่ใช้ตารางจาก Google Sheet ต่อสาขา (lib/rehabSheet) · วันเหล่านี้แก้ที่ชีตเท่านั้น */ sheets?: { branch: string; dates: string[]; url: string | null; /** ชื่อเล่นในชีตที่ยังไม่จับคู่กับบัญชี */ nicks?: { id: string; name: string; unit: string }[] }[]; hours?: PhysioHours[]; blocks?: PhysioBlock[]; /** คนที่วันหยุดมาจากตารางเวร KIN HR */ hrIds?: string[]; /** ดึงวันหยุดจาก KIN HR ไม่สำเร็จ */ hrFailed?: boolean; cases: PhysioCase[]; therapists: Therapist[]; today: PhysioDone[]; month: { author: string; n: number; hours?: number; cases?: number; sub?: number }[]; visits?: PhysioVisit[]; mylog?: PhysioLog[];
   log?: PhysioRecord[];
   /** เช็คอินวันก่อน ๆ ที่ไม่ได้บันทึก */
   stale?: { course_id: string; resident_name: string; therapist_name: string | null; date: string; at: string }[];
@@ -232,7 +234,7 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
   const asg = new Map((d.assigned ?? []).map((a) => [a.course_id, a.date]));
   const live = new Set((d.visits ?? []).map((v) => v.course_id));
   for (const c of d.cases) {
-    if (!c.therapist_id) continue;
+    if (!c.therapist_id && !c.sheet?.length) continue;
     const s = schedOf(c), start = asg.get(c.id) ?? today;
     const dates = new Set<string>();
     for (let x = from; x <= to && x < today; x = addDays(x, 1)) if (x >= start && onDate(s, x)) dates.add(x);

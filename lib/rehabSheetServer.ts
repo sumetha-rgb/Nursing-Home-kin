@@ -70,7 +70,7 @@ export async function startsAt(branch: string | null, today: string): Promise<(p
 export async function sheetSlots(branch: string, courseId: string, today: string): Promise<number> {
   const [s] = await loadSheets(branch, today);
   const days = s?.days.filter((d) => d.date === today) ?? [];
-  return days.length ? resolve(days, s.names, await casesOf(branch), s.residents).placed.filter((p) => p.course === courseId).length : 0;
+  return days.length ? resolve(days, s.names, await casesOf(branch), s.residents, true).placed.filter((p) => p.course === courseId).length : 0;
 }
 /** ชื่อในชีต (7 วันก่อนเป็นต้นไป) ที่ยังไม่มีในทะเบียนของสาขา */
 export async function sheetNewNames(s: SheetState) {
@@ -92,10 +92,11 @@ export async function addPeople(branch: string, list: { key: string; name: strin
 }
 /**
  * ชีตอัปเดต = เพิ่มชื่อใหม่เป็นรอเปิดสัญญาให้เอง (25 ธ.ค. 2569) · ไม่เพิ่มเอง: หมายเหตุ ชื่อคล้ายคนในทะเบียน (newNames ตัดออกแล้ว)
+ *  คนไข้ OPD ไม่มีเลขห้อง: ขึ้นในตารางและเมนูรอเปิดสัญญา แต่ไม่ลงทะเบียนให้เอง (หลายคนมาประเมินครั้งเดียว · แคชเชียร์กดเปิดเมื่อพร้อม)
  *  และชื่อเดียวกับคนที่ย้ายออกหรืออยู่สาขาอื่น (อาจเป็นคนเดิม ให้หัวหน้าดูที่แท็บ เชื่อม Google Sheet)
  */
 export async function autoPeople(branch: string, days: SheetDay[], names: SheetNames, residents: Person[]): Promise<string[]> {
-  const list = newNames(days, names, residents);
+  const list = newNames(days.map((d) => ({ ...d, appts: d.appts.filter((a) => !a.opd) })), names, residents);
   if (!list.length) return [];
   const known = new Set(((await sql(`SELECT full_name AS name FROM residents WHERE branch_name IS DISTINCT FROM $1 OR coalesce(status, '') LIKE 'ย้ายออก%'`, [branch])) as { name: string }[]).map((r) => nameKey(r.name)));
   return addPeople(branch, list.filter((x) => !known.has(x.key)), "Google Sheet");

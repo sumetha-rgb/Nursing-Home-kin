@@ -237,7 +237,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
     );
   };
 
-  const teamIds = new Set((d?.therapists ?? []).filter((t) => t.branch === user.branch).map((t) => t.id));
+  const teamIds = new Set([...(d?.therapists ?? []).filter((t) => t.branch === user.branch), ...(d?.sheets ?? []).filter((s) => s.branch === user.branch).flatMap((s) => s.nicks ?? [])].map((t) => t.id));
   /** ช่วงไม่ว่างของฉันวันนั้น ที่หัวหน้า/ผู้จัดการตั้งไว้ (ราวน์วอร์ด ประชุม ลา) · ทั้งวันขึ้นก่อน */
   const blks = (date: string) => (d?.blocks ?? []).filter((b) => !b.wish && (watch?.team ? !!b.pt && teamIds.has(b.therapist_id) : b.therapist_id === user.id) && b.date === date).sort((a, b) => (a.s ?? -1) - (b.s ?? -1));
   /** จำนวนนัดของวัน (รวมนัดจากชีตที่ยังไม่ผูกคอร์ส ซึ่งเก็บเป็นแถบสีฟ้า) */

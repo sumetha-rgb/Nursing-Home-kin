@@ -9,6 +9,7 @@ import { SHARED_BRANCHES } from "@/lib/schema";
 import { INTAKE_SINCE, planOf, presetLabel, VITAL_ITEMS } from "@/lib/vitalPlan";
 import { NUR_DONE_SQL } from "@/lib/clinic";
 import { vitalDueRows } from "@/lib/vitalDue";
+import { opdOf, pickCare } from "@/lib/opdServer";
 import { vitalRounds } from "@/lib/vitalRound";
 import { dueAll } from "@/lib/vitalPlan";
 
@@ -77,7 +78,7 @@ async function profile(me: SessionUser, id: string) {
     return { resident: { ...r, chronic_diseases: null }, health: [], daily: [], meds: [], packs: [], appts: [], tasks: [], handovers: [], alerts: [], contracts, plans: [], stockMeds: [], medMoves: [], withdrawals: [], careInfo: null, lite: true };
   }
   const q = (text: string) => sql(text, p) as Promise<Record<string, unknown>[]>;
-  const [health, daily, meds, packs, appts, tasks, handovers, alerts, contracts, plans, stockMeds, care, medMoves, withdrawals] = await Promise.all([
+  const [health, daily, meds, packs, appts, tasks, handovers, alerts, contracts, plans, stockMeds, care, medMoves, withdrawals, opd] = await Promise.all([
     q(`SELECT id, recorded_at::text AS at, vital_signs, o2_sat, dtx, weight_height, note, recorded_by FROM health_logs WHERE ${MINE} ORDER BY recorded_at DESC NULLS LAST LIMIT 90`),
     q(`SELECT id, work_date::text AS work_date, scheduled_time::text AS time, end_time::text AS end_time, submitted_time::text AS sent, done_by, task_name, assignee, shift, status, vital_signs FROM daily_tasks WHERE ${MINE} ORDER BY work_date DESC, scheduled_time DESC LIMIT 40`),
     q(`SELECT id, drug_name, indication, dose, unit, timing, meals, stock, on_hold, status, warnings, needs_fridge, source FROM resident_medications WHERE ${MINE} ORDER BY on_hold, drug_name`),
@@ -111,9 +112,11 @@ async function profile(me: SessionUser, id: string) {
     q(`SELECT drug_name AS name, qty::float, unit, stock_before::float AS b, stock_after::float AS s, meal, note, withdrawn_by AS by, void_reason, voided_by, skip_reason,
           to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'DD/MM/') || (extract(year FROM created_at AT TIME ZONE 'Asia/Bangkok')::int + 543) || to_char(created_at AT TIME ZONE 'Asia/Bangkok', ' HH24:MI') AS at,
           to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD') AS day, to_char(created_at AT TIME ZONE 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI:SS') AS ts
-        FROM med_withdrawals WHERE ${MINE} ORDER BY created_at DESC LIMIT 200`).catch(() => []), // ยังไม่ได้รัน db:setup = ไม่มีตาราง · หน้าประวัติยังเปิดได้
+        FROM med_withdrawals WHERE ${MINE} ORDER BY created_at DESC LIMIT 200`).catch(() => [] as Record<string, unknown>[]), // ยังไม่ได้รัน db:setup = ไม่มีตาราง · หน้าประวัติยังเปิดได้
+    // OPD ไม่มีสัญญา: แพ้ยาและผู้ติดต่อมาจากตอนลงทะเบียน OPD (lib/opd)
+    opdOf(String(r.id)).catch(() => null),
   ]);
-  return { resident: r, health, daily, meds, packs, appts, tasks, handovers, alerts, contracts, plans, stockMeds, medMoves, withdrawals, careInfo: care[0] ?? null };
+  return { resident: r, health, daily, meds, packs, appts, tasks, handovers, alerts, contracts, plans, stockMeds, medMoves, withdrawals, careInfo: pickCare(r.status, care[0], opd) };
 }
 
 export async function GET(req: NextRequest) {
@@ -218,8 +221,12 @@ export async function GET(req: NextRequest) {
         if (!can(me, "residents") && !can(me, "app.staff")) return forbidden();
         const rows = await sql(`SELECT DISTINCT ON (resident_name, branch_name) resident_name AS name, branch_name AS branch, drug_allergy AS drug, food_allergy AS food
             FROM contracts WHERE coalesce(status, '') <> 'ยกเลิกสัญญา' ${scoped(me) ? "AND branch_name = $1" : ""}
-            ORDER BY resident_name, branch_name, created_at DESC`, scoped(me) ? [me.branch] : []);
-        return NextResponse.json({ items: rows });
+            ORDER BY resident_name, branch_name, created_at DESC`, scoped(me) ? [me.branch] : []) as { name: string; branch: string }[];
+        // คนที่เป็น OPD ตอนนี้ ใช้ข้อมูลตอนลงทะเบียน OPD แทนสัญญาเก่า
+        const opd = (await sql(`SELECT r.full_name AS name, r.branch_name AS branch, o.data->>'drug_allergy' AS drug, o.data->>'food_allergy' AS food
+            FROM resident_records o JOIN residents r ON r.id = o.resident_id WHERE o.kind = 'opd' AND r.status LIKE 'OPD%' ${scoped(me) ? "AND r.branch_name = $1" : ""}`, scoped(me) ? [me.branch] : []).catch(() => [])) as { name: string; branch: string }[];
+        const has = new Set(opd.map((x) => `${x.name}|${x.branch}`));
+        return NextResponse.json({ items: [...rows.filter((x) => !has.has(`${x.name}|${x.branch}`)), ...opd] });
       }
       case "residents": {
         const rows = scoped(me)

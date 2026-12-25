@@ -7,6 +7,8 @@ import type { SessionUser } from "@/lib/roles";
 import { isPersonName, lookAlike, nameKey, SHEET_BRANCHES, sheetPeople } from "@/lib/rehabSheet";
 import { addPeople, loadSheets } from "@/lib/rehabSheetServer";
 import { waitContract, type WaitPerson } from "@/lib/rooms";
+import { OPD_EMPTY, opdProblem, type OpdInfo } from "@/lib/opd";
+import { opdOf, pickCare } from "@/lib/opdServer";
 
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
@@ -16,6 +18,7 @@ export const fetchCache = "force-no-store";
  *  GET              รายการ · GET ?op=n = จำนวน (ตัวเลขที่เมนู)
  *  POST { op: "open", branch, key, newPerson? }    ชื่อจากชีตที่ยังไม่มีในทะเบียน: เพิ่มเป็นรอเปิดสัญญา แล้วส่งคนกลับไปให้ฟอร์มเปิดสัญญา · มีชื่อคล้าย = ต้องยืนยันว่าเป็นคนใหม่
  *  POST { op: "match", branch, key, residentId }   ชื่อคล้าย: เป็นคนเดียวกับคนในทะเบียน
+ *  GET ?op=opd&id=…   ข้อมูล OPD ที่กรอกไว้ (ยังไม่เคยกรอก = ดึงแพ้ยาและผู้ติดต่อจากสัญญาเดิม) · POST { op: "opd", id, info } บันทึกข้อมูล OPD (สถานะและ HN บันทึกที่ api/data/residents)
  * ดูได้ = lib/perms canWait · กดเปิด/จับคู่ได้ = สิทธิ์สัญญาบริการ · ไม่แก้อะไรในชีต
  */
 const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
@@ -26,6 +29,12 @@ type Row = { id: string; name: string; branch: string; age: string | null };
 
 /** ผู้บริหาร = ทุกสาขา (null) · คนอื่น = สาขาตัวเอง */
 const scope = (me: SessionUser) => (me.role === "Global Admin" ? null : me.branch || "-");
+
+/** ผู้รับบริการในสาขาที่เปิดสัญญาได้ */
+async function person(me: SessionUser, id: string) {
+  const [r] = (await sql(`SELECT id, full_name AS name, branch_name AS branch, chronic_diseases AS chronic, coalesce(status, '') AS status FROM residents WHERE id = $1 AND ($2::text IS NULL OR branch_name = $2)`, [id, scope(me)])) as { id: string; name: string; branch: string; chronic: string | null; status: string }[];
+  return r as typeof r | undefined;
+}
 
 async function list(br: string | null): Promise<WaitPerson[]> {
   const today = todayTh();
@@ -49,6 +58,15 @@ async function list(br: string | null): Promise<WaitPerson[]> {
 export async function GET(req: NextRequest) {
   const me = await currentUser(req);
   if (!me) return unauthorized();
+  if (req.nextUrl.searchParams.get("op") === "opd") {
+    if (!can(me, "contracts")) return forbidden("บัญชีนี้ไม่มีสิทธิ์เปิดสัญญา");
+    const r = await person(me, req.nextUrl.searchParams.get("id") ?? "");
+    if (!r) return bad("ไม่พบผู้รับบริการในสาขานี้", 404);
+    const had = await opdOf(r.id), [k] = had ? [] : ((await sql(`SELECT drug_allergy, food_allergy, employer_name, relationship, employer_phone FROM contracts WHERE resident_id = $1 AND coalesce(status, '') <> 'ยกเลิกสัญญา' ORDER BY created_at DESC LIMIT 1`, [r.id])) as Record<string, unknown>[]);
+    const x = pickCare("", k, had), t = (v: unknown) => { const s = String(v ?? "").trim(); return s === "-" ? "" : s; };
+    const info: OpdInfo = had ? { ...OPD_EMPTY, ...had } : { ...OPD_EMPTY, drug_allergy: t(x?.drug_allergy), food_allergy: t(x?.food_allergy), contact_name: t(x?.employer_name), contact_rel: t(x?.relationship), contact_phone: t(x?.employer_phone) };
+    return NextResponse.json({ info, chronic: t(r.chronic) });
+  }
   if (!canWait(me)) return forbidden("บัญชีนี้ไม่มีสิทธิ์ดูรายการรอเปิดสัญญา");
   const items = await list(scope(me));
   return NextResponse.json(req.nextUrl.searchParams.get("op") === "n" ? { n: items.length } : { items });
@@ -59,6 +77,23 @@ export async function POST(req: NextRequest) {
   if (!me) return unauthorized();
   if (!can(me, "contracts")) return forbidden("บัญชีนี้ไม่มีสิทธิ์เปิดสัญญา");
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  if (b.op === "opd") {
+    try {
+      const r = await person(me, str(b.id, 80));
+      if (!r) return bad("ไม่พบผู้รับบริการในสาขานี้", 404);
+      const v = (b.info ?? {}) as Record<string, unknown>;
+      const info = Object.fromEntries(Object.keys(OPD_EMPTY).map((k) => [k, str(v[k], k.endsWith("allergy") ? 300 : 80)])) as OpdInfo, err = opdProblem(info);
+      if (err) return bad(err);
+      const before = await opdOf(r.id);
+      await sql`INSERT INTO resident_records (id, resident_id, resident_name, branch_name, kind, title, author, data) VALUES (${`opd:${r.id}`}, ${r.id}, ${r.name}, ${r.branch}, 'opd', 'ข้อมูล OPD', ${me.name}, ${JSON.stringify(info)}::jsonb)
+        ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, author = EXCLUDED.author, resident_name = EXCLUDED.resident_name`;
+      await audit(req, me, [{ area: "residents", action: before ? "update" : "create", recordId: r.id, branch: r.branch, summary: `ข้อมูล OPD · ${r.name}`, before: before ?? undefined, after: info }]);
+      return NextResponse.json({ ok: true });
+    } catch (e) {
+      console.error("[wait-contract opd]", e);
+      return bad("บันทึกไม่สำเร็จ", 500);
+    }
+  }
   const branch = me.role === "Global Admin" ? str(b.branch, 80) : me.branch, key = str(b.key, 160);
   if (!SHEET_BRANCHES.includes(branch) || !key) return bad("ไม่พบรายการนี้");
   try {

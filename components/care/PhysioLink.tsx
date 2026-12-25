@@ -52,7 +52,7 @@ export default function PhysioLink({ b, today, cases, onClose, onDone }: {
     onDone(d.course);
   };
   return (
-    <Modal open title={`${a.room} ${a.name}`} onClose={onClose}
+    <Modal open title={`${a.room} ${a.name}`.trim()} onClose={onClose}
       footer={<><button type="button" className="btn-soft" disabled={busy} onClick={onClose}>ปิด</button>
         {!second && !over && !wait && isToday && <button type="button" className="btn-primary" disabled={busy || !ready} onClick={save}>{busy ? "กำลังผูกคอร์ส…" : "ผูกคอร์ส"}</button>}</>}>
       <div className="form-grid">
@@ -69,7 +69,7 @@ export default function PhysioLink({ b, today, cases, onClose, onDone }: {
             <Field label="1. ผู้รับบริการในระบบ" required className="md:col-span-2">
               {a.rid ? <p className="cy-who">{who?.full_name ?? a.name}</p> : <ResidentPicker by="id" value={rid} onChange={(v) => { setRid(v); setCid(""); }} />}
             </Field>
-            {!a.rid && who && !same(who) && <p className="md:col-span-2 pl-warn" role="status">ห้องไม่ตรงกัน: ในชีตห้อง {a.room} · ในระบบ{who.room && who.room !== "-" ? `ห้อง ${who.room}` : "ยังไม่มีห้อง"} · ตรวจว่าเป็นคนเดียวกันก่อนกดต่อ</p>}
+            {!a.rid && !!a.room && who && !same(who) && <p className="md:col-span-2 pl-warn" role="status">ห้องไม่ตรงกัน: ในชีตห้อง {a.room} · ในระบบ{who.room && who.room !== "-" ? `ห้อง ${who.room}` : "ยังไม่มีห้อง"} · ตรวจว่าเป็นคนเดียวกันก่อนกดต่อ</p>}
             {!a.rid && !rid && loaded && <p className="md:col-span-2 text-sm text-gold-600">ค้นหาแล้วไม่มีชื่อ = ยังไม่มีในทะเบียน · แจ้งหัวหน้าทีมฟื้นฟูเพิ่มชื่อที่แท็บ เชื่อม Google Sheet แล้วแจ้งแคชเชียร์เปิดสัญญา</p>}
             {rid && mine.length > 0 && <Field label="2. คอร์สที่จะใช้" required className="md:col-span-2">
               {auto ? <p className="cy-who">{auto.name} · ใช้ไป {auto.used}/{auto.total}</p> : <div className="pl-pick" role="radiogroup" aria-label="คอร์สที่จะใช้">{mine.map((c) => (

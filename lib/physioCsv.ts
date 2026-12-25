@@ -1,11 +1,11 @@
-import { DAY_FULL, dowOf, minOn, monthLabel, placeOn, staffTag, TRACK_TEXT, type PhysioBlock, type PhysioCase, type TrackRow } from "./physio";
+import { DAY_FULL, dowOf, minOn, monthLabel, placeOn, TRACK_TEXT, type PhysioBlock, type PhysioCase, type TrackRow } from "./physio";
 
 /**
  * โหลดตารางทีมฟื้นฟูเป็น CSV (25 ธ.ค. 2569) · ได้ตามช่วงวันและตัวกรองที่เห็นบนจอ
  *  แบบตาราง = วันที่ เวลา แล้วคอลัมน์ต่อนักบำบัด (หน้าตาเหมือน Google Sheet) · แบบรายการ = 1 แถวต่อ 1 นัด (กรองและรวมยอดใน Excel ได้)
  *  นัดจากชีตที่ยังไม่ผูกคอร์ส (แถบสีฟ้า) อยู่ในไฟล์ด้วย ไฟล์จะได้ไม่ขาดนัด
  */
-export type CsvSrc = { rows: TrackRow[]; blocks: PhysioBlock[]; cases: PhysioCase[]; /** คอลัมน์ตามลำดับบนจอ · id ว่าง = ยังไม่มีคนทำ */ cols: { id: string; name: string }[]; roleOf: (id: string | null) => string };
+export type CsvSrc = { rows: TrackRow[]; blocks: PhysioBlock[]; cases: PhysioCase[]; /** คอลัมน์ตามลำดับบนจอ · id ว่าง = ยังไม่มีคนทำ */ cols: { id: string; name: string }[]; /** หน่วยของคอลัมน์ เช่น PT OT IPD */ unitOf: (id: string | null) => string };
 type Csv = { columns: string[]; rows: string[][] };
 const min = (t: string) => (/^\d{1,2}:\d{2}$/.test(t) ? Number(t.split(":")[0]) * 60 + Number(t.split(":")[1]) : null);
 const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
@@ -18,7 +18,7 @@ export const csvSpan = (from: string, to: string, month?: boolean) => (month ? m
 
 function info(s: CsvSrc, x: TrackRow) {
   const c = s.cases.find((k) => k.id === x.caseId), a = min(x.time), len = c ? minOn(c, x.date) : 60;
-  return { c, a, e: a === null ? null : a + len, len, unit: staffTag(s.roleOf(x.therapistId)) || "PT", place: placeOn(c, x.date).replace(/^\((.*)\)$/, "$1"), memo: c?.plan_slots?.memo?.[x.date] ?? "", no: x.no ?? (x.n ? String(x.n) : ""),
+  return { c, a, e: a === null ? null : a + len, len, unit: s.unitOf(x.therapistId), place: placeOn(c, x.date).replace(/^\((.*)\)$/, "$1"), memo: c?.plan_slots?.memo?.[x.date] ?? "", no: x.no ?? (x.n ? String(x.n) : ""),
     left: c && x.n && x.n <= c.total ? String(c.total - x.n) : "" };
 }
 
@@ -30,7 +30,7 @@ export function scheduleList(s: CsvSrc, branches = false): Csv {
       x.therapist === "-" ? "ยังไม่มีคนทำ" : bare(x.therapist), x.therapistId ? i.unit : "", TRACK_TEXT[x.status], i.place, i.memo] });
   }
   for (const b of s.blocks) if (b.pt && b.ap) out.push({ k: `${b.date}${String(b.s ?? 1441).padStart(4, "0")}`, r: [dTxt(b.date), DAY_FULL[dowOf(b.date)], b.s == null ? "" : hm(b.s), b.e == null ? "" : hm(b.e), b.ap.room, b.ap.name, ...(branches ? [""] : []), "", b.ap.no, b.ap.total === null ? "" : String(b.ap.total), "",
-    b.therapist_name ?? "", staffTag(s.roleOf(b.therapist_id)) || "PT", `ยังไม่ผูกคอร์ส${b.ap.why ? ` (${b.ap.why})` : ""}`, b.ap.place.replace(/^\((.*)\)$/, "$1"), ""] });
+    b.therapist_name ?? "", s.unitOf(b.therapist_id), `ยังไม่ผูกคอร์ส${b.ap.why ? ` (${b.ap.why})` : ""}`, b.ap.place.replace(/^\((.*)\)$/, "$1"), ""] });
   return { columns: ["วันที่", "วัน", "เวลาเริ่ม", "เวลาจบ", "ห้อง", "ผู้รับบริการ", ...(branches ? ["สาขา"] : []), "คอร์ส", "ครั้งที่", "จากทั้งหมด", "เหลือหลังทำ", "นักบำบัด", "หน่วย", "สถานะ", "ทำที่", "หมายเหตุ"],
     rows: out.sort((a, b) => a.k.localeCompare(b.k)).map((x) => x.r) };
 }
@@ -50,7 +50,7 @@ export function scheduleGrid(s: CsvSrc): Csv {
   const ids = new Set(s.cols.map((c) => c.id));
   for (const b of s.blocks) if (!b.wish && ids.has(b.therapist_id)) put(b.date, b.s == null || b.e == null ? -1 : b.s, b.therapist_id, `${b.reason || "ไม่ว่าง"}${b.s == null || b.e == null || b.pt ? "" : ` (${hm(b.s)}–${hm(b.e)})`}`);
   const cols = s.cols.filter((c) => c.id || s.rows.some((x) => !x.therapistId));
-  return { columns: ["วันที่", "เวลา", ...cols.map((c) => (c.id ? `${bare(c.name)} (${staffTag(s.roleOf(c.id)) || "PT"})` : "ยังไม่มีคนทำ"))],
+  return { columns: ["วันที่", "เวลา", ...cols.map((c) => (c.id ? `${bare(c.name)} (${s.unitOf(c.id)})` : "ยังไม่มีคนทำ"))],
     rows: [...at.keys()].sort().map((k) => { const [d, t] = k.split("|"), n = Number(t) - 1, m = at.get(k)!;
       return [`${DAY_FULL[dowOf(d)]} ${dTxt(d)}`, n < 0 ? "ทั้งวัน" : n > 1440 ? "ไม่ระบุเวลา" : hm(n), ...cols.map((c) => (m.get(c.id) ?? []).join(" / "))]; }) };
 }

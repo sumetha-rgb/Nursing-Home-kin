@@ -216,13 +216,15 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
   const txt = (v: unknown) => { const s = String(v ?? "").trim(); return s && s !== "-" ? s : ""; };
   const allergy = ci ? [isNoAllergy(txt(ci.drug_allergy)) ? "" : `แพ้ยา: ${txt(ci.drug_allergy)}`, isNoAllergy(txt(ci.food_allergy)) ? "" : `แพ้อาหาร: ${txt(ci.food_allergy)}`].filter(Boolean) : [];
   const phone = ci ? txt(ci.employer_phone).replace(/\D/g, "") : "";
+  /** OPD: ข้อมูลจากตอนลงทะเบียน (ไม่มีสัญญา) */
+  const fromOpd = ci?.src === "opd", ownPhone = ci ? txt(ci.phone) : "";
   /** การ์ดรับเข้าใหม่ (แท็บภาพรวม): คนที่เข้าทะเบียนตั้งแต่วันที่เปิดใช้ · หายเองเมื่อมีห้อง แรกรับแล้ว และมียาประจำครบ */
   const created = String(r?.created ?? "");
   const regMeds = ci ? txt(ci.regular_meds) : "";
   const hasRoom = !!txt(r?.room);
   type Step = { t: string; done: boolean; sub: string; keep: boolean; act?: () => void; label?: string; primary?: boolean };
   const intakeSteps: Step[] = r && c ? [
-    { t: "เปิดสัญญา", done: p!.contracts.length > 0 || !!ci, sub: p!.contracts.length ? `สัญญา ${str(p!.contracts[0].contract_no)}` : ci ? "มีข้อมูลจากสัญญาแล้ว" : "ยังไม่มีสัญญาในระบบ", keep: false },
+    { t: "เปิดสัญญา", done: p!.contracts.length > 0 || (!!ci && !fromOpd), sub: p!.contracts.length ? `สัญญา ${str(p!.contracts[0].contract_no)}` : ci && !fromOpd ? "มีข้อมูลจากสัญญาแล้ว" : "ยังไม่มีสัญญาในระบบ", keep: false },
     { t: "เข้าห้องและเตียง", done: hasRoom, sub: hasRoom ? `ห้อง ${str(r.room)}` : "หัวหน้าพยาบาลหรือผู้จัดการสาขาจัดห้องที่เมนูห้องพักและเตียง", keep: true },
     { t: "บันทึกแรกรับและตั้งรอบการวัด", done: nurDone(c.admission), sub: nurDone(c.admission) ? `โดย ${admPartInfo(c.admission, "nur")!.by} · ${admPartInfo(c.admission, "nur")!.at}` : "แรกรับพยาบาล: ประวัติ สัญญาณชีพ รอบการวัด คัดกรอง และอาหาร", keep: true, act: startAdm, label: "บันทึกแรกรับ", primary: true },
     { t: "ยาประจำตัว", done: activeMeds.length > 0 || !regMeds || /^ไม่มี/.test(regMeds), sub: activeMeds.length ? `ในแท็บยา ${activeMeds.length} รายการ` : regMeds && !/^ไม่มี/.test(regMeds) ? `สัญญาระบุ ${regMeds} · ยังไม่ได้เพิ่มในแท็บยา` : "สัญญาระบุว่าไม่มียาประจำ", keep: true, act: () => setTab("ยาและการให้ยา"), label: "เพิ่มยา" },
@@ -256,7 +258,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
             {r.status && <StatusBadge value={r.status} />}
           </div>
           {waitContract(String(r.status ?? "")) && <p role="status" className="pl-warn">{WAIT_CONTRACT_MSG}</p>}
-          {allergy.length > 0 && <p role="alert" className="care-allergy"><Icon name="alert" className="h-5 w-5 shrink-0" /><span><b>ระวัง · {allergy.join(" · ")}</b><small>ข้อมูลจากสัญญา · ตรวจก่อนให้ยาและอาหารทุกครั้ง</small></span></p>}
+          {allergy.length > 0 && <p role="alert" className="care-allergy"><Icon name="alert" className="h-5 w-5 shrink-0" /><span><b>ระวัง · {allergy.join(" · ")}</b><small>{fromOpd ? "ข้อมูลตอนลงทะเบียน OPD" : "ข้อมูลจากสัญญา"} · ตรวจก่อนให้ยาและอาหารทุกครั้ง</small></span></p>}
 
           {/* มือถือ: แถบ 5 หัวข้อหลัก (งานวันนี้ก่อน) + อื่น ๆ ติดหัวจอตอนเลื่อน · ตัวเลข = เรื่องค้าง · อื่น ๆ = แผ่นเลื่อนขึ้นจากล่าง (หัวข้อที่เหลือ จัดกลุ่ม พร้อมสถานะล่าสุด) */}
           {!lite && <nav className="pf-tabs print-hide md:hidden" aria-label="หัวข้อ">
@@ -341,9 +343,10 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
                 <h4>ข้อมูลสำคัญสำหรับการดูแล</h4>
                 <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
                   <div><dt className="text-xs text-gold-500">แพ้ยา</dt><dd className={isNoAllergy(txt(ci.drug_allergy)) ? "text-gold-800" : "font-semibold text-red-700"}>{isNoAllergy(txt(ci.drug_allergy)) ? "ไม่มีประวัติแพ้ยา" : txt(ci.drug_allergy)}</dd></div>
-                  <div><dt className="text-xs text-gold-500">แพ้อาหาร</dt><dd className={isNoAllergy(txt(ci.food_allergy)) ? "text-gold-800" : "font-semibold text-red-700"}>{isNoAllergy(txt(ci.food_allergy)) ? "ไม่มีประวัติแพ้อาหาร" : txt(ci.food_allergy)}</dd></div>
+                  <div><dt className="text-xs text-gold-500">แพ้อาหาร</dt><dd className={isNoAllergy(txt(ci.food_allergy)) ? "text-gold-800" : "font-semibold text-red-700"}>{fromOpd && !txt(ci.food_allergy) ? "ไม่ได้ระบุ" : isNoAllergy(txt(ci.food_allergy)) ? "ไม่มีประวัติแพ้อาหาร" : txt(ci.food_allergy)}</dd></div>
+                  {fromOpd ? <div><dt className="text-xs text-gold-500">เบอร์โทรผู้รับบริการ</dt><dd>{ownPhone ? <a className="font-medium text-gold-900 underline underline-offset-2" href={`tel:${ownPhone.replace(/[^\d+]/g, "")}`}>{ownPhone}</a> : "-"}</dd></div> : <>
                   <div><dt className="text-xs text-gold-500">ยา / เวชภัณฑ์ที่ใช้ประจำ (แจ้งตอนเปิดสัญญา)</dt><dd className="text-gold-800">{txt(ci.regular_meds) || "ไม่มี"}</dd></div>
-                  <div><dt className="text-xs text-gold-500">โรงพยาบาลตามสิทธิ์</dt><dd className="text-gold-800">{[txt(ci.hospital), txt(ci.hospital_alt) ? `สำรอง ${txt(ci.hospital_alt)}` : ""].filter(Boolean).join(" · ") || "-"}</dd></div>
+                  <div><dt className="text-xs text-gold-500">โรงพยาบาลตามสิทธิ์</dt><dd className="text-gold-800">{[txt(ci.hospital), txt(ci.hospital_alt) ? `สำรอง ${txt(ci.hospital_alt)}` : ""].filter(Boolean).join(" · ") || "-"}</dd></div></>}
                   <div className="sm:col-span-2"><dt className="text-xs text-gold-500">ผู้ติดต่อฉุกเฉิน</dt><dd className="text-gold-800">{txt(ci.employer_name) || "-"}{txt(ci.relationship) ? ` (${txt(ci.relationship)})` : ""}{phone ? <> · <a className="font-medium text-gold-900 underline underline-offset-2" href={`tel:${phone}`}>{phone.length === 10 ? `${phone.slice(0, 3)}-${phone.slice(3, 6)}-${phone.slice(6)}` : phone}</a></> : ""}</dd></div>
                 </dl>
               </section>}

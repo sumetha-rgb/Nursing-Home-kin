@@ -1,14 +1,15 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import CsvIcon from "../CsvIcon";
 import { MenuButton, Modal } from "../ui";
 import { downloadCsv } from "@/lib/store";
 import { csvSpan, scheduleGrid, scheduleList } from "@/lib/physioCsv";
 import { SearchMulti, SearchSelect } from "../SearchSelect";
+import PhysioFolks from "./PhysioFolks";
 import { dayLabel, type PhysioBlock, minOn, addDays, addMonth, DAY_FULL, DAY_TH, dowOf, monthCells, monthLabel, PhysioBoard, PhysioCase, TRACK_TEXT, trackRows, TrackRow, TrackStatus, WEEK, weekDates, blockHit, blockText, clashWord, wishOn, discTag, staffTag, hoursOn, placeOn, busyCases, onDate, schedOf } from "@/lib/physio";
 import { DISCS } from "@/lib/roles";
-import { nameKey } from "@/lib/rehabSheet";
+import { isNick, nameKey, unitDisc } from "@/lib/rehabSheet";
 import { useApp } from "@/lib/app";
 
 /**
@@ -62,14 +63,17 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   /** ช่วงไม่ว่างที่กดดูรายละเอียด */
   const [info, setInfo] = useState<PhysioBlock | null>(null);
   const movable = (x: TrackRow) => !fromSheet(x) && canAssign && !!onMove && !!x.caseId && (x.status === "planned" || x.status === "todo" || x.status === "missed");
-  const canAdd = (dt: string, tid?: string) => canAssign && !!onAdd && dt >= today && !sheetOn(dt, tid);
-  // เริ่มที่รายวัน: แบบเดียวกับตารางงานทีมใน Google Sheet (คอลัมน์ต่อคน · แถวทีละ 15 นาที)
-  const [mode, setMode] = useState<"day" | "sheet" | "week" | "month">("day");
-  const HOUR = mode === "day" || mode === "sheet" ? HOUR_DAY : HOUR_WEEK;
+  const canAdd = (dt: string, tid?: string) => canAssign && !isNick(tid) && !!onAdd && dt >= today && !sheetOn(dt, tid);
+  // เริ่มที่รายสัปดาห์แบบ Google Sheet (25 ธ.ค. 2569): 7 วัน แต่ละวันแยกคอลัมน์ตามคน · แถวทีละ 15 นาที · มือถือ week = แบบชีต
+  const [mode, setMode] = useState<"day" | "sheet" | "week" | "month">(compact ? "week" : "sheet");
+  /** ตารางหลายวันแบบชีต: คอม = "สัปดาห์แบบชีต" · KinApp = "สัปดาห์" และ "เดือน" */
+  const gridM = compact && mode === "month", grid7 = mode === "sheet" || (compact && mode === "week") || gridM;
+  const HOUR = mode === "day" || grid7 ? HOUR_DAY : HOUR_WEEK;
   const [at, setAt] = useState(today);
   const [picked, setPicked] = useState<string[]>([]);
   /** นักบำบัดที่เลือกดู (เฉพาะคนที่ยังอยู่ในรายชื่อ เช่น เปลี่ยนสาขาหรือสาขาวิชาแล้ว) · ว่าง = ทุกคน */
-  const who = picked.filter((id) => therapists.some((t) => t.id === id)), inWho = (id: string | null) => !who.length || (!!id && who.includes(id));
+  const nicks = (d.sheets ?? []).flatMap((s) => s.nicks ?? []);
+  const who = picked.filter((id) => therapists.some((t) => t.id === id) || nicks.some((x) => x.id === id)), inWho = (id: string | null) => !who.length || (!!id && who.includes(id));
   const [res, setRes] = useState("");
   const [st, setSt] = useState<TrackStatus | "">("");
 
@@ -77,7 +81,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   const [pickY, setPickY] = useState<number | null>(null);
   const wk = weekDates(at);
   const ym = at.slice(0, 7);
-  const cells = monthCells(ym);
+  const cells = monthCells(ym), span = gridM ? (cells.filter(Boolean) as string[]) : wk;
   const from = mode === "day" ? at : mode === "week" || mode === "sheet" ? wk[0] : `${ym}-01`, to = mode === "day" ? at : mode === "week" || mode === "sheet" ? wk[6] : (cells.filter(Boolean).pop() as string);
   const all = useMemo(() => trackRows(d, from, to), [d, from, to]);
   const minutesOf = (x: TrackRow) => { const c = cases.find((k) => k.id === x.caseId); return c ? minOn(c, x.date) : 60; };
@@ -87,14 +91,6 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   const onDay = (dt: string) => list.filter((x) => x.date === dt);
   /** นัดจากชีตที่ยังไม่ผูกคอร์ส (ช่องสีฟ้า) ตามช่วงและตัวกรองบนจอ · นับรวมในจำนวนนัดทุกที่ และใช้ใน CSV · กรองสถานะอยู่ = ไม่รวม */
   const loose = (d.blocks ?? []).filter((b) => b.pt && !st && b.date >= from && b.date <= to && inWho(b.therapist_id) && (!onlyIds || onlyIds.has(b.therapist_id)) && (!res || (!!b.ap && nameKey(b.ap.name) === nameKey(res))));
-  // มือถือ: สรุปของวัน (บันทึกแล้วกี่นัด · ใครกี่นัด)
-  const sumDay = (dt: string) => {
-    const a = onDay(dt), b = loose.filter((x) => x.date === dt), by = new Map<string, number>();
-    for (const id of [...a.map((x) => x.therapistId), ...b.map((x) => x.therapist_id)]) if (id) by.set(id, (by.get(id) ?? 0) + 1);
-    const nm = (id: string) => (therapists.find((t) => t.id === id)?.name ?? a.find((x) => x.therapistId === id)?.therapist ?? "").split(" ")[0];
-    return { n: a.length + b.length, done: a.filter((x) => x.status === "done").length + b.filter((x) => x.done).length, who: [...by].sort((x, y) => Number(y[0] === meId) - Number(x[0] === meId) || y[1] - x[1]).map(([id, n]) => ({ id, n, name: id === meId && openAll ? "ฉัน" : nm(id) })).filter((x) => x.name) };
-  };
-  const openDay = (dt: string) => { setAt(dt); setMode("day"); };
   const nDay = (dt: string) => onDay(dt).length + loose.filter((b) => b.date === dt).length;
   const filtered = !!(who.length || res || st);
   const [find, setFind] = useState(false);
@@ -109,9 +105,9 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   const print = () => { document.body.classList.add("print-pcal"); window.print(); setTimeout(() => document.body.classList.remove("print-pcal"), 500); };
 
   // ตารางสัปดาห์: ช่วงชั่วโมง (อย่างน้อย 08:00–20:00 · ขยายตามนัดจริง)
-  const times = list.filter((x) => mode !== "month" && !Number.isNaN(toMin(x.time)));
-  const h0 = Math.min(8, ...times.map((x) => Math.floor(toMin(x.time) / 60)));
-  const h1 = Math.max(20, ...times.map((x) => Math.ceil((toMin(x.time) + minutesOf(x)) / 60)));
+  const times = list.filter((x) => (mode !== "month" || gridM) && !Number.isNaN(toMin(x.time))), looseT = loose.filter((b) => (mode !== "month" || gridM) && b.s != null && b.e != null);
+  const h0 = Math.min(8, ...times.map((x) => Math.floor(toMin(x.time) / 60)), ...looseT.map((b) => Math.floor(b.s! / 60)));
+  const h1 = Math.max(20, ...times.map((x) => Math.ceil((toMin(x.time) + minutesOf(x)) / 60)), ...looseT.map((b) => Math.ceil(b.e! / 60)));
   const hours = Array.from({ length: h1 - h0 }, (_, i) => h0 + i);
   /** ช่องเงาตามเมาส์ในตารางสัปดาห์ (วันที่ + เวลาที่จะวาง) */
   const [hov, setHov] = useState<{ date: string; time: string } | null>(null);
@@ -133,7 +129,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     const c = cases.find((k) => k.id === x.caseId), id = t.tid ?? x.therapistId ?? "";
     if (!c) return "ไม่พบคอร์สนี้";
     if (t.date !== x.date && onDate(schedOf(c), t.date)) return "คอร์สนี้มีนัดวันนั้นแล้ว";
-    if (!id) return "วางในคอลัมน์ของนักบำบัด";
+    if (!id || isNick(id)) return "วางในคอลัมน์ของนักบำบัด";
     if (d.sheets?.some((s) => s.branch === c.branch_name && s.dates.includes(t.date))) return "วันนี้ใช้ตารางจาก Google Sheet";
     const a = toMin(t.time), e = a + minutesOf(x);
     if (Number.isNaN(a)) return "";
@@ -225,6 +221,8 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       </div>
     );
   };
+  /** สาขาวิชาบนการ์ด (คอลัมน์ที่ยังไม่จับคู่บัญชี = ตามหน่วยในชีต) */
+  const cardDisc = (id: string | null) => (isNick(id) ? unitDisc(nicks.find((n) => n.id === id)?.unit) : discTag(roleOf(id))) || "PT";
   /** จำนวนครั้งที่เหลือหลังนัดนี้ */
   const leftAfter = (x: TrackRow) => { const c = cases.find((k) => k.id === x.caseId); return c && x.n && x.n <= c.total ? ` · เหลือ ${c.total - x.n}` : ""; };
   const Card = ({ x, rich }: { x: TrackRow; rich?: boolean }) => {
@@ -240,7 +238,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
         {rich ? (() => { const c = cases.find((k) => k.id === x.caseId), len = Number.isNaN(e) ? 60 : e - s, pl = placeOn(c, x.date), memo = c?.plan_slots?.memo?.[x.date];
           // นัดสั้น: รวมบรรทัด (ไม่เกิน 30 นาที = 2 บรรทัด · 31–59 นาที = 3 บรรทัด) · หมายเหตุเต็มดูได้จากการชี้หรือกดนัด
           const mark = lv.length ? ` · ⚠ ${clashWord(lv)}` : late ? " · เลยเวลา" : "", st = x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : "";
-          const unit = `${discTag(roleOf(x.therapistId)) || "PT"}${c ? ` ${x.no ?? x.n ?? "-"}/${c.total}` : ""}${st}`, plTxt = pl ? (/^\(/.test(pl) ? pl : `(${pl})`) : "", tm = `${x.time}–${hm(e)}`;
+          const unit = `${cardDisc(x.therapistId)}${c ? ` ${x.no ?? x.n ?? "-"}/${c.total}` : ""}${st}`, plTxt = pl ? (/^\(/.test(pl) ? pl : `(${pl})`) : "", tm = `${x.time}–${hm(e)}`;
           if (len < 60) return <>
             <b>{c?.room ? `${c.room} ` : ""}{x.resident}</b>
             {len <= 30 ? <small className="pc-unit">{unit}{plTxt ? ` ${plTxt}` : ""}{mark || ` · ${tm}`}</small> : <>
@@ -249,7 +247,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
           </>;
           return <>
           <b>{c?.room ? `${c.room} ` : ""}{x.resident}</b>
-          <small className="pc-unit">{discTag(roleOf(x.therapistId)) || "PT"}{c ? ` ${x.no ?? x.n ?? "-"}/${c.total}${leftAfter(x)}` : ""}{x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : ""}{x.req ? " · ขอแทน" : x.cover ? " · แทน" : ""}{lv.length ? ` · ⚠ ${clashWord(lv)}` : late ? " · เลยเวลา" : ""}</small>
+          <small className="pc-unit">{cardDisc(x.therapistId)}{c ? ` ${x.no ?? x.n ?? "-"}/${c.total}${leftAfter(x)}` : ""}{x.status === "done" ? " ✓" : x.status === "missed" ? " ✗" : x.status === "noRecord" ? " !" : ""}{x.req ? " · ขอแทน" : x.cover ? " · แทน" : ""}{lv.length ? ` · ⚠ ${clashWord(lv)}` : late ? " · เลยเวลา" : ""}</small>
           {placeOn(c, x.date) && <small className="pc-place">{/^\(/.test(placeOn(c, x.date)) ? placeOn(c, x.date) : `(${placeOn(c, x.date)})`}</small>}
           {c?.plan_slots?.memo?.[x.date] && <small className="pc-memo">{c.plan_slots.memo[x.date]}</small>}
           <small className="pc-time">{x.time ? `${x.time}${Number.isNaN(e) ? "" : `–${hm(e)}`}` : "ไม่ระบุเวลา"}</small>
@@ -261,24 +259,48 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   };
 
   /** คอลัมน์นักบำบัด (เรียงตามหน่วย PT/OT/ST… แล้วชื่อ) · นัดที่ยังไม่มีคนทำ = คอลัมน์ท้าย */
-  const unitOf = (id: string) => staffTag(roleOf(id)) || "PT";
-  const unitRank = (id: string) => { const u = unitOf(id), k = (DISCS as string[]).indexOf(u); return u === "PTA" ? 0.5 : k < 0 ? 99 : k; };
+  const unitOf = (id: string | null) => (isNick(id) ? nicks.find((x) => x.id === id)?.unit : staffTag(roleOf(id))) || "PT";
+  const unitRank = (id: string) => { const u = unitOf(id), k = (DISCS as string[]).indexOf(isNick(id) ? unitDisc(u) : u); return (/^PTA/.test(u) ? 0.5 : k < 0 ? 99 : k) + (isNick(id) ? 0.1 : 0); };
   const staffCols = (rows: TrackRow[]) => {
     const ids = new Map<string, string>();
     for (const t of therapists) if (inWho(t.id)) ids.set(t.id, t.name);
     for (const x of rows) if (x.therapistId && !ids.has(x.therapistId) && (!onlyIds || onlyIds.has(x.therapistId))) ids.set(x.therapistId, x.therapist);
+    // ชื่อเล่นในชีตที่ยังไม่จับคู่: ขึ้นเมื่อมีงานในช่วงที่ดู
+    for (const x of nicks) if (inWho(x.id) && (!onlyIds || onlyIds.has(x.id)) && (d.blocks ?? []).some((b) => b.therapist_id === x.id && b.s != null && b.date >= from && b.date <= to)) ids.set(x.id, x.name);
+    for (const [id] of ids) if (isNick(id)) ids.set(id, nicks.find((x) => x.id === id)?.name ?? ids.get(id)!);
     const cols: { id: string; name: string; rows: TrackRow[] }[] = [...ids.entries()].map(([id, name]) => ({ id, name, rows: rows.filter((x) => x.therapistId === id) }))
       .sort((a, b) => Number(b.id === meId) - Number(a.id === meId) || unitRank(a.id) - unitRank(b.id) || a.name.localeCompare(b.name, "th"));
     const none = rows.filter((x) => !x.therapistId);
     if (none.length) cols.push({ id: "", name: "ยังไม่มีคนทำ", rows: none });
     return cols;
   };
+  /** ปุ่มเลือกดูของใคร (KinApp): ฉันก่อน แล้วคนที่มีนัดในช่วงที่ดู พร้อมจำนวนนัด · คนที่เลือกไว้แล้วยังอยู่แม้ช่วงนั้นไม่มีนัด */
+  const folks = (() => {
+    if (!compact) return [];
+    const cnt = new Map<string, number>(), add = (id: string | null) => { if (id && (!onlyIds || onlyIds.has(id))) cnt.set(id, (cnt.get(id) ?? 0) + 1); };
+    for (const x of all) add(x.therapistId);
+    for (const b of d.blocks ?? []) if (b.pt && b.date >= from && b.date <= to) add(b.therapist_id);
+    if (meId && therapists.some((t) => t.id === meId) && !cnt.has(meId)) cnt.set(meId, 0);
+    for (const id of who) if (!cnt.has(id)) cnt.set(id, 0);
+    return [...cnt].map(([id, n]) => ({ id, n, unit: unitOf(id), name: (nicks.find((x) => x.id === id)?.name ?? therapists.find((t) => t.id === id)?.name ?? "").split(" ")[0] })).filter((p) => p.name)
+      .sort((a, b) => Number(b.id === meId) - Number(a.id === meId) || unitRank(a.id) - unitRank(b.id) || a.name.localeCompare(b.name, "th"));
+  })();
   type Col = ReturnType<typeof staffCols>[number];
+  /** ตารางสัปดาห์: วันที่ใช้ชีต (และทุกวันใน KinApp) ขึ้นเฉพาะคนที่มีงานวันนั้น จะได้ไม่ต้องเลื่อนผ่านคอลัมน์ว่าง · วันที่จัดในระบบเอง (วันนี้เป็นต้นไป) หัวหน้าเห็นทุกคนไว้วางนัด */
+  const colsOn = (cols: Col[], dt: string) => (!compact && canAssign && dt >= today && !sheetOn(dt) ? cols.filter((c) => !isNick(c.id)) : cols.filter((c) => c.rows.some((x) => x.date === dt) || (d.blocks ?? []).some((b) => b.therapist_id === c.id && b.date === dt && b.s != null && !(st && b.pt))));
+  const wrapRef = useRef<HTMLDivElement>(null);
+  /** เลื่อนตารางไปที่วันนั้น (คอลัมน์แรกของวันชิดช่องเวลา) */
+  const goDay = (dt: string, smooth = true) => { const w = wrapRef.current, h = w?.querySelector<HTMLElement>(`[data-dayhead="${dt}"]`); if (w && h) w.scrollTo({ left: Math.max(0, w.scrollLeft + h.getBoundingClientRect().left - w.getBoundingClientRect().left - w.clientLeft - 52), behavior: smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" }); };
+  const jumpRef = useRef<HTMLDivElement>(null);
+  /** แถบวันของเดือนยาวกว่าจอ: เลื่อนให้วันที่เลือกอยู่กลางแถบ */
+  const midChip = (dt: string) => { const j = jumpRef.current, b = j?.querySelector<HTMLElement>(`[data-chip="${dt}"]`); if (j && b) j.scrollLeft += b.getBoundingClientRect().left - j.getBoundingClientRect().left - (j.clientWidth - b.offsetWidth) / 2; };
+  // เปิดหน้าหรือเปลี่ยนสัปดาห์ = เริ่มที่วันนี้ (สัปดาห์อื่น = วันจันทร์) · เลือกคนใหม่ = กลับไปที่เดิม · ข้อมูลโหลดใหม่ไม่เลื่อนกลับ
+  useEffect(() => { if (!grid7) return; const dt = span.includes(today) ? today : span[0]; goDay(dt, false); midChip(dt); }, [grid7, span[0], span.length, who.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   /** โหลดตารางเป็น CSV: ช่วงวันและตัวกรองตามที่เห็นบนจอ · รวมนัดจากชีตที่ยังไม่ผูกคอร์ส (กรองสถานะอยู่ = เฉพาะนัดที่ตรงสถานะ) */
   const saveCsv = (kind: "grid" | "list") => {
     const cols = staffCols(list), ids = new Set(cols.map((c) => c.id));
     const blocks = (d.blocks ?? []).filter((b) => b.date >= from && b.date <= to && ids.has(b.therapist_id) && !st && (!res || (!!b.ap && nameKey(b.ap.name) === nameKey(res))));
-    const src = { rows: list, blocks, cases, cols, roleOf }, many = new Set(cases.map((c) => c.branch_name)).size > 1;
+    const src = { rows: list, blocks, cases, cols, unitOf }, many = new Set(cases.map((c) => c.branch_name)).size > 1;
     const f = kind === "grid" ? scheduleGrid(src) : scheduleList(src, many);
     if (!f.rows.length) return toast("ช่วงที่เลือกไม่มีนัดให้โหลด");
     downloadCsv(`ตารางทีมฟื้นฟู-${kind === "grid" ? "แบบตาราง" : "แบบรายการ"}-${csvSpan(from, to, mode === "month")}`, f.columns, f.rows);
@@ -295,7 +317,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       <span key={`h${dt}${c.id}`} className={`pc-dh pc-th ${meId && c.id === meId ? "is-me" : ""}`}>
         {c.id && <i className="pc-unit-h">{unitOf(c.id)}</i>}
         <b title={c.name}>{meId && openAll && c.id === meId ? "(ฉัน) " : ""}{c.name.replace(/ · (PTA|PT|OT|ST|TCM|SS)$/, "")}</b>
-        <small>{!c.id ? `${n} นัด` : off ? (off.reason || "ไม่ว่าง") : wh ? `${hm(wh.s)}–${hm(wh.e)}${mode === "day" ? ` · ${n ? `${n} นัด` : "ว่าง"}` : ""}` : "ไม่เข้างาน"}</small>
+        <small>{!c.id ? `${n} นัด` : isNick(c.id) ? `${n ? `${n} นัด · ` : ""}ยังไม่จับคู่บัญชี` : off ? (off.reason || "ไม่ว่าง") : wh ? `${hm(wh.s)}–${hm(wh.e)}${mode === "day" || compact ? ` · ${n ? `${n} นัด` : "ว่าง"}` : ""}` : "ไม่เข้างาน"}</small>
         {c.id && !off && wishOn(d.blocks, c.id, dt) && <small className="pc-wish" title="ขอหยุดไว้ใน KIN HR ยังรออนุมัติ · วางนัดได้">ขอหยุด · รออนุมัติ</small>}
       </span>
     );
@@ -310,8 +332,8 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
         onMouseMove={(e) => { if (!canAdd(dt, c.id) || (e.target as HTMLElement).closest(".pc-ev")) { if (hov) setHov(null); return; } const t = timeAt(e); if (hov?.date !== k || hov.time !== t) setHov({ date: k, time: t }); }}
         onMouseLeave={() => setHov(null)}
         data-date={dt} data-tid={c.id}>
-        {hours.flatMap((h) => [0, 15, 30, 45].map((m) => <i key={`${h}:${m}`} className={`pc-line ${m ? "is-q" : ""}`} style={{ top: (h - h0 + m / 60) * HOUR }} />))}
-        {c.id && (() => { const wh = hoursOn(d.hours, c.id, dt), top = (n: number) => ((n - h0 * 60) / 60) * HOUR, H = hours.length * HOUR;
+        {!grid7 && hours.flatMap((h) => [0, 15, 30, 45].map((m) => <i key={`${h}:${m}`} className={`pc-line ${m ? "is-q" : ""}`} style={{ top: (h - h0 + m / 60) * HOUR }} />))}
+        {c.id && !isNick(c.id) && (() => { const wh = hoursOn(d.hours, c.id, dt), top = (n: number) => ((n - h0 * 60) / 60) * HOUR, H = hours.length * HOUR;
           return !wh ? <i className="pc-off" style={{ top: 0, height: H }} /> : <>
             {wh.s > h0 * 60 && <i className="pc-off" style={{ top: 0, height: Math.min(H, top(wh.s)) }} />}
             {wh.e < h1 * 60 && <i className="pc-off" style={{ top: Math.max(0, top(wh.e)), height: H - Math.max(0, top(wh.e)) }} />}
@@ -360,7 +382,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
           {pickY !== null && <>
             <div className="pc-year"><button type="button" className="pc-ico" aria-label="ปีก่อน" onClick={() => setPickY(pickY - 1)}><Icon name="chevron" className="h-5 w-5 rotate-90" /></button><b>{pickY + 543}</b><button type="button" className="pc-ico" aria-label="ปีถัดไป" onClick={() => setPickY(pickY + 1)}><Icon name="chevron" className="h-5 w-5 -rotate-90" /></button></div>
             <div className="pc-months">{Array.from({ length: 12 }, (_, i) => `${pickY}-${String(i + 1).padStart(2, "0")}`).map((m) => <button key={m} type="button" aria-pressed={at.slice(0, 7) === m} className={today.slice(0, 7) === m ? "is-now" : ""}
-              onClick={() => { setAt(today.slice(0, 7) === m ? today : `${m}-01`); setMode("month"); setPickY(null); }}>{monthLabel(m).split(" ")[0]}{today.slice(0, 7) === m && <small>เดือนนี้</small>}</button>)}</div>
+              onClick={() => { setAt(today.slice(0, 7) === m ? today : `${m}-01`); setMode(mode === "week" ? "week" : "month"); setPickY(null); }}>{monthLabel(m).split(" ")[0]}{today.slice(0, 7) === m && <small>เดือนนี้</small>}</button>)}</div>
           </>}
         </Modal>
       </div>}
@@ -373,7 +395,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
         </span>}
         {/* พิมพ์ค้นหาชื่อได้ (รายชื่อยาว) · ว่าง = ทุกคน · กด × ล้าง */}
         <span className="pc-pick"><SearchMulti ariaLabel="นักบำบัด (เลือกได้หลายคน)" placeholder="นักบำบัดทุกคน · พิมพ์ค้นหา" unit="คน" value={who} onChange={setPicked}
-          items={therapists.map((t) => ({ value: t.id, label: t.name }))} /></span>
+          items={[...therapists.map((t) => ({ value: t.id, label: t.name })), ...nicks.filter((x) => !onlyIds || onlyIds.has(x.id)).map((x) => ({ value: x.id, label: `${x.name} · ${x.unit}` }))]} /></span>
         <span className="pc-pick"><SearchSelect ariaLabel="ผู้รับบริการ" placeholder="ผู้รับบริการทุกคน · พิมพ์ค้นหา" value={res} onChange={setRes}
           items={resNames.map((n) => ({ value: n, label: n }))} /></span>
         <select value={st} onChange={(e) => setSt(e.target.value as TrackStatus | "")} aria-label="สถานะ"><option value="">ทุกสถานะ</option>{(Object.keys(TRACK_TEXT) as TrackStatus[]).map((k) => <option key={k} value={k}>{TRACK_TEXT[k]}</option>)}</select>
@@ -385,7 +407,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
           <button type="button" aria-label={mode === "day" ? "วันถัดไป" : mode !== "month" ? "สัปดาห์หน้า" : "เดือนถัดไป"} onClick={() => step(1)}>›</button>
         </span></>}
       </div>}
-      {who.length > 1 && <div className="pc-chosen" aria-label="นักบำบัดที่เลือก">{therapists.filter((t) => who.includes(t.id)).map((t) => <button key={t.id} type="button" title="กดเพื่อเอาออก" aria-label={`เอา ${t.name} ออก`} onClick={() => setPicked(who.filter((x) => x !== t.id))}>{t.name}<Icon name="close" className="h-3 w-3" /></button>)}</div>}
+      {!compact && who.length > 1 && <div className="pc-chosen" aria-label="นักบำบัดที่เลือก">{[...therapists, ...nicks].filter((t) => who.includes(t.id)).map((t) => <button key={t.id} type="button" title="กดเพื่อเอาออก" aria-label={`เอา ${t.name} ออก`} onClick={() => setPicked(who.filter((x) => x !== t.id))}>{t.name}<Icon name="close" className="h-3 w-3" /></button>)}</div>}
       {d.hrFailed && <p className="pc-hrfail" role="status">ดึงวันหยุดจากตารางเวร KIN HR ไม่สำเร็จ · ตารางอาจไม่แสดงวันหยุด</p>}
       {canAssign && !!d.sheets?.some((s) => s.dates.some((x) => x >= from && x <= to)) && <p className="pc-sheetnote" role="note">ช่วงนี้ใช้ตารางจาก Google Sheet · ย้ายหรือเพิ่มนัดที่ชีต แล้วที่นี่เปลี่ยนตามใน 1–2 นาที{d.sheets.length === 1 && d.sheets[0].url && <> · <a href={d.sheets[0].url} target="_blank" rel="noreferrer">เปิดชีต</a></>}</p>}
       {!compact && <div className="pc-lab">
@@ -394,42 +416,29 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       </div>}
 
       {emptyWhy && <p className="pc-empty" role="status">ยังไม่มีนัดในช่วงนี้ · {emptyWhy}</p>}
-      {mode === "day" || mode === "sheet" ? (() => {
-        // รายวัน = คอลัมน์ต่อนักบำบัดของวันนั้น · แบบชีต = 7 วัน แต่ละวันมีคอลัมน์นักบำบัดชุดเดียวกัน (หัววันคลุมทุกคอลัมน์ของวัน)
-        const days = mode === "day" ? [at] : wk;
+      {compact && folks.length > 1 && <PhysioFolks list={folks} value={who} meId={meId} onChange={setPicked} />}
+      {grid7 && <div className={`pc-jump ${gridM ? "is-month" : ""}`} ref={jumpRef} role="group" aria-label="ไปที่วัน">{span.map((dt) => { const n = nDay(dt); return <button key={dt} type="button" data-chip={dt} className={`${dt === today ? "is-today" : ""} ${n ? "" : "is-none"}`} aria-label={`ไปที่ ${dayLabel(dt)} · ${n ? `${n} นัด` : "ไม่มีนัด"}`} onClick={() => goDay(dt)}><span>{DAY_TH[dowOf(dt)]}</span><b>{Number(dt.slice(8, 10))}</b><small>{n ? `${n} นัด` : "–"}</small></button>; })}</div>}
+      {mode === "day" || grid7 ? (() => {
+        // รายวัน = คอลัมน์ต่อนักบำบัดของวันนั้น · แบบชีต = 7 วัน แต่ละวันแยกคอลัมน์ตามคน (หัววันคลุมทุกคอลัมน์ของวัน)
+        const days = mode === "day" ? [at] : span;
         const cols = staffCols(list.filter((x) => days.includes(x.date)));
-        const W = mode === "day" ? 170 : 132, n = Math.max(1, cols.length) * days.length;
+        const by = new Map(days.map((dt) => [dt, mode === "day" ? cols : colsOn(cols, dt)] as const)), of = (dt: string) => by.get(dt)!;
+        const W = 132, minW = 52 + days.reduce((s, dt) => s + Math.max(1, of(dt).length), 0) * W;
         return (
-          <div className="pc-wwrap">
-            <div className={`pc-week pc-day ${mode === "sheet" ? "pc-sheet" : ""}`} style={{ gridTemplateColumns: mode === "day" ? `52px repeat(${Math.max(1, cols.length)}, minmax(170px, 1fr))` : `52px repeat(${n}, ${W}px)`, minWidth: 52 + n * W }}>
-              {mode === "sheet" && <>
+          <div className="pc-wwrap" ref={wrapRef}>
+            <div className={`pc-week pc-day ${grid7 ? "pc-sheet" : ""}`} style={{ gridTemplateColumns: mode === "day" ? `52px repeat(${Math.max(1, cols.length)}, minmax(170px, 1fr))` : `52px ${days.map((dt) => (of(dt).length ? `repeat(${of(dt).length}, minmax(${W}px, 1fr))` : `${W}px`)).join(" ")}`, minWidth: mode === "day" ? 52 + Math.max(1, cols.length) * 170 : minW, ...(grid7 ? { "--pc-h": `${HOUR}px` } as React.CSSProperties : {}) }}>
+              {grid7 && <>
                 <span className="pc-corner" />
-                {wk.map((dt) => <button key={dt} type="button" style={{ gridColumn: `span ${Math.max(1, cols.length)}` }} title="ดูวันนี้แบบรายวัน" onClick={() => { setAt(dt); setMode("day"); }} className={`pc-dh pc-sd is-link ${dt === today ? "is-today" : ""}`}><i>วัน{DAY_TH[dowOf(dt)]} {Number(dt.slice(8, 10))} {monthLabel(dt.slice(0, 7))}</i><small>{nDay(dt) ? `${nDay(dt)} นัด` : "ไม่มีนัด"}</small></button>)}
+                {span.map((dt) => <button key={dt} type="button" data-dayhead={dt} style={{ gridColumn: `span ${Math.max(1, of(dt).length)}` }} title="ดูวันนี้แบบรายวัน" onClick={() => { setAt(dt); setMode("day"); }} className={`pc-dh pc-sd is-link ${dt === today ? "is-today" : ""}`}><span><i>วัน{DAY_TH[dowOf(dt)]} {Number(dt.slice(8, 10))}{of(dt).length > 1 ? ` ${monthLabel(dt.slice(0, 7))}` : ""}</i><small>{nDay(dt) ? `${nDay(dt)} นัด` : of(dt).length ? "" : "ไม่มีนัด"}</small></span></button>)}
               </>}
-              <span className="pc-corner" />
-              {days.flatMap((dt) => cols.map((c) => colHead(c, dt)))}
+              <span className={`pc-corner ${grid7 ? "is-2" : ""}`} />
+              {days.flatMap((dt) => (grid7 && !of(dt).length ? [<span key={`e${dt}`} className="pc-dh pc-th" />] : of(dt).map((c) => colHead(c, dt))))}
               <div className="pc-hours" style={{ height: hours.length * HOUR }}>{hours.flatMap((h) => [0, 30].map((m) => <span key={`${h}:${m}`} className={m ? "is-half" : ""} style={{ top: (h - h0 + m / 60) * HOUR }}>{String(h).padStart(2, "0")}:{m ? "30" : "00"}</span>))}</div>
-              {days.flatMap((dt) => cols.map((c, k) => colBody(c, dt, mode === "sheet" && k === 0)))}
+              {days.flatMap((dt) => (grid7 && !of(dt).length ? [<div key={`n${dt}`} className={`pc-col is-dstart ${dt < today ? "is-past" : ""}`} style={{ height: hours.length * HOUR }} />] : of(dt).map((c, k) => colBody(c, dt, grid7 && k === 0))))}
             </div>
           </div>
         );
-      })() : compact && mode === "week" ? (
-        /* มือถือ: 7 คอลัมน์แคบเกินอ่าน = รายการวัน กดแล้วเปิดตารางของวันนั้น */
-        <ul className="pc-days">{wk.map((dt) => { const s = sumDay(dt); return (
-          <li key={dt}><button type="button" className={`${dt === today ? "is-today" : ""} ${s.n ? "" : "is-none"}`} onClick={() => openDay(dt)}>
-            <span className="pc-days-h"><b>{DAY_FULL[dowOf(dt)]} {Number(dt.slice(8, 10))}</b>{dt === today && <em>วันนี้</em>}<strong>{s.n ? `${s.n} นัด` : "ไม่มีนัด"}</strong>{s.n > 0 && <Icon name="chevron" className="-rotate-90 h-4 w-4" />}</span>
-            {s.n > 0 && <small>{s.who.map((w) => `${w.name} ${w.n}`).join(" · ")}</small>}
-            {s.n > 0 && dt <= today && <small className={s.done === s.n ? "is-ok" : "is-wait"}>บันทึกแล้ว {s.done} จาก {s.n}</small>}
-          </button></li>); })}</ul>
-      ) : compact && mode === "month" ? (
-        <div className="pc-month is-compact">
-          {WEEK.map((w) => <span key={w} className="pc-mdow">{DAY_TH[w]}</span>)}
-          {cells.map((dt, k) => { if (!dt) return <span key={k} className="pc-mday is-blank" />; const n = nDay(dt); return (
-            <button key={dt} type="button" className={`pc-mday ${dt === today ? "is-today" : ""}`} onClick={() => openDay(dt)} aria-label={`${dayLabel(dt)} · ${n ? `${n} นัด` : "ไม่มีนัด"}`}>
-              <span className="pc-mnum"><b>{Number(dt.slice(8, 10))}</b></span>{n > 0 && <span className="pc-mcount">{n}<small>นัด</small></span>}
-            </button>); })}
-        </div>
-      ) : mode === "week" ? (
+      })() : mode === "week" ? (
         <div className="pc-wwrap">
           <div className="pc-week" style={{ gridTemplateColumns: `52px repeat(7, minmax(0, 1fr))` }}>
             <span className="pc-corner" />
@@ -497,16 +506,16 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
             <span>วัน{DAY_FULL[dowOf(info.date)]} {dayLabel(info.date).replace(/^\S+ /, "")} · {info.s == null || info.e == null ? "ทั้งวัน" : `${hm(info.s)}–${hm(info.e)} น.`}</span>
             <span>นักบำบัด: <b>{info.therapist_name ?? therapists.find((t) => t.id === info.therapist_id)?.name ?? "-"}</b></span>
           </div>
-          {!info.hid && <p className="pc-sheetnote">{info.off ? "มาจากตารางเวร KIN HR · แก้ที่ KIN HR" : info.task ? `งานทั่วไป${info.done ? " · ส่งงานแล้ว" : ""} · แก้หรือยกเลิกที่ มอบหมายและตรวจงาน` : info.sheet ? `มาจาก Google Sheet · แก้ที่ชีต แล้วที่นี่เปลี่ยนตามใน 1–2 นาที${/OPD/.test(info.reason ?? "") ? " · คอลัมน์ OPD ระบบเก็บแค่เวลา ไม่เก็บชื่อ" : ""}` : `ตั้งไว้ในระบบ${info.by ? ` โดย ${info.by}` : ""} · แก้ที่แท็บ ตารางว่างทีมฟื้นฟู`}</p>}
+          {!info.hid && <p className="pc-sheetnote">{info.off ? "มาจากตารางเวร KIN HR · แก้ที่ KIN HR" : info.task ? `งานทั่วไป${info.done ? " · ส่งงานแล้ว" : ""} · แก้หรือยกเลิกที่ มอบหมายและตรวจงาน` : info.sheet ? `มาจาก Google Sheet · แก้ที่ชีต แล้วที่นี่เปลี่ยนตามใน 1–2 นาที${isNick(info.therapist_id) ? ` · ชื่อ “${info.therapist_name}” ในชีตยังไม่จับคู่กับบัญชี · หัวหน้าทีมฟื้นฟูจับคู่ได้ที่แท็บ เชื่อม Google Sheet` : ""}` : `ตั้งไว้ในระบบ${info.by ? ` โดย ${info.by}` : ""} · แก้ที่แท็บ ตารางว่างทีมฟื้นฟู`}</p>}
         </div>}
       </Modal>
       {ghost && <div className={`pc-ghost ${ghost.ok ? "" : "is-no"}`} style={{ left: ghost.x + 14, top: ghost.y + 14 }} aria-hidden="true"><b>{ghost.to}</b><small>{ghost.label}</small></div>}
-      {compact && mode !== "day" ? <p className="pk-tip">กดวันที่ต้องการ = เปิดตารางของวันนั้น</p> : <div className="pc-legend" aria-label="คำอธิบายสี">
+      <div className="pc-legend" aria-label="คำอธิบายสี">
         <span className="is-done">ทำแล้ว · บันทึกแล้ว (ลายขีด)</span><span className="is-bad">ไม่ได้ทำ / เลยเวลายังไม่บันทึก</span><span className="is-warn">เช็คอินไม่บันทึก</span><span className="is-plan">นัดไว้ / รอทำ</span>
         
         <small>{canAssign ? "กดช่องว่างเพื่อวางนัด · ลากนัดไปช่องใหม่ = ย้ายเวลา วัน หรือคนทำทันที (มือถือ: กดค้างครู่หนึ่งแล้วลาก) · กดนัดเพื่อดูรายละเอียด ยกเลิก หรือแก้แผน" : "กดนัดที่ทำแล้วเพื่อดูบันทึก"} · “แทน” = มีคนทำแทน · “ขอแทน” = นักบำบัดขอคนแทน</small>
-      </div>}
-      {compact && openAll && mode === "day" && <p className="pk-tip">กดนัดของวันนี้ = บันทึกและตัดคอร์ส · นัดที่ทำแล้ว = ดูบันทึก</p>}
+      </div>
+      {compact && openAll && <p className="pk-tip">กดนัดของวันนี้ = บันทึกและตัดคอร์ส · นัดที่ทำแล้ว = ดูบันทึก</p>}
     </div>
   );
 }
