@@ -11,7 +11,7 @@ import { seesMoney } from "@/lib/perms";
 import PhysioHistoryModal from "./PhysioHistoryModal";
 import { MonthRangePicker, monthTh } from "../PeriodPicker";
 
-type Course = { id: string; resident_name: string; branch_name: string; name: string; total: number; used: number; price: number; status: string; created_by: string; billed: boolean; day: string; last_used: string | null; uses?: { d: string; an: string | null }[] };
+type Course = { /** ใช้ก่อนบันทึกในระบบ ตามเลขในชีต */ from_sheet?: number | null; id: string; resident_name: string; branch_name: string; name: string; total: number; used: number; price: number; /** คอร์สยกมา: ใช้ไปก่อนเข้าระบบ (ไม่นับเป็นยอดขายและครั้งที่ทำในระบบ) */ carry?: number | null; status: string; created_by: string; billed: boolean; day: string; last_used: string | null; uses?: { d: string; an: string | null }[] };
 const TABS = ["ยังเหลือ", "ใช้ครบแล้ว", "ทั้งหมด"];
 /** มุมมองตาราง: 1 แถวต่อคอร์ส · 1 แถวต่อการฟื้นฟู 1 ครั้ง (ดูและค้นหาเลข AN) */
 const VIEWS = ["รายคอร์ส", "รายครั้ง (เลข AN)"];
@@ -42,8 +42,11 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
   const list = items ?? [];
   const left = (c: Course) => Math.max(0, c.total - c.used);
   const month = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
-  const thisMonth = list.filter((c) => c.day.startsWith(month));
-  const buyers = new Set(list.map((c) => `${c.branch_name}|${c.resident_name}`)).size;
+  // คอร์สยกมาไม่ใช่คอร์สที่ขายในระบบ · ครั้งที่ใช้ก่อนเข้าระบบไม่นับในตัวเลขรวม
+  const sold = list.filter((c) => c.carry == null), carried = list.length - sold.length;
+  const old = (c: Course) => (c.carry ?? 0) + (c.from_sheet ?? 0), inUsed = (c: Course) => c.used - old(c), inTotal = (c: Course) => c.total - old(c);
+  const thisMonth = sold.filter((c) => c.day.startsWith(month));
+  const buyers = new Set((fin ? sold : list).map((c) => `${c.branch_name}|${c.resident_name}`)).size;
   const [mFrom, mTo] = m0 <= m1 ? [m0, m1] : [m1, m0];
   const inRange = (d: string) => !mFrom || (d.slice(0, 7) >= mFrom && d.slice(0, 7) <= mTo);
   const span = !mFrom ? "" : mFrom === mTo ? monthTh(mFrom) : `${monthTh(mFrom)} – ${monthTh(mTo)}`;
@@ -54,7 +57,7 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
     .map((c) => ({ c, uses: sessionsOf(c).filter((u) => inRange(u.d)) })).filter((x) => x.uses.length || (!each && inRange(x.c.day)));
   const shown = picked.map((x) => x.c);
   const cols = ["ผู้รับบริการ", ...(global ? ["สาขา"] : []), "คอร์ส", "วันที่ซื้อ", ...(span ? ["ใช้ในช่วงที่เลือก"] : []), "ใช้แล้ว", "คงเหลือ", "ใช้ล่าสุด", ...(fin ? ["ราคา (บาท)", "ใบแจ้งหนี้"] : [])];
-  const rows = picked.map(({ c, uses }) => [c.resident_name, ...(global ? [c.branch_name] : []), c.name, docDate(c.day), ...(span ? [uses.length ? `${uses.length} ครั้ง${fin && c.price ? ` · ${money(sumBaht(uses.map((u) => u.baht)))} บาท` : ""}` : "-"] : []), `${c.used}/${c.total} ครั้ง`, `${left(c)} ครั้ง`, c.last_used ? docDate(c.last_used) : "ยังไม่ได้ใช้", ...(fin ? [c.price ? money(c.price) : "-", c.billed ? "ออกแล้ว" : c.price ? "รอออกใบ" : "-"] : [])]);
+  const rows = picked.map(({ c, uses }) => [c.resident_name, ...(global ? [c.branch_name] : []), c.name, c.carry != null ? `ยกมา ${docDate(c.day)}` : docDate(c.day), ...(span ? [uses.length ? `${uses.length} ครั้ง${fin && c.price ? ` · ${money(sumBaht(uses.map((u) => u.baht)))} บาท` : ""}` : "-"] : []), `${c.used}/${c.total} ครั้ง`, `${left(c)} ครั้ง`, c.last_used ? docDate(c.last_used) : "ยังไม่ได้ใช้", ...(fin ? [c.price ? money(c.price) : "-", c.billed ? "ออกแล้ว" : c.price ? "รอออกใบ" : "-"] : [])]);
 
   // รายครั้ง: ล่าสุดอยู่บนสุด
   const visits = each ? picked.flatMap(({ c, uses }) => uses.map((u) => ({ c, u }))).sort((a, b) => b.u.d.localeCompare(a.u.d) || (b.u.an ?? "").localeCompare(a.u.an ?? "")) : [];
@@ -68,13 +71,13 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
   // ไม่มีสิทธิ์การเงิน (มุมงานดูแล): ดูการใช้คอร์ส ไม่แสดงจำนวนที่ขายและผู้ซื้อ
   const tiles = !fin ? [
         { label: "คอร์สที่ใช้อยู่", value: list.filter((c) => left(c) > 0).length, unit: "คอร์ส", icon: "receipt", accent: true, note: `ผู้รับบริการ ${buyers} คน` },
-        { label: "ใช้ไปแล้ว", value: list.reduce((n, c) => n + c.used, 0), unit: "ครั้ง", icon: "check", note: `จาก ${list.reduce((n, c) => n + c.total, 0)} ครั้งในคอร์ส` },
+        { label: "ใช้ไปแล้ว", value: list.reduce((n, c) => n + inUsed(c), 0), unit: "ครั้ง", icon: "check", note: `จาก ${list.reduce((n, c) => n + inTotal(c), 0)} ครั้งในคอร์ส` },
         { label: "คงเหลือ", value: list.reduce((n, c) => n + left(c), 0), unit: "ครั้ง", icon: "history", note: `${list.filter((c) => left(c) > 0).length} คอร์สที่ยังใช้ไม่ครบ` },
         { label: "ใกล้หมด", value: list.filter((c) => left(c) > 0 && left(c) <= 2).length, unit: "คอร์ส", icon: "alert", note: "เหลือ 1–2 ครั้ง · แจ้งญาติเรื่องต่อคอร์ส" },
   ] : [
-        { label: "คอร์สทีมฟื้นฟูที่ขาย", value: list.length, unit: "คอร์ส", icon: "receipt", accent: true, note: `เดือนนี้ ${thisMonth.length} คอร์ส${fin ? ` · ${money(thisMonth.reduce((n, c) => n + c.price, 0))} บาท` : ""}` },
+        { label: "คอร์สทีมฟื้นฟูที่ขาย", value: sold.length, unit: "คอร์ส", icon: "receipt", accent: true, note: `เดือนนี้ ${thisMonth.length} คอร์ส${fin ? ` · ${money(thisMonth.reduce((n, c) => n + c.price, 0))} บาท` : ""}${carried ? ` · ยกมา ${carried} คอร์ส ไม่นับ` : ""}` },
         { label: "ผู้ซื้อคอร์ส", value: buyers, unit: "คน", icon: "user", note: fin ? `ยอดขายรวม ${money(list.reduce((n, c) => n + c.price, 0))} บาท` : `ซื้อรวม ${list.length} คอร์ส` },
-        { label: "ใช้ไปแล้ว", value: list.reduce((n, c) => n + c.used, 0), unit: "ครั้ง", icon: "check", note: `จาก ${list.reduce((n, c) => n + c.total, 0)} ครั้งที่ขาย` },
+        { label: "ใช้ไปแล้ว", value: list.reduce((n, c) => n + inUsed(c), 0), unit: "ครั้ง", icon: "check", note: `จาก ${list.reduce((n, c) => n + inTotal(c), 0)} ครั้ง${carried ? "ที่ขายและยกมา" : "ที่ขาย"}` },
         { label: "คงเหลือ", value: list.reduce((n, c) => n + left(c), 0), unit: "ครั้ง", icon: "history", note: `${list.filter((c) => left(c) > 0).length} คอร์สที่ยังใช้ไม่ครบ` },
   ];
   /** วันที่ใน CSV แบบ 1/1/2570 (ไม่มี 0 นำหน้า · ปี พ.ศ.) */
@@ -90,7 +93,7 @@ export default function CourseSummary({ branch, compact, onTiles }: { branch: st
   type Use = (typeof picked)[number]["uses"][number];
   const csvRow = (c: Course, uses: Use[], u?: Use, i = 0) => {
     const first = (v: string) => (i === 0 ? v : "");
-    return [...(u ? [dTxt(u.d), u.an ?? ""] : []), c.resident_name, ...(global ? [c.branch_name] : []), c.name, dTxt(c.day), monthTh(c.day.slice(0, 7)),
+    return [...(u ? [dTxt(u.d), u.an ?? ""] : []), c.resident_name, ...(global ? [c.branch_name] : []), c.carry != null ? `${c.name} (ยกมา ใช้ไปก่อนเข้าระบบ ${c.carry} ครั้ง)` : c.name, dTxt(c.day), monthTh(c.day.slice(0, 7)),
       ...(fin ? [c.billed ? "ออกแล้ว" : c.price ? "รอออกใบ" : ""] : []), first(String(boughtTotal(c))), ...(fin ? [first(c.price ? money(c.price) : "")] : []),
       ...(u ? [monthTh(u.d.slice(0, 7))] : []),
       ...csvMonths.flatMap((m) => { const on = (u ? [u] : uses).filter((x) => x.d.startsWith(m)); return [on.length ? String(on.length) : "", ...(fin ? [on.length ? money(sumBaht(on.map((x) => x.baht))) : ""] : [])]; }),

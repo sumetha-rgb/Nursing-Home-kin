@@ -33,9 +33,9 @@ import PhotoPicker from "../PhotoPicker";
 import { useSession } from "@/lib/session";
 import { seesAllBranches } from "@/lib/roles";
 import { can } from "@/lib/perms";
-import { findRoom, freeBed, RoomInfo, roomInfos, roomKey, roomProblem, staying, withRoom } from "@/lib/rooms";
+import { findRoom, freeBed, RoomInfo, roomInfos, roomKey, roomProblem, staying, waitContract, withRoom } from "@/lib/rooms";
 import { BlankForm, DataTable, Field, ThaiDateInput, FieldDef, FormDialog, Modal, PageHeader, Section, Select, StatFilter, Tabs, DateField } from "../ui";
-import { cashierLanded, cashierLanding } from "@/lib/staffIntent";
+import { cashierLanded, cashierLanding, WAIT_EVENT } from "@/lib/staffIntent";
 import { CONTRACT_STATUSES, LIVE_CONTRACT, isLive, WAIT_DEPOSIT, type Dlg } from "./contractShared";
 
 const CANCELLED = "ยกเลิกสัญญา";
@@ -429,7 +429,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
     // ผู้รับบริการที่มีห้องอยู่แล้ว (ต่อสัญญา): เลือกห้องเดิมไว้ให้
     const cur = residents.find((x) => norm(x[0]) === r[2] && x[3] === r[1] && staying(x[5] ?? ""));
     const curRoom = cur ? findRoom(all, r[1], cur[2]) : undefined;
-    setRoom(curRoom ? curRoom.no : room && findRoom(all, r[1], room) ? room : "");
+    setRoom(curRoom && !(waitContract(cur?.[5]) && roomProblem(curRoom, r[2])) ? curRoom.no : room && findRoom(all, r[1], room) ? room : "");
     setPickIssue(null); setTriedRoom(false);
     goStep(3);
   };
@@ -561,7 +561,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
   );
 
   return (
-    <Section title={completing && initial ? `เปิดสัญญา · ${initial[2]} (จองห้องไว้ ${initial[0] || ""})`.replace(" )", ")").replace(" ()", "") : booking ? "มัดจำค่าห้อง (จองห้องไว้ก่อน)" : fromQuote !== undefined ? `เปิดสัญญาใหม่ · จากใบเสนอราคา ${fromQuote}` : initial ? `ต่อสัญญา · ${initial[2]} (สัญญาเดิม ${initial[0]})` : "เปิดสัญญาใหม่"}>
+    <Section title={completing && initial ? `เปิดสัญญา · ${initial[2]} (จองห้องไว้ ${initial[0] || ""})`.replace(" )", ")").replace(" ()", "") : booking ? "มัดจำค่าห้อง (จองห้องไว้ก่อน)" : fromQuote !== undefined ? (fromQuote ? `เปิดสัญญาใหม่ · จากใบเสนอราคา ${fromQuote}` : `เปิดสัญญา · ${initial?.[2] ?? ""}`) : initial ? `ต่อสัญญา · ${initial[2]} (สัญญาเดิม ${initial[0]})` : "เปิดสัญญาใหม่"}>
       <div className="contract-steps" aria-label="ขั้นตอน">
         {(booking ? [[1, "ข้อมูลการจอง"], [3, "เลือกห้อง / เตียง"], [4, "ใบแจ้งหนี้มัดจำ"]] as const : [[1, "รายละเอียดสัญญา"], [2, "ค่าใช้จ่าย"], [3, "เลือกห้องพัก"], [4, "ใบแจ้งหนี้"]] as const)
           .map(([s, t], k) => <span key={s} className={step === s ? "is-active" : ""} aria-current={step === s ? "step" : undefined}><b>{k + 1}</b>{t}</span>)}
@@ -1110,8 +1110,12 @@ export function Contracts() {
     //  คืนสัญญาเดิมให้ฟอร์มแสดงกล่องแจ้งค้างไว้ พร้อมปุ่มต่อสัญญาฉบับเดิม
     const live = renew === null ? rows.find((c, k) => k !== doneI && norm(c[2] ?? "") === norm(r[2]) && c[1] === r[1] && isLive(c)) : undefined;
     if (live) return live;
-    const j = resIndex(r[2], r[1]);
-    const p0 = j >= 0 ? res.rows[j] : undefined;
+    const same = resIndex(r[2], r[1]);
+    // มาจากปุ่ม เปิดสัญญา ของคนที่รอเปิดสัญญา: แก้ชื่อในฟอร์ม = แก้ชื่อคนเดิม (นัดและการจับคู่กับชีตตามไปด้วย)
+    const j = same >= 0 || !fromQuote?.residentId ? same : res.ids.indexOf(fromQuote.residentId);
+    const p1 = j >= 0 ? res.rows[j] : undefined;
+    // ห้องที่มากับชื่อยังไม่ได้ตรวจว่าว่าง: ใช้ห้องที่เลือกในฟอร์มเท่านั้น
+    const p0 = p1 && waitContract(p1[5]) ? p1.map((x, k) => (k === 0 ? r[2] : k === 2 ? NO_ROOM : k === 7 ? "" : x)) : p1;
     // คนที่ยังพักอยู่ (เข้าอยู่ / แอดมิท รพ.) คงสถานะเดิม เช่น ต่อสัญญาระหว่างแอดมิทยังเป็นแอดมิท · คนใหม่/กลับมาพักใหม่ ตามสถานะสัญญา
     const status = p0 && /^(เข้าอยู่|แอดมิท)/.test(p0[5] ?? "") ? p0[5] : r[5] === "รอชำระเงินมัดจำ" ? "มัดจำ (จองห้อง)" : "เข้าอยู่ (Active)";
     // ต่อสัญญาแบบไม่เลือกห้อง แต่ยังพักห้องเดิม: ห้องในสัญญาใหม่ = ห้องปัจจุบัน (ใบแจ้งหนี้/เอกสารพิมพ์ห้องถูก)
@@ -1131,6 +1135,7 @@ export function Contracts() {
     if (inv) setInvoices([inv, ...invoices]);
     if (inv && bill.mode === "pay" && bill.pay) payNow(inv, bill.pay, bill.booking);
     if (fromQuote) { const k = quotes.ids.indexOf(fromQuote.quoteId); if (k >= 0) quotes.update(k, quotes.rows[k].map((x, n) => (n === 12 ? `เปิดสัญญาแล้ว ${docDate(todayIso())}` : x))); setFromQuote(null); }
+    if (p1 && waitContract(p1[5])) window.dispatchEvent(new CustomEvent(WAIT_EVENT)); // ตัวเลขที่เมนูรอเปิดสัญญา
     setCreating(false); setRenew(null); setComplete(null);
     // จองห้อง: เปิดเอกสารการมัดจำค่าห้องพักให้พิมพ์ทันที
     if (bill.booking) setDoc({ kind: "deposit", id });

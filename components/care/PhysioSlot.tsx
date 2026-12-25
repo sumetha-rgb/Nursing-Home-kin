@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Modal } from "../ui";
 import { useApp } from "@/lib/app";
 import { hm, noBad, NoField, noOut, PlacePick, toMin } from "./PhysioFields";
-import { autoNo, blockHit, blockText, busyCases, PhysioBlock, discTag, staffTag, dayLabel, dowOf, DAY_FULL, DAY_TH, minOn, PhysioCase, placeOn, projectDates, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { autoNo, blockHit, blockText, busyCases, PhysioBlock, discTag, staffTag, dayLabel, dowOf, DAY_FULL, DAY_TH, minOn, PhysioCase, placeOn, projectDates, sheetNoDiff, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -11,7 +11,8 @@ const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค."
  * นัดเดียว: ให้คนอื่นทำแทนเฉพาะวันนั้น (ลา / สลับเวร) · วันอื่นของคอร์สไม่เปลี่ยน
  *  เปิดจากการกดนัดที่ยังไม่ได้ทำในตารางสัปดาห์ · แก้วัน เวลา หรือทีมทั้งคอร์ส → ปุ่ม "แก้แผนทั้งคอร์ส"
  */
-export default function PhysioSlot({ target, cases, therapists, today, blocks, doneToday = false, onClose, onSaved, onEditPlan, onMove }: {
+export default function PhysioSlot({ target, cases, therapists, today, blocks, doneToday = false, onClose, onSaved, onEditPlan, onMove, onRecord }: {
+  /** นัดของวันนี้ที่บันทึกได้เลย (มีสิทธิ์บันทึกการฟื้นฟู) */ onRecord?: () => void;
   target: { c: PhysioCase; date: string } | null; cases: PhysioCase[]; therapists: Therapist[]; today: string; /** ลา / ไม่ว่าง / วันหยุดจาก KIN HR */ blocks?: PhysioBlock[]; doneToday?: boolean;
   onClose: () => void; onSaved: () => void; onEditPlan: (c: PhysioCase) => void;
   /** ย้ายนัดนี้ไปวัน/เวลาอื่น (ปฏิทิน · PhysioBook) */ onMove?: (c: PhysioCase, date: string) => void;
@@ -81,11 +82,12 @@ export default function PhysioSlot({ target, cases, therapists, today, blocks, d
   const unplanned = Math.max(0, left - after.length);
   // นัดจาก Google Sheet: ดูได้อย่างเดียว แก้ที่ชีต
   if (c.sheet?.includes(date)) return (
-    <Modal open title={`นัดทีมฟื้นฟู · ${c.resident_name}`} onClose={onClose} footer={<button type="button" className="btn-soft" onClick={onClose}>ปิด</button>}>
+    <Modal open title={`นัดทีมฟื้นฟู · ${c.resident_name}`} onClose={onClose} footer={<><button type="button" className="btn-soft" onClick={onClose}>ปิด</button>{onRecord && <button type="button" className="btn-primary" onClick={onRecord}>บันทึกการฟื้นฟู</button>}</>}>
       <div className="space-y-3">
         <div className="pa-slothead">
           <b>{DAY_FULL[dowOf(date)]} {dayLabel(date).replace(/^\S+ /, "")} · {span} น.</b>
-          <span>{c.name} · ครั้งที่ {noWas || auto} จาก {c.total} · {len} นาที</span>
+          <span>{c.name} · ครั้งที่ {noWas || auto} จาก {c.total}{auto <= c.total ? ` · ทำแล้วจะเหลือ ${c.total - auto}` : ""} · {len} นาที</span>
+          {sheetNoDiff(c, date, auto) && <span>ชีตเขียนครั้งที่ {sheetNoDiff(c, date, auto)} · ระบบนับจากที่บันทึกจริง</span>}
           <span>คนทำนัดนี้: <b>{now?.name ?? "-"}</b></span>
           {placeOn(c, date) && <span>ห้องที่ทำ: {placeOn(c, date)}</span>}
           {c.plan_slots?.memo?.[date] && <span>หมายเหตุ: {c.plan_slots.memo[date]}</span>}
@@ -99,6 +101,7 @@ export default function PhysioSlot({ target, cases, therapists, today, blocks, d
     <Modal open title={`นัดทีมฟื้นฟู · ${c.resident_name}`} onClose={onClose}
       footer={<>
         <button type="button" className="btn-danger sm:mr-auto" disabled={busy} onClick={() => setAsk(true)}>ยกเลิกนัดนี้</button>
+        {onRecord && <button type="button" className="btn-soft" onClick={onRecord}>เขียนบันทึกการฟื้นฟู</button>}
         <button type="button" className="btn-soft" onClick={onClose}>ปิด</button>
         <button type="button" className="btn-primary" disabled={busy || (!whoChanged && !noteChanged)} onClick={saveAll}>{busy ? "กำลังบันทึก…" : "บันทึก"}</button>
       </>}>

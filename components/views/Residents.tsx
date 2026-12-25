@@ -14,9 +14,10 @@ import { useApp } from "@/lib/app";
 import FamilyLinkDialog from "../care/FamilyLinkDialog";
 import FamilyHub from "../care/FamilyHub";
 import ResidentProfile from "../care/ResidentProfile";
+import WaitKind, { type WaitTarget } from "../WaitKind";
 import { useSession } from "@/lib/session";
 import { can } from "@/lib/perms";
-import { findRoom, freeBed, roomInfos, roomProblem, staying } from "@/lib/rooms";
+import { findRoom, freeBed, roomInfos, roomProblem, inBed, isOpd, OPD, WAIT_CONTRACT, waitContract } from "@/lib/rooms";
 import { Avatar } from "../Avatar";
 import { BlankForm, DataTable, Field, FieldDef, FormDialog, MenuButton, PageHeader, Section, Select } from "../ui";
 
@@ -26,7 +27,7 @@ const RES_FIELDS: FieldDef[] = [
   { label: "ห้อง/เตียง" },
   { label: "สาขา", options: BRANCH_NAMES, required: true },
   { label: "โรคประจำตัว", area: true },
-  { label: "สถานะ", options: ["เข้าอยู่ (Active)", "มัดจำ (จองห้อง)", "แอดมิท รพ. (Hospitalized)", "ย้ายออก (Inactive)"], required: true },
+  { label: "สถานะ", options: ["เข้าอยู่ (Active)", WAIT_CONTRACT, "มัดจำ (จองห้อง)", "แอดมิท รพ. (Hospitalized)", OPD, "ย้ายออก (Inactive)"], required: true },
 ];
 
 export function Residents() {
@@ -43,7 +44,11 @@ export function Residents() {
   const reservedOf = (r: string[]) => (can(user, "contracts") && (r[5] ?? "").startsWith("มัดจำ") ? contractsOf(r).find((c) => c[5] === WAIT_DEPOSIT) : undefined);
   const [sample, setSample] = useState(false);
   const [dlg, setDlg] = useState<Dlg>(null);
-  const [profile, setProfile] = useState<string | null>(null);
+  /** มาจากหน้าอื่น: "intake" = ตัวกรองรอแรกรับ · "physio:<id>" = เปิดประวัติที่แท็บทีมฟื้นฟู */
+  const [came] = useState(() => residentsHandoff.take() ?? "");
+  const [profile, setProfile] = useState<string | null>(came.startsWith("physio:") ? came.slice(7) : null);
+  const [atPhysio, setAtPhysio] = useState(came.startsWith("physio:"));
+  const [kindFor, setKindFor] = useState<WaitTarget | null>(null);
   const [family, setFamily] = useState<string | null>(null);
   const [hub, setHub] = useState(false);
   const [roomF, setRoomF] = useState("");
@@ -60,15 +65,15 @@ export function Residents() {
   const roomOpts = [...new Set([...roomInfos(roomRows, rows).map((r) => roomName(r.no, r.branch)), ...rows.filter((r) => r[2] && r[2] !== "-").map((r) => roomName(r[2], r[3]))])];
   // ตัวกรองสถานะแบบปุ่มพร้อมจำนวน (สีเดียวกับป้ายสถานะ) · "ยังไม่มีห้อง" นับเฉพาะคนที่ยังพักอยู่
   const STATUS_F: { k: string; t: string; c: string }[] = [
-    { k: "", t: "ทั้งหมด", c: "is-all" }, { k: "เข้าอยู่", t: "เข้าอยู่", c: "is-done" }, { k: "มัดจำ", t: "มัดจำ (จองห้อง)", c: "is-todo" },
-    { k: "แอดมิท", t: "แอดมิท รพ.", c: "is-review" }, { k: "ย้ายออก", t: "ย้ายออก", c: "is-todo" },
+    { k: "", t: "ทั้งหมด", c: "is-all" }, { k: "เข้าอยู่", t: "เข้าอยู่", c: "is-done" }, ...(rows.some((r) => waitContract(r[5])) || statusF === "รอเปิดสัญญา" ? [{ k: "รอเปิดสัญญา", t: "รอเปิดสัญญา", c: "is-review" }] : []), { k: "มัดจำ", t: "มัดจำ (จองห้อง)", c: "is-todo" },
+    { k: "แอดมิท", t: "แอดมิท รพ.", c: "is-review" }, ...(rows.some((r) => isOpd(r[5])) ? [{ k: "OPD", t: "OPD", c: "is-todo" }] : []), { k: "ย้ายออก", t: "ย้ายออก", c: "is-todo" },
   ];
-  const noRoomOf = (r: string[]) => (!r[2] || r[2] === "-") && staying(r[5] ?? "");
+  const noRoomOf = (r: string[]) => (!r[2] || r[2] === "-") && inBed(r[5] ?? "");
   const byRoom = rows.map((r, i) => ({ r, i })).filter(({ r }) => !roomF || (roomF === NO_ROOM_F ? !r[2] || r[2] === "-" : roomName(r[2], r[3]) === roomF));
   const statusCount = (k: string) => byRoom.filter(({ r }) => !k || r[5].startsWith(k)).length;
   // รอแรกรับ: เข้าอยู่แล้วแต่ยังไม่มีแบบประเมินแรกรับ (api/care?op=intake) · ป้ายข้างชื่อ + ตัวกรอง + ปุ่มบันทึกแรกรับ
   const [intake, setIntake] = useState<Record<string, number>>({});
-  const [intakeF, setIntakeF] = useState(() => residentsHandoff.take() === "intake");
+  const [intakeF, setIntakeF] = useState(came === "intake");
   const [admit, setAdmit] = useState(false);
   useEffect(() => {
     if (lite) return;
@@ -79,6 +84,8 @@ export function Residents() {
   const shown = byRoom.filter(({ r, i }) => (!statusF || r[5].startsWith(statusF)) && (!intakeF || pendingOf(i) !== undefined));
   const noRoomN = rows.filter(noRoomOf).length;
   const intakeN = rows.filter((_, i) => pendingOf(i) !== undefined).length;
+  /** เปิดสัญญาให้คนที่รอเปิดสัญญา: เลือก IPD / OPD ก่อน (หน้าต่างเดียวกับเมนูรอเปิดสัญญา) */
+  const openFor = (i: number) => setKindFor({ id: ids[i], name: rows[i][0], branch: rows[i][3], age: rows[i][1] });
   const openAdmit = (i: number) => { setAdmit(true); setProfile(ids[i]); };
   // ประวัติแพ้ยา/อาหารจากสัญญาล่าสุด (ป้ายแดงข้างชื่อ)
   const [allergy, setAllergy] = useState<Record<string, string>>({});
@@ -133,6 +140,7 @@ export function Residents() {
             // กดแถว = ประวัติ · จัดห้องขึ้นเฉพาะคนที่ยังพักอยู่แต่ยังไม่มีห้อง · ที่เหลืออยู่ใน ⋯ (ลบท้ายสุด)
             // จองห้องไว้ (สัญญารอชำระมัดจำ): ปุ่มหลัก = เปิดสัญญา (ฟอร์มเปิดสัญญาที่ดึงข้อมูลตอนจองมาให้ เลือกห้องในขั้นที่ 3)
             { label: "เริ่มใช้สัญญา (รับมัดจำ)", tone: "primary", hidden: (k) => !reservedOf(shown[k].r), onClick: (k) => { const c = reservedOf(shown[k].r); if (!c) return; contractHandoff.set(conIds[conRows.indexOf(c)]); go("contracts"); } },
+            { label: "เปิดสัญญา", tone: "primary", hidden: (k) => !waitContract(shown[k].r[5]) || !can(user, "contracts"), onClick: (k) => openFor(shown[k].i) },
             { label: "จัดห้อง", tone: "primary", hidden: (k) => !noRoomOf(shown[k].r) || !can(user, "rooms") || !!reservedOf(shown[k].r), onClick: () => go("rooms") },
             // รอแรกรับ: เปิดประวัติที่แท็บแรกรับพร้อมฟอร์ม (มีส่วนรอบการวัดท้ายฟอร์ม)
             { label: "บันทึกแรกรับ", tone: "primary", hidden: (k) => pendingOf(shown[k].i) === undefined || (noRoomOf(shown[k].r) && can(user, "rooms") && !reservedOf(shown[k].r)), onClick: (k) => openAdmit(shown[k].i) },
@@ -158,22 +166,24 @@ export function Residents() {
           // ย้ายสาขาไม่ได้ระหว่างมีสัญญา (สัญญา งานประจำ ลิงก์ครอบครัว ผูกกับสาขาเดิม) · server ตรวจซ้ำ
           if (v[3] !== rows[dlg.i][3] && live.length) return toast(`${rows[dlg.i][0]} ยังมีสัญญา ${live[0][0] || ""} (${live[0][5]}) ที่สาขา${rows[dlg.i][3]} จึงย้ายสาขาไม่ได้ · ให้ D/C สิ้นสุดสัญญาที่สาขาเดิมก่อน แล้วเปิดสัญญาใหม่ที่สาขา${v[3]}`);
           // ย้ายออกระหว่างมีสัญญา: ต้อง D/C หรือยกเลิกสัญญาก่อน (ระบบย้ายออก คืนห้อง และปิดลิงก์ครอบครัวให้เอง)
+          if (isOpd(v[5]) && live.length) return toast(`${rows[dlg.i][0]} ยังมีสัญญา ${live[0][0] || ""} (${live[0][5]}) · ให้จำหน่ายออก (D/C) ที่เมนูสัญญาบริการก่อน แล้วค่อยเปลี่ยนเป็น OPD`);
           if (v[5].startsWith("ย้ายออก") && !rows[dlg.i][5].startsWith("ย้ายออก") && live.length) {
             const msg = `${rows[dlg.i][0]} ยังมีสัญญา ${live[0][0] || ""} (${live[0][5]}) · ให้ "จำหน่ายออก (D/C)" หรือ "ยกเลิกสัญญา" ที่เมนูสัญญาบริการก่อน ระบบจะเปลี่ยนเป็นย้ายออกและคืนห้องให้เอง`;
             return can(user, "contracts") ? confirm({ title: "ยังมีสัญญาที่ใช้งานอยู่", message: msg, okLabel: "ไปที่สัญญาบริการ", onOk: () => { setDlg(null); go("contracts"); } }) : toast(`${msg} (แจ้งผู้ดูแลสัญญา)`);
           }
           // ห้องที่สร้างไว้ในเมนูห้องพักและเตียง: เต็มหรือปิดปรับปรุงย้ายเข้าไม่ได้
-          const problem = staying(v[5] ?? "") ? roomProblem(findRoom(roomInfos(roomRows, rows), v[3], v[2]), rows[dlg.i][0]) : "";
+          const problem = inBed(v[5] ?? "") ? roomProblem(findRoom(roomInfos(roomRows, rows), v[3], v[2]), rows[dlg.i][0]) : "";
           if (problem) return toast(problem);
           // เปลี่ยนห้องในหน้านี้ = ได้เตียงว่างลำดับแรกของห้องใหม่ (ห้องเดิม = เตียงเดิม)
           const oldRow = rows[dlg.i];
           const roomNew = findRoom(roomInfos(roomRows, rows), v[3], v[2]);
-          const bed = oldRow[2] === v[2] ? oldRow[7] ?? "" : freeBed(roomNew, oldRow[0]);
+          const opd = isOpd(v[5]), bed = opd ? "" : oldRow[2] === v[2] ? oldRow[7] ?? "" : freeBed(roomNew, oldRow[0]);
           // เปลี่ยนห้อง: server เปลี่ยนห้องในสัญญาที่ใช้งานอยู่ตาม แล้วดึงทะเบียนสัญญาใหม่
-          update(dlg.i, [norm(v[0]), v[1], v[2], v[3], v[4], v[5], oldRow[6] ?? "", bed]).then(() => refreshData("contracts")); setDlg(null); toast("บันทึกการแก้ไขแล้ว · ข้อมูลที่เกี่ยวข้องเปลี่ยนชื่อตามให้แล้ว");
+          update(dlg.i, [norm(v[0]), v[1], opd ? "-" : v[2], v[3], v[4], v[5], oldRow[6] ?? "", bed]).then(() => refreshData("contracts")); setDlg(null); toast("บันทึกการแก้ไขแล้ว · ข้อมูลที่เกี่ยวข้องเปลี่ยนชื่อตามให้แล้ว");
         }} saveLabel="บันทึกการแก้ไข"
       />
-      <ResidentProfile id={profile} startAdmission={admit} onClose={() => { setProfile(null); setAdmit(false); }} />
+      <ResidentProfile id={profile} startAdmission={admit} initialTab={atPhysio ? "ทีมฟื้นฟู" : undefined} onClose={() => { setProfile(null); setAdmit(false); setAtPhysio(false); }} />
+      <WaitKind target={kindFor} onClose={() => setKindFor(null)} />
       <FamilyHub open={hub} onClose={() => setHub(false)} />
       <FamilyLinkDialog open={!!family} residentId={family ?? ""} onClose={() => setFamily(null)} />
       <BlankForm open={sample} title="แบบประเมินแรกรับ (แบบฟอร์มเปล่า)" onClose={() => setSample(false)}

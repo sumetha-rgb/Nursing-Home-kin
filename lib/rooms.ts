@@ -25,6 +25,17 @@ export type RoomInfo = {
 export const roomKey = (x: string) => x.trim().replace(/\s+/g, " ").toLowerCase();
 const blank = (x?: string) => !x || x.trim() === "" || x.trim() === "-";
 export const staying = (status: string) => !status.startsWith("ย้ายออก");
+/** มีชื่อในทะเบียนแล้วแต่แคชเชียร์ยังไม่ได้เปิดสัญญา (25 ธ.ค. 2569 · เพิ่มจากตารางทีมฟื้นฟูใน Google Sheet) · เปิดสัญญาแล้วสถานะเปลี่ยนเอง */
+export const WAIT_CONTRACT = "รอเปิดสัญญา (Pending)";
+export const waitContract = (status?: string | null) => (status ?? "").startsWith("รอเปิดสัญญา");
+/** 1 แถวในเมนูรอเปิดสัญญา · wait = อยู่ในทะเบียนแล้ว · new/near = ชื่อใน Google Sheet ทีมฟื้นฟูที่ยังไม่มีในทะเบียน (near = มีชื่อคล้าย ต้องให้คนเลือก) */
+export type WaitPerson = { id: string; name: string; room: string | null; branch: string; age: string | null; done: number; state: "wait" | "new" | "near"; no?: string; total?: number | null; near?: { id: string; name: string; room: string | null }[] };
+export const WAIT_CONTRACT_MSG = "ยังไม่ได้เปิดสัญญา · กรุณาแจ้งแคชเชียร์เพื่อเปิดสัญญา";
+/** มาเฉพาะฟื้นฟู ไม่ได้พัก (25 ธ.ค. 2569): มี HN ซื้อคอร์สได้ · ไม่มีสัญญาห้อง ไม่นับเตียง ไม่อยู่ในงานพยาบาล */
+export const OPD = "OPD (มาเฉพาะฟื้นฟู)";
+export const isOpd = (status?: string | null) => (status ?? "").startsWith("OPD");
+/** คนที่นับว่าใช้เตียงในห้อง (ยังไม่เปิดสัญญา และ OPD = ไม่นับ) */
+export const inBed = (status: string) => staying(status) && !waitContract(status) && !isOpd(status);
 
 /** ป้ายเตียงลำดับที่ i (0 = A) */
 export const bedLabel = (i: number) => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
@@ -62,7 +73,7 @@ export function groupByFloor<T extends { floor: string; i?: number }>(rooms: T[]
 export function roomInfos(rooms: string[][], residents: string[][]): RoomInfo[] {
   return rooms.map((r, i) => {
     const capacity = Math.max(1, parseInt(r[3], 10) || 1);
-    const stay = residents.filter((p) => staying(p[5] ?? "") && p[3] === r[1] && !blank(p[2]) && roomKey(p[2]) === roomKey(r[0]));
+    const stay = residents.filter((p) => inBed(p[5] ?? "") && p[3] === r[1] && !blank(p[2]) && roomKey(p[2]) === roomKey(r[0]));
     const people = stay.map((p) => p[0]);
     const labels = Array.from({ length: capacity }, (_, k) => bedLabel(k));
     const beds: RoomInfo["beds"] = labels.map((label) => ({ label }));

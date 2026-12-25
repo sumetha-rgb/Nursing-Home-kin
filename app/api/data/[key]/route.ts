@@ -621,7 +621,10 @@ export async function POST(req: NextRequest, { params }: { params: { key: string
           if (guarded?.claimIds?.length && claimLost(e)) return await claimConflict(guarded.claimIds);
           throw e;
         }
-        if (key === "residents" && fresh.length) await sql.transaction(hnQueries(fresh.map((x) => x.id)));
+        // คนที่รอเปิดสัญญายังไม่มี HN: ได้ HN ตอนเปิดสัญญา (สถานะเปลี่ยน)
+        const waits = (v: unknown) => String(v ?? "").startsWith("รอเปิดสัญญา");
+        const needHn = key === "residents" ? body.items.filter((x) => (!prev.has(x.id) || waits(prev.get(x.id)!.rec.status)) && !waits(asRec(s, values(s, x.data)).status)) : [];
+        if (needHn.length) await sql.transaction(hnQueries(needHn.map((x) => x.id)));
         if (key === "residents") logs.push(...await closeFamilyLinks(s, body.items));
         if (key === "contracts" && fresh.length) await numberContracts(fresh.map((x) => x.id));
         if (key === "master" && fresh.length) await numberMasterTasks(fresh.map((x) => x.id));

@@ -8,9 +8,11 @@ export const NOTE_LABEL: Record<NoteKind, string> = { nurse: "Nurse Note", probl
 export type Note = { id: string; kind: NoteKind; title: string | null; body: string | null; data: Record<string, unknown>; status: string | null; author: string | null; at: string;
   /** ตำแหน่งของผู้บันทึก (staff_users.access_level) */
   author_role?: string | null };
-export type Course = { id: string; name: string; total: number; used: number; price: number; status: string; created_by: string | null; invoice_id: string | null; at: string;
+export type Course = { /** ใช้ก่อนบันทึกในระบบ ตามเลขใน Google Sheet */ from_sheet?: number | null; id: string; name: string; total: number; used: number; price: number; status: string; created_by: string | null; invoice_id: string | null; at: string;
   /** อายุคอร์ส (lib/physio CourseLife) */
   expires_on?: string | null; life?: number | null;
+  /** คอร์สยกมา: ใช้ไปกี่ครั้งก่อนเข้าระบบ · null = คอร์สปกติ */
+  carry?: number | null;
   /** ผู้รับผิดชอบ (ทีมฟื้นฟู)และแผนรายสัปดาห์ (จ่ายเคสที่เมนูตารางทีมฟื้นฟู) */
   therapist_id?: string | null; therapist_name?: string | null; plan_days?: number[] | null; plan_time?: string | null; plan_minutes?: number | null; plan_dates?: string[] | null; paid?: boolean;
   /** เลขที่ใบแจ้งหนี้ของคอร์ส · inv_cut = ยกเลิกคอร์สจากการ์ดได้แบบไหน (void ยกเลิกทั้งใบ · line เอาบรรทัดคอร์สออก ยอดใบเหลือ inv_after) · inv_why = ทำให้อัตโนมัติไม่ได้เพราะอะไร */

@@ -121,6 +121,8 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
     job(() => q(`SELECT c.contract_no AS no, c.resident_name AS name,
         EXISTS (SELECT 1 FROM invoices i WHERE i.contract_no = c.contract_no AND i.status <> 'ยกเลิก') AS billed
       FROM contracts c WHERE c.status = 'รอชำระเงินมัดจำ' ${w("c.branch_name")} ORDER BY c.created_at LIMIT 20`), (v) => { out.deposit = v; });
+    // มีชื่อในทะเบียนแล้วแต่ยังไม่ได้เปิดสัญญา (เพิ่มจากตารางทีมฟื้นฟู · เมนูรอเปิดสัญญา)
+    job(() => q(`SELECT full_name AS name FROM residents WHERE status LIKE 'รอเปิดสัญญา%' ${w("branch_name")} ORDER BY room, full_name LIMIT 200`), (v) => { out.waitContract = v; });
   }
   if (stock) {
     // เกณฑ์เดียวกับแอปจัดยา: เหลือไม่พอ 2 วัน (ยาขวด/ยาทาเหลือ 1) · ไม่นับยาที่งดหรือผู้ที่ย้ายออกแล้ว
@@ -136,7 +138,7 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
   if (rooms) {
     // ผู้รับบริการที่ยังพักอยู่ (ไม่ใช่ย้ายออก) แต่ยังไม่ได้ระบุห้อง · เกณฑ์เดียวกับทะเบียนผู้รับบริการ
     //  ไม่นับคนที่จองห้องไว้แล้ว (สัญญารอชำระมัดจำที่เลือกห้องแล้ว) เพราะอยู่ในเรื่อง "รอชำระมัดจำ"
-    job(() => q(`SELECT r.full_name AS name FROM residents r WHERE coalesce(r.status, '') NOT LIKE 'ย้ายออก%' AND (r.room IS NULL OR trim(r.room) IN ('', '-')) ${w("r.branch_name")}
+    job(() => q(`SELECT r.full_name AS name FROM residents r WHERE coalesce(r.status, '') NOT LIKE 'ย้ายออก%' AND coalesce(r.status, '') !~ '^(รอเปิดสัญญา|OPD)' AND (r.room IS NULL OR trim(r.room) IN ('', '-')) ${w("r.branch_name")}
         AND NOT EXISTS (SELECT 1 FROM contracts c WHERE c.resident_name = r.full_name AND c.branch_name = r.branch_name AND c.status = 'รอชำระเงินมัดจำ' AND coalesce(trim(c.room), '') NOT IN ('', '-'))
       ORDER BY r.full_name LIMIT 100`), (v) => { out.noRoom = v; });
   }

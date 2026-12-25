@@ -1,0 +1,111 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Field, Modal } from "../ui";
+import { ResidentPicker } from "../SearchSelect";
+import { useSession } from "@/lib/session";
+import { discOf, type SessionUser } from "@/lib/roles";
+import { courseMinutes, whoOn, type PhysioBlock, type PhysioCase, type PhysioVisit, type Therapist } from "@/lib/physio";
+import { sheetNo } from "@/lib/rehabSheet";
+import PhysioRecordModal, { type RecordTarget } from "./PhysioRecord";
+
+const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+type Who = Pick<SessionUser, "id" | "role"> | null | undefined;
+/** บันทึกแทนคนในตาราง: ชื่อขึ้นบนฟอร์ม · ผู้จัดการสาขา/ผู้บริหารบันทึก = เก็บคนที่ทำจริงและสาขาวิชาตามคนในตาราง */
+const forWho = (me: Who, id: string | null | undefined, name: string | null | undefined, staff: Therapist[]): Pick<RecordTarget, "forName" | "forId" | "disc"> => {
+  if (!id || id === me?.id) return {};
+  const boss = me?.role === "Global Admin" || me?.role === "Branch Admin";
+  return { forName: name ?? null, ...(boss ? { forId: id, disc: discOf(staff.find((t) => t.id === id)?.role) } : {}) };
+};
+const unsure = (used: number) => `ระบบจะนับครั้งนี้เป็นครั้งที่ ${used + 1} · ถ้าไม่ตรง แจ้งหัวหน้าทีมฟื้นฟูก่อนบันทึก`;
+/** นัดที่รู้คอร์สแล้ว → ฟอร์มบันทึกของวันนี้ (v = เช็คอินค้างไว้ · b = นัดที่ nth ของวันในคอร์สเดียวกัน) */
+export const caseTarget = (c: PhysioCase, today: string, me: Who, staff: Therapist[], v?: PhysioVisit, b?: PhysioBlock): RecordTarget => {
+  const w = b ? { id: b.therapist_id, name: b.therapist_name } : whoOn(c, today);
+  return {
+    courseId: c.id, courseName: c.name, used: c.used, total: c.total, residentName: c.resident_name, hn: c.hn, room: c.room,
+    ...(v ? { visit: v } : { direct: { minutes: b && b.s != null && b.e != null ? b.e - b.s : c.plan_slots?.dur?.[today] ?? c.plan_minutes ?? courseMinutes(c) ?? 60, ...(b ? { nth: (b.ap?.did ?? 0) + 1 } : {}) } }),
+    last: { cc: c.recent[0]?.cc, dx: c.recent[0]?.dx, pain: c.recent[0]?.pain, mobility: c.recent[0]?.mobility },
+    ...(c.sheet_unsure ? { notes: [`${c.sheet_unsure} · ${unsure(c.used)}`] } : {}),
+    ...forWho(me, w?.id, w?.name, staff),
+  };
+};
+
+type Pick1 = { id: string; name: string; room: string | null };
+type Course1 = { id: string; name: string; used: number; total: number; fit?: boolean };
+type Check = { need: "person"; near: Pick1[]; canNew: boolean } | { need: "course"; options: Course1[]; units: string[] | null; own: Omit<Course1, "id"> | null }
+  | { need: null; nocourse: string; resident: { id: string | null; name: string; room: string | null; fresh: boolean; wait: boolean }; course: { id: string | null; name: string; used: number; total: number; warn: string } | null };
+
+/**
+ * แตะช่องสีฟ้าในตาราง (นัดจากชีตที่ยังไม่ผูกคอร์ส) = เปิดแบบบันทึกทันที (25 ธ.ค. 2569)
+ *  ระบบถามก่อนเฉพาะที่ไม่รู้จริง: ชื่อคล้ายกับคนในทะเบียน หรือมีหลายคอร์ส · ชื่อ/คอร์สที่ต้องเพิ่ม เพิ่มตอนกดบันทึกเท่านั้น (ปิดฟอร์ม = ไม่มีอะไรเปลี่ยน) · ไม่แก้อะไรในชีต
+ */
+export default function PhysioTap({ b, today, cases, therapists, testMode, onClose, onSaved }: {
+  b: PhysioBlock | null; today: string; cases: PhysioCase[]; therapists: Therapist[]; testMode?: boolean; onClose: () => void; onSaved: () => void;
+}) {
+  const { user } = useSession();
+  const [sel, setSel] = useState<{ residentId?: string; newPerson?: boolean; courseId?: string }>({});
+  const [x, setX] = useState<Check | null>(null);
+  const [err, setErr] = useState("");
+  const [form, setForm] = useState<RecordTarget | null>(null);
+  const [more, setMore] = useState(false);
+  const a = b?.ap, can = !!b && !!a && b.date === today && !b.done;
+  useEffect(() => { setSel({}); setMore(false); }, [b]);
+  useEffect(() => {
+    setX(null); setErr(""); setForm(null);
+    if (!b || !a || !can) return;
+    if (a.nth && a.course) {
+      const c = cases.find((k) => k.id === a.course);
+      if (c) setForm(caseTarget(c, today, user, therapists, undefined, b)); else setErr("ยังเปิดบันทึกไม่ได้ · ปิดแล้วโหลดตารางใหม่");
+      return;
+    }
+    let live = true;
+    const at = { branch: b.branch, date: b.date, cell: a.cell, name: a.name, ...sel };
+    fetch("/api/rehab-sheet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "link", check: true, ...at }) })
+      .then(async (r) => { const d = await r.json().catch(() => null); if (!r.ok || !d) throw new Error(d?.error || "เปิดแบบบันทึกไม่สำเร็จ"); return d as Check; })
+      .then((d) => {
+        if (!live) return;
+        if (d.need) return setX(d);
+        const c = d.course, r = d.resident, n = sheetNo(a.no);
+        setForm({
+          courseId: c?.id ?? "", courseName: c?.name ?? "", used: c?.used ?? 0, total: c?.total ?? 0, residentName: r.name, room: r.room, direct: { minutes: b.s != null && b.e != null ? b.e - b.s : 60 },
+          sheet: at, nocourse: !c, ...forWho(user, b.therapist_id, b.therapist_name, therapists),
+          notes: [
+            r.fresh ? "ชื่อนี้ยังไม่มีในทะเบียน · กดบันทึกแล้วระบบเพิ่มชื่อเป็น รอเปิดสัญญา ให้แคชเชียร์เปิดต่อ" : r.wait ? "ยังไม่ได้เปิดสัญญา · บันทึกได้เลย แล้วแจ้งแคชเชียร์เปิดสัญญา" : "",
+            !c ? `${d.nocourse}${n && a.total ? ` (ในชีต ${n}/${a.total})` : ""} · บันทึกได้ แต่ยังไม่ตัดครั้ง ระบบส่งให้แคชเชียร์กำหนดราคา` : !c.id ? `เพิ่มคอร์ส ${c.name} ให้ตอนกดบันทึก · นับต่อจากในชีต ใช้ไปแล้ว ${c.used} ครั้ง` : c.warn ? `${c.warn} · ${unsure(c.used)}` : "",
+          ].filter(Boolean),
+        });
+      }).catch((e) => { if (live) setErr(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [b, sel]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!b || !a) return null;
+  if (form) return <PhysioRecordModal target={form} testMode={testMode} onClose={onClose} onSaved={onSaved} />;
+
+  const n = sheetNo(a.no);
+  return (
+    <Modal open title={`${a.room} ${a.name}`} onClose={onClose} footer={<button type="button" className="btn-soft" onClick={onClose}>ปิด</button>}>
+      <div className="form-grid">
+        <dl className="pk-kv md:col-span-2">
+          <dt>เวลานัด</dt><dd>{b.s == null || b.e == null ? "-" : `${hm(b.s)}–${hm(b.e)} น.`}{b.therapist_name ? ` · ${b.therapist_id === user?.id ? "คุณ" : b.therapist_name}` : ""}</dd>
+          <dt>ครั้งที่ในชีต</dt><dd>{a.no ? `${a.no}${a.total ? ` จาก ${a.total}${n && n <= a.total ? ` · ทำแล้วจะเหลือ ${a.total - n}` : ""}` : ""}` : "ไม่ได้เขียน"}</dd>
+          {a.place && <><dt>ทำที่</dt><dd>{a.place}</dd></>}
+        </dl>
+        {!can ? <p className="md:col-span-2 ws-note">{b.done ? "บันทึกแล้ว ✓" : b.date > today ? "บันทึกได้ในวันนัด" : "นัดนี้ผ่านไปแล้ว · บันทึกได้เฉพาะนัดของวันนี้"}</p>
+          : err ? <p className="md:col-span-2 pl-warn" role="alert">{err}</p>
+          : !x ? <p className="md:col-span-2 pk-empty" role="status">กำลังเปิดแบบบันทึก…</p>
+          : x.need === "person" ? <>
+            <Field label={x.near.length ? "มีชื่อคล้ายกันในทะเบียน · คนนี้คือใคร" : "เลือกผู้รับบริการ"} className="md:col-span-2">
+              <div className="pl-pick">
+                {x.near.map((r) => <button key={r.id} type="button" onClick={() => setSel({ residentId: r.id })}><b>{r.name}</b><small>{r.room ? `ห้อง ${r.room}${r.room.replace(/\s/g, "") === a.room.replace(/\s/g, "") ? " · ห้องเดียวกับในชีต" : ""}` : "ยังไม่มีห้อง"}</small></button>)}
+                {x.canNew && <button type="button" onClick={() => setSel({ newPerson: true })}><b>คนใหม่ ยังไม่มีในทะเบียน</b><small>เพิ่ม {a.name} เป็น รอเปิดสัญญา ตอนกดบันทึก</small></button>}
+              </div>
+            </Field>
+            {more || !x.near.length ? <Field label={x.near.length ? "ค้นหาคนอื่น" : "ค้นหาในทะเบียน"} className="md:col-span-2"><ResidentPicker by="id" value="" onChange={(v) => { if (v) setSel({ residentId: v }); }} /></Field>
+              : <button type="button" className="pk-again md:col-span-2" onClick={() => setMore(true)}>ไม่ใช่คนเหล่านี้? ค้นหาในทะเบียน</button>}
+          </> : x.need === "course" ? <Field label={`${x.units ? `${x.units.join("+")} ` : ""}ใช้คอร์สไหน (เลือกครั้งเดียว ครั้งต่อไประบบจำให้)`} className="md:col-span-2">
+            <div className="pl-pick">{x.options.map((c) => <button key={c.id} type="button" onClick={() => setSel({ ...sel, courseId: c.id })}><b>{c.name}</b><small>ครั้งนี้เป็นครั้งที่ {c.used + 1}/{c.total}{n && a.total === c.total && c.used + 1 === n ? " ตามชีต" : ""} · ทำแล้วเหลือ {c.total - c.used - 1}{c.fit ? ` · ตรงกับหน่วย ${b.ap?.unit ?? ""}` : ""}</small></button>)}
+              {x.own && <button type="button" onClick={() => setSel({ ...sel, courseId: "new" })}><b>แยกเป็นคอร์สของ {x.units?.join("+")}</b><small>ยังไม่มีคอร์สนี้ในระบบ · ครั้งนี้เป็นครั้งที่ {x.own.used + 1}/{x.own.total} ตามชีต</small></button>}</div>
+            {x.units && <p className="pk-meta">ชีตนับครั้งของคนนี้แยกเป็นหลายชุด ชุดอื่นใช้คอร์สของตัวเอง</p>}
+          </Field> : null}
+      </div>
+    </Modal>
+  );
+}

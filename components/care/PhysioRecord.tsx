@@ -6,7 +6,7 @@ import PhotoPicker from "../PhotoPicker";
 import PickList from "../PickList";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
-import { DISC_TH, discOf, toDisc } from "@/lib/roles";
+import { DISC_TH, discOf, toDisc, type Disc } from "@/lib/roles";
 import { stampPhoto } from "@/lib/roster";
 import PhysioExam from "./PhysioExam";
 import { cleanExam, EXAM_FORMS, examFilled, examForm, examOther, examText, type Exam } from "@/lib/physioExam";
@@ -17,12 +17,15 @@ export type RecordTarget = {
   courseId: string; courseName: string; used: number; total: number; residentName: string; hn?: string | null; room?: string | null;
   /** ค่าจากครั้งก่อน (ดึงมาเป็นค่าเริ่มต้น) */
   last?: { cc?: string | null; dx?: string | null; pain?: string | null; mobility?: string | null };
-  /** เช็คอินแล้ว (KinApp) = บังคับรูปงาน · นาทีนับจากเช็คอิน */
+  /** เช็คอินแล้ว (KinApp) = แนบรูปงานได้ · นาทีนับจากเช็คอิน */
   visit?: PhysioVisit;
-  /** นักบำบัดบันทึกได้เลยโดยไม่เช็คอิน = บังคับรูปงาน + กรอกนาทีที่ทำ (เติมตามแผนให้) · ไม่มีทั้ง visit และ direct = บันทึกจากระบบจัดการ ไม่มีส่วนรูป */
-  direct?: { minutes: number };
+  /** นักบำบัดบันทึกได้เลยโดยไม่เช็คอิน = แนบรูปงานได้ (ไม่บังคับ) + กรอกนาทีที่ทำ (เติมตามแผนให้) · ไม่มีทั้ง visit และ direct = บันทึกจากระบบจัดการ ไม่มีส่วนรูป */
+  direct?: { minutes: number; /** ครั้งที่เท่าไรของวันนี้ในคอร์สเดียวกัน (ชีตลงไว้ 2 นัด เช่น PT และ OT) */ nth?: number };
   /** บันทึกแทนนักบำบัดคนนี้ */
-  forName?: string | null;
+  forName?: string | null; /** รหัสและสาขาวิชาของคนนั้น (ผู้จัดการสาขา/ผู้บริหารบันทึกแทน) */ forId?: string; disc?: Disc;
+  /** นัดจาก Google Sheet ที่ยังไม่ผูกคอร์ส: ผูกชื่อ/คอร์สตอนกดบันทึก แล้วตัดคอร์สต่อ · nocourse = ยังไม่มีคอร์ส บันทึกโดยไม่ตัดครั้ง */
+  sheet?: { branch?: string; date: string; cell?: string; name: string; residentId?: string; newPerson?: boolean; courseId?: string }; nocourse?: boolean;
+  /** ข้อความที่ต้องรู้ก่อนบันทึก */ notes?: string[];
   /** แก้ไขบันทึกเดิม (ภายใน 7 วัน) · ไม่ตัดคอร์สเพิ่ม ไม่เปลี่ยนรูป */
   edit?: PhysioHistory;
   /** บันทึกครั้งใหม่ โดยเติมค่าจากบันทึกนี้ไว้ก่อน (ปุ่ม คัดลอก) · ยังไม่บันทึกจนกดบันทึกเอง */
@@ -100,7 +103,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   const [pick, setPick] = useState("");
   useEffect(() => {
     setPast([]); setPick("");
-    if (!target || target.edit || target.copy) return;
+    if (!target?.courseId || target.edit || target.copy) return;
     let live = true;
     fetch(`/api/clinic?op=physio_history&course=${encodeURIComponent(target.courseId)}&resident=1`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { items: [] })).then((d) => { if (live) { const l = ((d.items ?? []) as PhysioHistory[]).filter((h) => h.cc || h.pe || examFilled(h.exam) || h.dx || h.ix || h.goal || h.plan); setPast(l); setPick(l[0]?.id ?? ""); } }).catch(() => {});
@@ -127,10 +130,10 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     setF({ photos: [], vit: {}, exam: {}, cc: target.last?.cc ?? "", pe: "", dx: target.last?.dx ?? "", ix: "", goal: "", plan: "", showVit: true, showTx: true, minutes: target.direct ? String(target.direct.minutes) : "", ...nowParts() });
   }, [target]);
   if (!target || !f) return null;
-  const t = target, ed = t.edit, direct = !ed && !t.visit && !!t.direct, needPhoto = (!!t.visit || direct) && !ed, left = ed ? editLeft(ed) : null;
+  const t = target, ed = t.edit, direct = !ed && !t.visit && !!t.direct, photoStep = (!!t.visit || direct) && !ed, left = ed ? editLeft(ed) : null;
   const set = (p: Partial<F>) => setF({ ...f, ...p });
   // สาขาวิชาของบันทึก: แก้ไข = ตามบันทึกเดิม · ใหม่ = ตามตำแหน่งคนที่เข้าระบบ (นักกิจกรรมบำบัด = OT · คนอื่น = PT)
-  const disc = ed ? toDisc(ed.disc) : discOf(user?.role);
+  const disc = ed ? toDisc(ed.disc) : t.disc ?? discOf(user?.role);
   const stamp = (u: string) => stampFor(u, DISC_TH[disc], t.residentName, t.room, user?.name ?? "");
   const vitals = (): Vitals => {
     const o: Vitals = {};
@@ -145,7 +148,7 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
   const tv = full ? f : { ...f, cc: "", dx: "", ix: "", goal: "", plan: "" };
   const txDone = [tv.cc, tv.pe, tv.dx, tv.ix, tv.goal, tv.plan].some((x) => x.trim()) || !!exam;
   const when = `${f.date} ${f.time}`;
-  const miss = [needPhoto && !f.photos.length && "รูปงาน", !txDone && (full ? "บันทึกการตรวจรักษา" : "Objective"), direct && !(Number(f.minutes) >= 1 && Number(f.minutes) <= 300) && "ระยะเวลาที่ทำ (1–300 นาที)"].filter(Boolean) as string[];
+  const miss = [!txDone && (full ? "บันทึกการตรวจรักษา" : "Objective"), direct && !(Number(f.minutes) >= 1 && Number(f.minutes) <= 300) && "ระยะเวลาที่ทำ (1–300 นาที)"].filter(Boolean) as string[];
 
   const send = async () => {
     const v = vitals();
@@ -166,16 +169,24 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
       setBusy("ok");
       return void setTimeout(() => { setBusy(null); onSaved({ used: t.used, total: t.total }); }, SAVED_MS);
     }
-    const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-      op: "course_use", courseId: t.courseId, ...(t.visit ? { visitId: t.visit.id, photos: f.photos } : direct ? { direct: true, photos: f.photos } : {}), body,
+    // นัดจากชีต: ผูกชื่อและคอร์สก่อน (ผูกแล้วกดซ้ำได้ ไม่เพิ่มซ้ำ) · สิ่งที่ผูกได้ไม่ตรงกับที่แสดงบนฟอร์ม = ไม่บันทึก
+    let courseId = t.courseId, residentId = "";
+    if (t.sheet) {
+      const lr = await fetch("/api/rehab-sheet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "link", record: true, ...t.sheet }) }).catch(() => null), l = await lr?.json().catch(() => null);
+      const why = !lr?.ok ? l?.error || "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง" : !l.course !== !!t.nocourse || (courseId && l.course?.id !== courseId) ? "ข้อมูลคอร์สเพิ่งเปลี่ยน · ปิดแล้วกดนัดนี้ใหม่" : "";
+      if (why) { setBusy(null); return toast({ ...fromText(why), type: "warn" }); }
+      courseId = l.course?.id ?? ""; residentId = l.resident.id;
+    }
+    const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t.nocourse ? { op: "physio_free", residentId, cell: t.sheet?.cell, name: t.sheet?.name, forId: t.forId, photos: f.photos, body, data: { ...tx, minutes: Number(f.minutes) } } : {
+      op: "course_use", courseId, forId: t.forId, ...(t.visit ? { visitId: t.visit.id, photos: f.photos } : direct ? { direct: true, ...(t.direct?.nth ? { nth: t.direct.nth } : {}), photos: f.photos } : {}), body,
       data: { ...tx, minutes: t.visit ? since(t.visit.iso) || null : direct ? Number(f.minutes) : null },
     }) });
     const x = await r.json().catch(() => ({}));
     if (!r.ok) { setBusy(null); return toast({ ...fromText(x.error || "บันทึกไม่สำเร็จ"), type: "warn" }); }
     // ปุ่มเขียว "บันทึกแล้ว" สั้น ๆ แล้วปิด · แจ้งเตือนยังบอกจำนวนครั้งที่เหลือของคอร์ส
     setBusy("ok");
-    toast(`บันทึก${t.residentName} ครั้งที่ ${x.used}/${x.total} แล้ว${x.an ? ` · เลขที่ ${x.an}` : ""}${x.total - x.used <= 2 ? ` · เหลือ ${x.total - x.used} ครั้ง แจ้งญาติ/ฝ่ายขาย` : ""}`);
-    setTimeout(() => { setBusy(null); onSaved(x); }, SAVED_MS);
+    toast(t.nocourse ? `บันทึก${t.residentName}แล้ว${x.an ? ` · เลขที่ ${x.an}` : ""} · ยังไม่มีคอร์ส ส่งให้แคชเชียร์แล้ว` : `บันทึก${t.residentName} ครั้งที่ ${x.used}/${x.total} แล้ว${x.an ? ` · เลขที่ ${x.an}` : ""}${x.total - x.used <= 2 ? ` · เหลือ ${x.total - x.used} ครั้ง แจ้งญาติ/ฝ่ายขาย` : ""}`);
+    setTimeout(() => { setBusy(null); onSaved({ used: x.used ?? 0, total: x.total ?? 0 }); }, SAVED_MS);
   };
   const save = () => {
     if (miss.length) return toast(`กรุณากรอก${miss.join("และ")}`);
@@ -209,12 +220,13 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
     <Modal open wide={full} title={`${ed ? "แก้ไขบันทึกการฟื้นฟู" : "บันทึกการฟื้นฟู"} · ${t.residentName || t.courseName}`} onClose={onClose}
       footer={<>{miss.length > 0 && <span className="pk-miss">ยังขาด: {miss.join(" · ")}</span>}
         <button className="btn-soft" onClick={onClose}>ยกเลิก</button>
-        <SaveButton state={busy} disabled={miss.length > 0 || (!!ed && !left?.open)} onClick={save}>{ed ? "บันทึกการแก้ไข" : "บันทึก · ตัดคอร์ส 1 ครั้ง"}</SaveButton></>}>
+        <SaveButton state={busy} disabled={miss.length > 0 || (!!ed && !left?.open)} onClick={save}>{ed ? "บันทึกการแก้ไข" : t.nocourse ? "บันทึก · ยังไม่ตัดคอร์ส" : "บันทึก · ตัดคอร์ส 1 ครั้ง"}</SaveButton></>}>
       <div className="pk-form pk-rec">
         {ed ? <>
           <p className="pk-who-line"><b>{ed.title ?? t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`}>{DISC_TH[disc]}</i> · บันทึกเมื่อ {ed.at}{ed.author ? ` โดย ${ed.author}` : ""}</p>
           <p className="pk-editwarn is-box">{left?.open ? `แก้ไขได้อีก ${left.days} วัน (ถึง ${left.until}) · ` : ""}แก้ไขได้ภายใน {EDIT_DAYS} วันหลังบันทึกเท่านั้น · ทุกการแก้ไขเก็บค่าก่อน-หลังไว้ในบันทึกการใช้งาน · จำนวนครั้งและรูปไม่เปลี่ยน</p>
-        </> : <p className="pk-who-line"><b>{t.residentName || t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`} title="ขึ้นตามตำแหน่งของคนที่เข้าระบบ">{DISC_TH[disc]}</i>{t.hn ? ` · ${t.hn}` : ""} · ครั้งที่ {t.used + 1}/{t.total}{t.visit ? ` · เช็คอิน ${t.visit.at} น.` : ""}{t.forName ? ` · บันทึกแทน ${t.forName}` : ""}</p>}
+        </> : <p className="pk-who-line"><b>{t.residentName || t.courseName}</b> <i className={`ps-disc is-${disc.toLowerCase()}`} title="ขึ้นตามตำแหน่งของคนที่เข้าระบบ">{DISC_TH[disc]}</i>{t.hn ? ` · ${t.hn}` : ""} · {t.nocourse ? "ยังไม่มีคอร์ส" : `ครั้งที่ ${t.used + 1}/${t.total}`}{t.visit ? ` · เช็คอิน ${t.visit.at} น.` : ""}{t.forName ? ` · บันทึกแทน ${t.forName}` : ""}</p>}
+        {!ed && t.notes?.map((x) => <p key={x} className="pk-unsure" role="status">{x}</p>)}
         {t.copy && !ed && <p className="pk-copied"><b>คัดลอกจากบันทึก {t.copy.at.slice(0, 16)}{t.copy.author ? ` · ${t.copy.author}` : ""}</b> ยังไม่บันทึก · ตรวจแก้ให้ตรงกับวันนี้ แล้วกด บันทึก เอง · สัญญาณชีพวัดใหม่</p>}
 
         {/* 2 ช่องเลือกอยู่บนสุดเสมอ: แบบตรวจร่างกาย · คัดลอกจากวันอื่น */}
@@ -271,8 +283,8 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
           </>}
         </section></>}
 
-        {needPhoto && <section className="pk-step">
-          <h4>{step(full ? 3 : 1, f.photos.length > 0)}แนบรูปภาพ<small>{f.photos.length}/{MAX_PHOTOS} · อย่างน้อย 1 รูป</small></h4>
+        {photoStep && <section className="pk-step">
+          <h4>{step(full ? 3 : 1, f.photos.length > 0)}แนบรูปภาพ<small>{f.photos.length}/{MAX_PHOTOS} · ไม่มีรูปก็บันทึกได้</small></h4>
           {f.photos.length > 0 && <div className="pk-photos">{f.photos.map((ph, i) => (
             <span key={i}><img src={ph} alt={`รูปงาน ${i + 1}`} /><button type="button" aria-label={`ลบรูปที่ ${i + 1}`} onClick={() => set({ photos: f.photos.filter((_, k) => k !== i) })}>×</button></span>
           ))}</div>}

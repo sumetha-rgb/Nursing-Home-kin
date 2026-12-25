@@ -291,7 +291,7 @@ export async function GET(req: NextRequest) {
         const rows = await sql(
           `SELECT r.full_name AS name, r.room, r.branch_name AS branch, a.data->>'braden' AS braden, a.data->>'mobility' AS mobility
            FROM residents r JOIN resident_admissions a ON a.resident_id = r.id
-           WHERE coalesce(r.status, '') NOT LIKE 'ย้ายออก%' AND coalesce(r.status, '') NOT LIKE 'มัดจำ%'
+           WHERE coalesce(r.status, '') NOT LIKE 'ย้ายออก%' AND coalesce(r.status, '') NOT LIKE 'มัดจำ%' AND coalesce(r.status, '') !~ '^(รอเปิดสัญญา|OPD)'
              AND (a.data->>'mobility' = 'ติดเตียง' OR (a.data->>'braden' ~ '^[0-9]{1,2}$' AND (a.data->>'braden')::int < 13))
              ${scoped(me) ? "AND r.branch_name = $1" : ""} ORDER BY r.branch_name, r.room NULLS LAST, r.full_name`, scoped(me) ? [me.branch] : []);
         return NextResponse.json({ items: rows });

@@ -8,7 +8,7 @@ import { shiftCfgs } from "@/lib/shiftsServer";
 /** branch = สาขา (null = ทุกสาขา) · id / name = คนเดียว */
 export async function vitalDueRows(q: { branch?: string | null; id?: string | null; name?: string | null }): Promise<VitalDueRow[]> {
   const p: string[] = [];
-  const where = [`coalesce(status, '') NOT LIKE 'ย้ายออก%'`, `coalesce(status, '') NOT LIKE 'มัดจำ%'`];
+  const where = [`coalesce(status, '') NOT LIKE 'ย้ายออก%'`, `coalesce(status, '') NOT LIKE 'มัดจำ%'`, `coalesce(status, '') !~ '^(รอเปิดสัญญา|OPD)'`];
   if (q.branch) { p.push(q.branch); where.push(`branch_name = $${p.length}`); }
   if (q.id) { p.push(q.id); where.push(`id = $${p.length}`); } else if (q.name) { p.push(q.name); where.push(`full_name = $${p.length}`); }
   // regex ไม่ใช้ backslash (กันปัญหา escape) · "BP 120/80" "PR: 76" · "52 กก. / 148 ซม."

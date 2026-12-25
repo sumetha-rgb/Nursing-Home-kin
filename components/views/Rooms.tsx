@@ -19,7 +19,7 @@ import { useApp } from "@/lib/app";
 import { contractHandoff } from "@/lib/handoff";
 import { useSession } from "@/lib/session";
 import { can } from "@/lib/perms";
-import { findRoom, freeBed, groupByFloor, RoomInfo, roomInfos, roomKey, roomLabel, roomProblem, ROOM_STATUSES, staying, withRoom } from "@/lib/rooms";
+import { findRoom, freeBed, groupByFloor, RoomInfo, roomInfos, roomKey, roomLabel, roomProblem, ROOM_STATUSES, inBed, withRoom } from "@/lib/rooms";
 import { Modal, PageHeader, Section, Select, StatFilter, StatusBadge, Tabs } from "../ui";
 import PickList from "../PickList";
 import { SearchSelect } from "../SearchSelect";
@@ -77,7 +77,7 @@ export function Rooms() {
   const inBranch = (b: string) => !branch || b === branch;
   const list = all.filter((r) => inBranch(r.branch));
   const open = list.filter((r) => !r.closed);
-  const people = res.rows.map((r, i) => ({ r, i })).filter(({ r }) => staying(r[5] ?? "") && inBranch(r[3]));
+  const people = res.rows.map((r, i) => ({ r, i })).filter(({ r }) => inBed(r[5] ?? "") && inBranch(r[3]));
   const noRoom = people.filter(({ r }) => !findRoom(all, r[3], r[2]));
   const full = open.filter((r) => r.full);
   const con = useCrud("contracts", CONTRACTS);
@@ -193,7 +193,7 @@ export function Rooms() {
     </RoomCard>
   );
 
-  const candidates = assign ? res.rows.map((r, i) => ({ r, i })).filter(({ r }) => staying(r[5] ?? "") && r[3] === assign.room.branch) : [];
+  const candidates = assign ? res.rows.map((r, i) => ({ r, i })).filter(({ r }) => inBed(r[5] ?? "") && r[3] === assign.room.branch) : [];
   const picked = who !== "" ? res.rows[Number(who)] : undefined;
   const bedChoices = assign ? assign.room.beds.filter((b) => !b.who || b.who === picked?.[0]) : [];
   const placing = place !== null ? res.rows[place] : null;

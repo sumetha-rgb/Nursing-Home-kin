@@ -16,6 +16,7 @@ import PhysioRecordModal, { RecordTarget } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
 import RehabEval from "./RehabEval";
 import PhysioCloseCourse, { CloseTarget } from "./PhysioCloseCourse";
+import PhysioCarry, { type CarryTarget } from "./PhysioCarry";
 import { courseOpt, fillFromCourse, physioCourses } from "@/lib/priceList";
 import PickList from "../PickList";
 import { usePriceList } from "@/lib/usePrices";
@@ -498,7 +499,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   const payText = (k: { price: number; invoice_id: string | null; paid?: boolean }) => (!k.price ? "" : !k.invoice_id ? "แคชเชียร์ยังไม่ได้ออกใบแจ้งหนี้" : k.paid ? "ชำระแล้ว" : "ออกใบแจ้งหนี้แล้ว · รอชำระ");
   /** ฟอร์มบันทึกเดียวกับ KinApp (สัญญาณชีพ · บันทึกการตรวจรักษา · ผลการทำ) · บันทึกจากระบบจัดการไม่บังคับรูป */
   const [recT, setRecT] = useState<RecordTarget | null>(null);
-  /** นักบำบัด: บันทึกได้เลย ไม่ต้องเช็คอิน (แนบรูปงาน + นาทีที่ทำ) · ผู้จัดการ = ฟอร์มแบบเดิม ไม่มีรูป */
+  /** นักบำบัด: บันทึกได้เลย ไม่ต้องเช็คอิน (แนบรูปงานได้ ไม่บังคับ + นาทีที่ทำ) · ผู้จัดการ = ฟอร์มแบบเดิม ไม่มีรูป */
   const directOf = (id: string) => { const k = c.courses.find((x) => x.id === id); return isTherapist(user?.role) ? { direct: { minutes: k?.plan_minutes ?? courseMinutes(k ?? {}) ?? 60 } } : {}; };
   /** คัดลอกบันทึกเดิมเป็นครั้งใหม่ (ยังไม่บันทึก): คอร์สเดิมถ้ายังเหลือครั้ง · หมดแล้ว = คอร์สอื่นที่ยังเหลือ */
   const copyRec = (h: PhysioHistory) => {
@@ -527,6 +528,9 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
     catch (e) { toast((e as Error).message); setExtT((x) => (x ? { ...x, busy: false } : x)); }
   };
   /** ปิดคอร์สที่ใช้ไปแล้วแต่ไม่ทำต่อ (ผู้จัดการสาขา/ผู้บริหาร) */
+  /** คอร์สยกมา: ผู้จัดการสาขา ผู้บริหาร แคชเชียร์ และผู้จัดตารางทีมฟื้นฟู · แก้/ลบได้จนกว่าจะบันทึกครั้งแรก */
+  const canCarry = boss || canAssign;
+  const [carryT, setCarryT] = useState<CarryTarget | null>(null);
   const [closeT, setCloseT] = useState<CloseTarget | null>(null);
   /** ยกเลิกคอร์สที่ออกใบแล้วแต่ยังไม่ใช้ พร้อมยกเลิกใบ (ไม่คิดเงิน) · ผู้มีสิทธิ์ยกเลิกใบแจ้งหนี้ */
   const canVoid = can(user, "invoices.void");
@@ -578,24 +582,25 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gold-600">ใช้คอร์สทีละครั้งพร้อมบันทึก Progress note · เหลือ 2 ครั้งระบบเตือนให้แจ้งญาติต่อคอร์ส</p>
         <div className="flex flex-wrap gap-2">
+          {canCarry && <button type="button" className="btn-soft !py-2" title="คอร์สที่ซื้อและทำไปบ้างแล้วก่อนใช้ระบบ" onClick={() => setCarryT({ residentId: id, residentName: name })}><Icon name="plus" className="h-4 w-4" /> คอร์สยกมา</button>}
           {canSell && <button className="btn-primary !py-2" onClick={() => setBuy({ name: "กายภาพบำบัด (ครั้งละ 60 นาที)", total: "10", price: "", free: false, why: "" })}><Icon name="plus" className="h-4 w-4" /> ซื้อคอร์ส</button>}
         </div>
       </div>
       {free > 0 && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">ทีมฟื้นฟูทำไปแล้ว {free} ครั้งโดยยังไม่มีคอร์ส · แจ้งญาติเปิดคอร์ส · แคชเชียร์กำหนดราคาครั้งที่ทำไปแล้วตอนออกใบแจ้งหนี้</p>}
-      {!active && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{waiting ? "คอร์สทีมฟื้นฟูยังไม่ได้ออกใบแจ้งหนี้ · แจ้งแคชเชียร์ออกใบที่เมนูใบแจ้งหนี้และใบเสร็จก่อนจึงจะบันทึกการฟื้นฟูได้" : <>{c.courses.length ? "คอร์สทีมฟื้นฟูใช้ครบแล้ว" : "ยังไม่มีคอร์สทีมฟื้นฟู"} · ต้องซื้อคอร์สก่อนจึงจะบันทึกการฟื้นฟูได้{canSell ? " · กดปุ่ม ซื้อคอร์ส ด้านบน" : " · แจ้งผู้จัดการสาขาหรือฝ่ายขายให้เปิดคอร์สให้ก่อน"}</>}</p>}
+      {!active && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{waiting ? "คอร์สทีมฟื้นฟูยังไม่ได้ออกใบแจ้งหนี้ · แจ้งแคชเชียร์ออกใบที่เมนูใบแจ้งหนี้และใบเสร็จก่อนจึงจะบันทึกการฟื้นฟูได้" : <>{c.courses.length ? "คอร์สทีมฟื้นฟูใช้ครบแล้ว" : "ยังไม่มีคอร์สทีมฟื้นฟู"} · ต้องมีคอร์สก่อนจึงจะบันทึกการฟื้นฟูได้{canSell ? " · กดปุ่ม ซื้อคอร์ส ด้านบน" : " · แจ้งผู้จัดการสาขาหรือฝ่ายขายให้เปิดคอร์สให้ก่อน"}</>}</p>}
       <div className="grid gap-3 md:grid-cols-2">{c.courses.map((k) => {
         const cl = k.status === "ปิดคอร์ส" ? closedInfo(k.name) : null;
-        const left = k.total - k.used, all = cl ? cl.total : k.total || 1, dn = discN(k.id, k.used);
+        const left = k.total - k.used, all = cl ? cl.total : k.total || 1, old = (k.carry ?? 0) + (k.from_sheet ?? 0), dn = discN(k.id, k.used - old);
         const life = left > 0 && !cl ? courseLifeText(k) : null, expired = left > 0 && courseExpired(k);
         // แถบสองสี: PT + OT ตามบันทึกจริง · ครั้งที่ใช้ที่ไม่มีบันทึกในหน้านี้ (เกิน 300 รายการ) นับเป็น PT
         return (
           <section key={k.id} className="profile-box">
             <div className="flex items-start justify-between gap-3"><h4 className="!mb-0">{cl ? cl.base : k.name}</h4><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${k.status === "ปิดคอร์ส" ? "bg-red-50 text-red-800" : left <= 0 ? "bg-cream-200 text-gold-600" : expired ? "bg-red-50 text-red-800" : left <= 2 ? "bg-amber-50 text-amber-800" : "bg-emerald-50 text-emerald-800"}`}>{k.status === "ปิดคอร์ส" ? "ปิดคอร์สแล้ว" : left <= 0 ? "ครบแล้ว" : expired ? "หมดอายุ" : `เหลือ ${left} ครั้ง`}</span></div>
-            <p className="mt-1 text-xs text-gold-500">ซื้อเมื่อ {k.at} · โดย {k.created_by ?? "-"}{k.price ? ` · ${money(k.price)} บาท · ${payText(k)}` : ""}</p>
+            <p className="mt-1 text-xs text-gold-500">{k.carry != null ? <><b>คอร์สยกมา</b> · ใช้ไปก่อนเข้าระบบ {k.carry} ครั้ง · เพิ่มเมื่อ {k.at} · โดย {(k.created_by ?? "").replace(/^ยกมา \d+ · /, "") || "-"}</> : <>ซื้อเมื่อ {k.at} · โดย {k.created_by ?? "-"}</>}{k.price ? ` · ${money(k.price)} บาท · ${payText(k)}` : ""}</p>
             {life && <p className={`pc-life is-${life.tone}`}><Icon name="clock" className="h-3.5 w-3.5" />{life.text}
               {canExtend && k.expires_on && <button type="button" className="row-action" onClick={() => setExtT({ id: k.id, name: k.name, from: k.expires_on!, until: plusMonths(k.expires_on! < todayIso ? todayIso : k.expires_on!, 1), why: "" })}>ต่ออายุ</button>}</p>}
-            <div className="pc-use" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง${dn.map(([x, n]) => ` · ${DISC_TH[x]} ${n}`).join("")}`}>{dn.map(([x, n]) => <i key={x} className={`is-${x.toLowerCase()}`} style={{ width: `${Math.round((n / all) * 100)}%` }} />)}</div>
-            <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{all} ครั้ง{dn.length ? <> · {dn.map(([x, n]) => <span key={x} className={`pc-key is-${x.toLowerCase()}`} title={DISC_TH[x]}>{x} {n}</span>)}</> : null}{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
+            <div className="pc-use" role="img" aria-label={`ใช้ไป ${k.used} จาก ${all} ครั้ง${dn.map(([x, n]) => ` · ${DISC_TH[x]} ${n}`).join("")}`}>{!!old && <i className="is-carry" style={{ width: `${Math.round((old / all) * 100)}%` }} />}{dn.map(([x, n]) => <i key={x} className={`is-${x.toLowerCase()}`} style={{ width: `${Math.round((n / all) * 100)}%` }} />)}</div>
+            <p className="mt-1 text-xs text-gold-600">ใช้ไป {k.used}/{all} ครั้ง{old ? ` · ก่อนเข้าระบบ ${old}${k.carry == null ? " (ตามชีต)" : ""}` : ""}{dn.length ? <> · {dn.map(([x, n]) => <span key={x} className={`pc-key is-${x.toLowerCase()}`} title={DISC_TH[x]}>{x} {n}</span>)}</> : null}{cl ? ` · ยกเลิก ${cl.total - cl.used} ครั้งที่เหลือ` : ""}</p>
             {cl && <div className="pc-closed">
               <p><b>ปิดคอร์สแล้ว</b>{cl.by ? <> · โดย <b>{cl.by}</b></> : null}</p>
               {cl.when && <p>{cl.when}</p>}
@@ -610,12 +615,16 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
             {left > 0 && (expired ? <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">คอร์สหมดอายุแล้ว บันทึกการฟื้นฟูไม่ได้{canExtend ? " · กด ต่ออายุ ด้านบน" : " · แจ้งผู้จัดการสาขาให้ต่ออายุคอร์ส"}</p>
               : canRecord ? <button className="btn-soft mt-3 w-full !py-2" onClick={() => openRec(k)}>บันทึกการฟื้นฟู (ใช้ 1 ครั้ง)</button>
                 : <p className="mt-3 rounded-lg bg-cream-50 px-3 py-2 text-xs text-gold-600">บันทึกได้เฉพาะทีมฟื้นฟู (นักกายภาพบำบัด · นักกิจกรรมบำบัด){k.therapist_name ? ` · ผู้รับผิดชอบ ${k.therapist_name}` : ""}</p>)}
-            {canSell && k.used > 0 && left > 0 && <button type="button" className="row-action danger mt-2" onClick={() => setCloseT({ id: k.id, name: k.name, used: k.used, total: k.total, resident: name, billed: !!k.invoice_id,
+            {canCarry && k.carry != null && nOf(k.id) === 0 && !cl && <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className="row-action" onClick={() => setCarryT({ id: k.id, residentId: id, residentName: name, name: k.name, total: k.total, next: k.used + 1 })}>แก้คอร์สยกมา</button>
+              <button type="button" className="row-action danger" onClick={() => confirm({ title: "ลบคอร์สยกมา", danger: true, okLabel: "ลบคอร์ส", message: `ลบคอร์สยกมา ${k.name} (${k.used}/${k.total}) ของ ${name} ใช่หรือไม่ · ลบได้เฉพาะคอร์สที่ยังไม่มีบันทึกในระบบ`, onOk: () => run(toast, { op: "course_carry", courseId: k.id, remove: true }, `ลบคอร์สยกมาแล้ว · ${k.name}`, reload) })}>ลบ</button>
+            </div>}
+            {canSell && k.used > old && left > 0 && <button type="button" className="row-action danger mt-2" onClick={() => setCloseT({ id: k.id, name: k.name, used: k.used, total: k.total, resident: name, billed: !!k.invoice_id,
               team: k.therapist_name ? teamText({ therapist_id: k.therapist_id ?? null, therapist_name: k.therapist_name ?? null, plan_slots: k.plan_slots, plan_days: k.plan_days ?? null, plan_dates: k.plan_dates }) : undefined })}>ปิดคอร์ส (ไม่ทำต่อ)</button>}
-            {canSell && k.used === 0 && !k.invoice_id && <button className="row-action danger mt-2" onClick={() => confirm({ title: "ยกเลิกคอร์ส", danger: true, okLabel: "ยกเลิกคอร์ส", message: `ยกเลิกคอร์ส ${k.name} ${k.total} ครั้ง (ซื้อเมื่อ ${k.at}) ใช่หรือไม่ · ใช้กับคอร์สที่กดซ้ำหรือบันทึกผิด`, onOk: () => run(toast, { op: "course_cancel", courseId: k.id }, `ยกเลิกคอร์สแล้ว · ${k.name}`, reload) })}>ยกเลิกคอร์ส</button>}
+            {canSell && k.carry == null && k.used === old && !k.invoice_id && <button className="row-action danger mt-2" onClick={() => confirm({ title: "ยกเลิกคอร์ส", danger: true, okLabel: "ยกเลิกคอร์ส", message: `ยกเลิกคอร์ส ${k.name} ${k.total} ครั้ง (ซื้อเมื่อ ${k.at}) ใช่หรือไม่ · ใช้กับคอร์สที่กดซ้ำหรือบันทึกผิด`, onOk: () => run(toast, { op: "course_cancel", courseId: k.id }, `ยกเลิกคอร์สแล้ว · ${k.name}`, reload) })}>ยกเลิกคอร์ส</button>}
             {/* คอร์สที่ยังไม่ใช้แต่ออกใบแจ้งหนี้แล้ว: ปุ่มยกเลิกคอร์สขึ้นหลังแคชเชียร์ยกเลิกใบแจ้งหนี้ (ใบยกเลิกแล้ว คอร์สหลุดจากใบเอง) */}
             {/* ออกใบแล้ว ยังไม่ใช้ ยังไม่รับเงิน และใบมีแค่คอร์สนี้: ยกเลิกคอร์สพร้อมใบได้ที่นี่ (ไม่คิดเงิน) · ใบมีรายการอื่น: แก้ใบเอาบรรทัดออก */}
-            {canSell && k.used === 0 && !!k.invoice_id && !k.paid && (k.inv_cut && canVoid
+            {canSell && k.used === (k.carry == null ? old : 0) && !!k.invoice_id && !k.paid && (k.inv_cut && canVoid
               ? <button type="button" className="row-action danger mt-2" onClick={() => setCancelT({ id: k.id, name: k.name, total: k.total, at: k.at, doc: k.inv_no ?? "", mode: k.inv_cut!, net: k.inv_net ?? 0, after: k.inv_after ?? 0, why: "" })}>{k.inv_cut === "void" ? "ยกเลิกคอร์ส (ยกเลิกใบแจ้งหนี้ด้วย ไม่คิดเงิน)" : "ยกเลิกคอร์ส (เอาออกจากใบแจ้งหนี้ ไม่คิดเงิน)"}</button>
               : <p className="mt-2 text-xs text-gold-500">{k.inv_cut
                   ? <>ต้องการยกเลิกคอร์สนี้: ให้ผู้จัดการสาขาหรือผู้มีสิทธิ์ยกเลิกใบแจ้งหนี้กดยกเลิกที่การ์ดนี้ ({k.inv_cut === "void" ? `ยกเลิกใบ ${k.inv_no ?? ""} ให้ด้วย` : `เอาคอร์สออกจากใบ ${k.inv_no ?? ""} ให้`} ไม่คิดเงิน)</>
@@ -629,7 +638,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
           <span>คอร์ส</span>
           <PickList value={courseF} onChange={setCourseF} aria-label="เลือกดูบันทึกตามคอร์ส" title="เลือกคอร์ส" options={[
             { value: "", title: "ทุกคอร์ส", badge: String(sessions.length) },
-            ...c.courses.map((k) => ({ value: k.id, title: courseName(k), sub: `ซื้อเมื่อ ${k.at.slice(0, 10)} · ใช้ไป ${k.used}/${k.status === "ปิดคอร์ส" ? closedInfo(k.name)?.total ?? k.total : k.total} ครั้ง${k.status === "ปิดคอร์ส" ? " · ปิดคอร์สแล้ว" : k.total - k.used <= 0 ? " · ครบแล้ว" : ""}`, badge: String(nOf(k.id)), tone: nOf(k.id) ? undefined : ("muted" as const) })),
+            ...c.courses.map((k) => ({ value: k.id, title: courseName(k), sub: `${k.carry != null ? "ยกมาเมื่อ" : "ซื้อเมื่อ"} ${k.at.slice(0, 10)} · ใช้ไป ${k.used}/${k.status === "ปิดคอร์ส" ? closedInfo(k.name)?.total ?? k.total : k.total} ครั้ง${k.status === "ปิดคอร์ส" ? " · ปิดคอร์สแล้ว" : k.total - k.used <= 0 ? " · ครบแล้ว" : ""}`, badge: String(nOf(k.id)), tone: nOf(k.id) ? undefined : ("muted" as const) })),
             ...(noCourseN ? [{ value: "-", title: "ทำโดยไม่มีคอร์ส", badge: String(noCourseN), tone: "warn" as const }] : []),
           ]} />
           {courseF && <button type="button" className="row-action" onClick={() => setCourseF("")}>ดูทุกคอร์ส</button>}
@@ -673,6 +682,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
         </div>}
       </Modal>
       <PhysioRecordModal target={recT} onClose={() => setRecT(null)} onSaved={() => { setRecT(null); reload(); }} />
+      <PhysioCarry target={carryT} onClose={() => setCarryT(null)} onSaved={() => { setBoard(null); reload(); }} />
       <PhysioCloseCourse target={closeT} onClose={() => setCloseT(null)} onDone={() => { setBoard(null); reload(); }} />
       <Modal open={!!cancelT} title={cancelT?.mode === "line" ? "ยกเลิกคอร์ส (เอาออกจากใบแจ้งหนี้)" : "ยกเลิกคอร์สและใบแจ้งหนี้"} onClose={() => setCancelT(null)}
         footer={<><button type="button" className="btn-soft" disabled={cancelT?.busy} onClick={() => setCancelT(null)}>ไม่ยกเลิก</button><button type="button" className="btn-cancelred" disabled={cancelT?.busy || !cancelT?.why.trim()} onClick={cancelWithBill}>{cancelT?.busy ? "กำลังยกเลิก…" : cancelT?.mode === "line" ? "ยกเลิกคอร์ส" : "ยกเลิกคอร์สและใบแจ้งหนี้"}</button></>}>

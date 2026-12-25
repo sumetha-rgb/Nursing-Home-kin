@@ -12,7 +12,7 @@ import { fetchNurses, useResidents } from "@/lib/care";
 import { fetchMonth, Month } from "@/lib/roster";
 import { hm, hourOf, nightAfterMidnight, shiftOfHour, shiftRange, type ShiftCfg } from "@/lib/shifts";
 import { useShiftCfg } from "@/lib/shiftsClient";
-import { staying } from "@/lib/rooms";
+import { isOpd, staying } from "@/lib/rooms";
 import { DataTable, Field, MenuButton, Modal, PageHeader, RowAction, RowMenu, Section, StatusBadge, Tabs, DateField } from "../ui";
 import { OptionSettings, useOptions } from "../OptionSettings";
 import AssignDialog, { type AssignPlan, type AssignResult, type RoutineItem } from "./AssignDialog";
@@ -124,7 +124,7 @@ export function DailyTasks() {
   const onDuty = (sh: string) => (roster?.shifts ?? []).filter((x) => x.date === date && `กะ${x.shift}` === sh && isNurse(x.staff_name)).map((x) => x.staff_name);
   const people = (sh: string) => { const d = onDuty(sh); return [...new Set([...d, ...pool])]; };
   const [who, setWho] = useState<{ k: number; v: string } | null>(null);
-  const names = useMemo(() => residents.filter((r) => staying(r.status ?? "")).map((r) => r.full_name), [residents]);
+  const names = useMemo(() => residents.filter((r) => staying(r.status ?? "") && !isOpd(r.status)).map((r) => r.full_name), [residents]);
   // งานประจำ = มีรายการทำซ้ำของผู้รับบริการ + งาน + กะ เดียวกัน
   const routine = (r: string[]) => routines.some((x) => x.resident_name === r[0] && x.task_name === r[1] && x.shift === r[4]);
   const kindOf = (r: string[]) => (routine(r) ? "งานประจำ" : "งานรายครั้ง");
@@ -187,7 +187,7 @@ export function DailyTasks() {
   ].filter(Boolean).join(" · "));
   /** งานที่สาขามอบหมายบ่อย (งานของวันนี้ + งานประจำ) เรียงมาก→น้อย · หมวด "ใช้บ่อย" ในหน้าต่างมอบหมายงาน */
   const popularTasks = useMemo(() => { const c = new Map<string, number>(); for (const r of rows) if (r[1]) c.set(r[1], (c.get(r[1]) ?? 0) + 1); for (const x of routines) c.set(x.task_name, (c.get(x.task_name) ?? 0) + 3); return [...c.entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k); }, [rows, routines]);
-  const assignPeople = useMemo(() => residents.filter((r) => staying(r.status ?? "")).map((r) => ({ name: r.full_name, room: r.room ?? "" })), [residents]);
+  const assignPeople = useMemo(() => residents.filter((r) => staying(r.status ?? "") && !isOpd(r.status)).map((r) => ({ name: r.full_name, room: r.room ?? "" })), [residents]);
 
   /** คัดลอกงานของวันก่อนหน้า (สถานะกลับเป็นรอทำ) */
   const copyPrev = async () => {

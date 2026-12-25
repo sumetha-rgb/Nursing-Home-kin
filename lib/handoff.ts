@@ -2,7 +2,8 @@
  * ส่งข้อมูลข้ามหน้าในระบบจัดการ (หน้าเดียวกัน ไม่ต้องรีโหลด) เช่น ใบเสนอราคา → เปิดสัญญา
  * ค่าหายเมื่อรีเฟรชหน้า ซึ่งตั้งใจไว้ (ไม่เก็บข้อมูลส่วนบุคคลค้างในเครื่อง)
  */
-export type QuoteHandoff = { prefill: string[]; quoteId: string; quoteNo: string };
+/** residentId = เปิดสัญญาให้คนที่อยู่ในทะเบียนแล้ว (รอเปิดสัญญา): แก้ชื่อในฟอร์มได้ ระบบแก้ชื่อคนเดิม ไม่เพิ่มคนใหม่ */
+export type QuoteHandoff = { prefill: string[]; quoteId: string; quoteNo: string; residentId?: string };
 let pending: QuoteHandoff | null = null;
 export const handoff = {
   set: (h: QuoteHandoff) => { pending = h; },
@@ -20,7 +21,7 @@ export const taskHandoff = {
   take: () => { const h = taskFilter; taskFilter = null; return h; },
 };
 
-/** แถบต้องจัดการ → ผู้รับบริการ: เปิดตัวกรองไว้ให้ ("intake" = รอแรกรับ) */
+/** แถบต้องจัดการ → ผู้รับบริการ: เปิดตัวกรองไว้ให้ ("intake" = รอแรกรับ · "physio:<id>" = เปิดประวัติคนนี้ที่แท็บทีมฟื้นฟู) */
 let residentsFilter: string | null = null;
 export const residentsHandoff = {
   set: (f: string) => { residentsFilter = f; },

@@ -12,7 +12,7 @@ export type HomeData = {
   late?: { task: string; name: string; branch?: string }[]; review?: { shift: string; n: number }[]; alerts?: { n: number; oldest: number };
   bills?: { n: number; sum: number; oldest: string | null }; debt60?: { n: number; sum: number }; physio?: number; drafts?: number; courses?: number;
   incidents?: { name: string; branch?: string; kind: string; severity: string; mins: number }[];
-  monthDue?: { no: string; name: string; due: string }[]; quoteCall?: { no: string; name: string; due: string }[]; deposit?: { no: string; name: string; billed: boolean }[];
+  monthDue?: { no: string; name: string; due: string }[]; quoteCall?: { no: string; name: string; due: string }[]; deposit?: { no: string; name: string; billed: boolean }[]; /** มีชื่อแล้วแต่ยังไม่ได้เปิดสัญญา */ waitContract?: { name: string }[];
   stock?: { meds: number; supplies: number; central: number }; noRoom?: { name: string }[]; checkin?: { name: string; shift: string; branch?: string }[];
   rosterGap?: { n: number; first: string | null; soon: number; branches: number };
   /** เมื่อวานมีนัดทีมฟื้นฟูแต่ไม่มีบันทึก */
@@ -47,7 +47,7 @@ export type TodoItem = { key: string; title: string; short: string; meta?: strin
 /** ด้านของงาน (ใช้ทั้งหน้าแรกและแถบต้องจัดการ) · ตำแหน่งที่ไม่มีสิทธิ์ด้านนั้นจะไม่เห็นกล่อง */
 export const TODO_AREAS = [
   { name: "การดูแลและทีม", keys: ["alerts", "incidents", "late", "vitalDue", "intake", "complaints", "review", "gap", "checkin", "signup", "physioReq", "physioMissed"] },
-  { name: "การเงิน", keys: ["bills", "debt60", "monthDue", "drafts", "courses", "deposit", "quoteCall", "physio", "physioLow"] },
+  { name: "การเงิน", keys: ["bills", "debt60", "monthDue", "drafts", "courses", "waitContract", "deposit", "quoteCall", "physio", "physioLow"] },
   { name: "ห้อง ยา และคลัง", keys: ["room", "stock"] },
 ];
 /** เรื่องด่วนด้านความปลอดภัยผู้รับบริการ (ขึ้นก่อนเรื่องด่วนด้านงานเอกสาร/เงิน) */
@@ -55,7 +55,7 @@ export const SAFETY_KEYS = ["alerts", "incidents", "late", "checkin"];
 /** ปุ่มสั้นด้านขวาของแต่ละเรื่อง */
 export const TODO_ACT: Record<string, string> = {
   alerts: "ดูรายการ", vitalDue: "ไปวัด", intake: "แรกรับ", complaints: "ดูเรื่อง", signup: "อนุมัติ", physioMissed: "ดูงาน", physioReq: "จัดคนแทน", physioLow: "เสนอต่อ", late: "ตามงาน", review: "ตรวจงาน", gap: "จัดเวร", checkin: "ดูเวร", bills: "รับชำระ", debt60: "ดูลูกหนี้",
-  monthDue: "ออกใบ", quoteCall: "โทรติดตาม", incidents: "รับทราบ", drafts: "ตรวจยอด", courses: "ออกใบ", deposit: "ดูสัญญา", physio: "ใส่ราคา", room: "จัดห้อง", stock: "ห้องยา",
+  monthDue: "ออกใบ", quoteCall: "โทรติดตาม", incidents: "รับทราบ", drafts: "ตรวจยอด", courses: "ออกใบ", waitContract: "เปิดสัญญา", deposit: "ดูสัญญา", physio: "ใส่ราคา", room: "จัดห้อง", stock: "ห้องยา",
 };
 
 /** พรุ่งนี้ (YYYY-MM-DD เวลาไทย) · คำขอคนแทนของวันนี้/พรุ่งนี้ = ด่วน */
@@ -120,6 +120,8 @@ export function buildTodos(d: HomeData, user: SessionUser | null | undefined): T
     c.push({ key: "quoteCall", short: "โทรติดตามใบเสนอราคา", title: "ถึงวันโทรติดตามใบเสนอราคา", brief: namesOf(l.map((x) => x.name)), n: l.length, unit: "ใบ",
       detail: `${l.slice(0, 3).map((x) => `${x.name}${x.no ? ` (${x.no})` : ""} · นัด ${dayText(x.due)}`).join(", ")}${l.length > 3 ? ` และอีก ${l.length - 3} ใบ` : ""} · โทรแล้วบันทึกผลที่ใบเสนอราคา`, cta: "ไปที่ใบเสนอราคา", view: "quotations" });
   }
+  if (d.waitContract?.length) c.push({ key: "waitContract", short: "รอเปิดสัญญา", title: "ผู้รับบริการที่ยังไม่ได้เปิดสัญญา", brief: namesOf(d.waitContract.map((x) => x.name)), n: d.waitContract.length, unit: "คน",
+    detail: "ทีมฟื้นฟูบันทึกงานได้แล้ว · รอแคชเชียร์เปิดสัญญา", cta: "ไปที่รอเปิดสัญญา", warn: true, view: "wait_contracts" });
   if (d.deposit) {
     const nb = d.deposit.filter((x) => !x.billed).length, first = d.deposit[0];
     c.push({ key: "deposit", short: "รอชำระมัดจำ", title: "สัญญารอชำระมัดจำ", brief: first ? `${first.name}${d.deposit.length > 1 ? ` และอีก ${d.deposit.length - 1} สัญญา` : ""}` : undefined, n: d.deposit.length, unit: "สัญญา", detail: first ? `${first.no} · ${first.name}${d.deposit.length > 1 ? ` และอีก ${d.deposit.length - 1} สัญญา` : ""}${nb ? ` · ยังไม่มีใบแจ้งหนี้ ${nb} สัญญา` : ""}` : "ไม่มีสัญญารอชำระ", cta: nb ? "ออกใบแจ้งหนี้" : "ไปที่สัญญาบริการ", view: "contracts" });

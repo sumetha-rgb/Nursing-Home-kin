@@ -122,6 +122,8 @@ export const seesCare = (u: { role: Role; perms?: string[] } | null | undefined)
  */
 export const residentsLite = (u: { role: Role; perms?: string[] } | null | undefined) =>
   !can(u, "residents") && (can(u, "physio") || can(u, "physio.assign")) && (can(u, "billing") || can(u, "contracts"));
+/** เมนูรอเปิดสัญญา (25 ธ.ค. 2569): คนเปิดสัญญา (แคชเชียร์ ผู้จัดการ) และคนที่ต้องรู้ว่าใครยังไม่มีสัญญา (หัวหน้าพยาบาล คนดูตารางทีมฟื้นฟู) · ปุ่มเปิดสัญญาเฉพาะสิทธิ์ contracts */
+export const canWait = (u: { role: Role; perms?: string[] } | null | undefined) => (["contracts", "residents", "physio", "physio.assign"] as Perm[]).some((p) => can(u, p));
 /** โน้ตที่นับเป็นบันทึกพยาบาล (ฉีดอินซูลินไม่นับ เพราะเป็นการให้ยา) */
 export const NURSE_NOTE_KINDS = ["nurse", "problem"];
 /** เปิดระบบจัดการได้ = มีเมนูอย่างน้อย 1 เมนู */

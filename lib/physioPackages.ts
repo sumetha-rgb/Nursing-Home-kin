@@ -17,6 +17,11 @@ import { parseItems, totals } from "@/lib/billing";
  *  - คอร์สที่ระบบสร้าง: created_by ขึ้นต้น AUTO_BY ใช้แยกจากคอร์สที่คนสร้างเอง
  */
 export const AUTO_BY = "จากใบ";
+/** คอร์สยกมา (ซื้อก่อนใช้ระบบ): created_by = "ยกมา <ใช้ไปก่อนเข้าระบบ> · ผู้บันทึก" · ราคา 0 ไม่ออกใบ ไม่มีวันหมดอายุ */
+export const CARRY_BY = "ยกมา";
+export const carryBy = (used: number, name: string) => `${CARRY_BY} ${used} · ${name}`;
+/** ครั้งที่ใช้ไปก่อนเข้าระบบ (SQL) · NULL = ไม่ใช่คอร์สยกมา */
+export const carrySql = (t: string) => `(substring(${t}.created_by from '^ยกมา ([0-9]+) ·'))::int`;
 
 type Line = { desc?: string; qty?: number; price?: number; discount?: number; code?: string };
 type Want = { code: string; name: string; total: number; price: number };

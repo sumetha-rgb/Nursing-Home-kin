@@ -4,6 +4,7 @@ import { Modal, Section } from "../ui";
 import { SearchSelect } from "../SearchSelect";
 import { useApp } from "@/lib/app";
 import { staffTag } from "@/lib/physio";
+import PhysioCarry, { type CarryTarget } from "./PhysioCarry";
 import type { SheetCase } from "@/lib/rehabSheet";
 import { sheetIdOf, sheetScript } from "@/lib/rehabSheetScript";
 
@@ -16,9 +17,10 @@ type Info = {
   sheet: { branch: string; on: boolean; since: string; url: string | null; last_at: string | null; last_tab: string | null; key_hint: string | null; log: { at: string; tab: string; text: string; lines?: string[] }[] } | null;
   staff: { nick: string; units: string[]; n: number; ref?: string | null; guess?: string | null }[];
   todo: { resident: { key: string; name: string; room: string; n: number; guess: string | null }[]; course: { key: string; name: string; total: number | null; options: SheetCase[]; n: number }[];
-    nocourse: { name: string; room: string; n: number }[]; mismatch: { name: string; total: number; course: string; n: number }[]; bad: { cell: string; why: string; date: string }[] };
+    nocourse: { name: string; room: string; rid: string; total: number | null; no: string; n: number }[]; mismatch: { name: string; total: number; course: string; rid: string; no: string; n: number }[]; bad: { cell: string; why: string; date: string }[] };
   matched: { key: string; ref: string | null; name: string }[];
-  therapists: { id: string; name: string; branch: string; role: string }[]; residents: { id: string; name: string; room: string | null }[];
+  therapists: { id: string; name: string; branch: string; role: string }[]; residents: { id: string; name: string; room: string | null; wait?: boolean }[];
+  /** ชื่อในชีตที่เพิ่มเป็นผู้รับบริการใหม่ได้ */ fresh?: { key: string; name: string; room: string }[];
 };
 type Item = { kind: "staff" | "resident" | "course"; name: string; ref: string | null };
 const dm = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
@@ -33,8 +35,10 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
   const [code, setCode] = useState("");
   /** ลิงก์ชีตที่จะเชื่อม (อยู่ในโค้ด) */
   const [link, setLink] = useState("");
-  const [ask, setAsk] = useState<"" | "off" | "key">("");
+  const [ask, setAsk] = useState<"" | "off" | "key" | "people">("");
   const [open, setOpen] = useState<number | null>(null);
+  /** เพิ่มคอร์สยกมาจากนัดในชีต (เติมจำนวนและครั้งที่ตามที่ชีตเขียน) */
+  const [carry, setCarry] = useState<CarryTarget | null>(null);
   const load = useCallback(async () => {
     const r = await fetch(`/api/rehab-sheet?branch=${encodeURIComponent(branch)}`, { cache: "no-store" }).catch(() => null), j = await r?.json().catch(() => null);
     if (r?.ok && j) { setD(j); setErr(""); } else setErr(j?.error || "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง");
@@ -46,7 +50,7 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
     setBusy(false);
     if (!r?.ok) { toast(j?.error || "บันทึกไม่สำเร็จ"); return null; }
     await load(); onChanged();
-    return j as { key?: string };
+    return j as { key?: string; added?: number };
   };
   const match = async (items: Item[], done: string) => { if (await post({ op: "names", items })) toast(done); };
   const sheetId = sheetIdOf(link);
@@ -63,6 +67,9 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
   const linkBox = <label className="ps2-link"><span>ลิงก์ Google Sheet</span>
     <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
     {link && !sheetId && <small role="alert">ลิงก์ไม่ถูกต้อง · คัดลอกจากช่องที่อยู่ตอนเปิดชีต</small>}</label>;
+  const carryOf = (x: { name: string; rid: string; total: number | null; no: string }): CarryTarget => ({ residentId: x.rid, residentName: residents.find((r) => r.value === x.rid)?.label ?? x.name, total: x.total, next: /^\d+$/.test(x.no) && Number(x.no) > 0 ? Number(x.no) : null });
+  const fresh = d.fresh ?? [], waiting = (d.residents ?? []).filter((r) => r.wait).length;
+  const addPeople = async (keys: string[]) => { setAsk(""); const j = await post({ op: "people", keys }); if (j) toast(`เพิ่มผู้รับบริการแล้ว ${j.added ?? 0} คน · แจ้งแคชเชียร์เปิดสัญญา`); };
   const personOf = (id?: string | null) => people.find((p) => p.value === id)?.label ?? "บัญชีที่ไม่อยู่ในทีมแล้ว";
 
   return (<>
@@ -106,12 +113,13 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
         </ul>
       </Section>
 
-      {(d.todo.resident.length > 0 || d.matched.length > 0) && <Section title="ผู้รับบริการที่ชื่อไม่ตรงกับทะเบียน" sub="นัดยังแสดงในตารางพร้อมชื่อ แต่ยังไม่ผูกกับคอร์ส">
+      {(d.todo.resident.length > 0 || d.matched.length > 0 || fresh.length > 0) && <Section title="ผู้รับบริการที่ชื่อไม่ตรงกับทะเบียน" sub={`ชื่อใหม่ในชีตเพิ่มเป็น รอเปิดสัญญา ให้เองเมื่อมีการแก้ชีต · ที่เหลือในรายการนี้ให้คนเลือกเอง${waiting ? ` · เพิ่มแล้วรอแคชเชียร์เปิดสัญญา ${waiting} คน` : ""}`}
+        actions={fresh.length ? <button type="button" className="btn-primary" disabled={busy} onClick={() => setAsk("people")}>เพิ่มเป็นผู้รับบริการ ({fresh.length})</button> : undefined}>
         <ul className="ps2-list">
           {d.todo.resident.map((x) => <li key={x.key} className="is-wait">
             <span className="ps2-who"><b>{x.name}</b><small>ห้อง {x.room} · {x.n} นัด</small></span>
             <span className="ps2-pick"><SearchSelect ariaLabel={`ผู้รับบริการ ${x.name}`} placeholder={x.guess ? `ห้องเดียวกัน: ${residents.find((r) => r.value === x.guess)?.label ?? ""}` : "เลือกจากทะเบียน · พิมพ์ค้นหา"} value="" items={residents} onChange={(v) => v && match([{ kind: "resident", name: x.key, ref: v }], `จับคู่ ${x.name} แล้ว`)} /></span>
-            <span className="ps2-act"><button type="button" className="row-action" disabled={busy} onClick={() => match([{ kind: "resident", name: x.key, ref: null }], "ซ่อนจากรายการแล้ว")}>ไม่มีในทะเบียน</button></span>
+            <span className="ps2-act">{fresh.some((f) => f.key === x.key) && <button type="button" className="btn-soft" disabled={busy} onClick={() => addPeople([x.key])}>เพิ่มคนใหม่</button>}<button type="button" className="row-action" disabled={busy} onClick={() => match([{ kind: "resident", name: x.key, ref: null }], "ซ่อนจากรายการแล้ว")}>ไม่ใช่ผู้รับบริการ</button></span>
           </li>)}
           {d.matched.map((x) => <li key={x.key}>
             <span className="ps2-who"><b>{x.name}</b></span><span className="ps2-done">{x.ref ? residents.find((r) => r.value === x.ref)?.label ?? "ย้ายออกแล้ว" : "ไม่มีในทะเบียน"}</span>
@@ -126,8 +134,8 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
             <span className="ps2-who"><b>{x.name}</b><small>ในชีตเขียน {x.total ? `/${x.total}` : "ไม่มีเลขครั้ง"} · {x.n} นัด</small></span>
             <span className="ps2-courses" role="group" aria-label={`คอร์สของ ${x.name}`}>{x.options.map((o) => <button key={o.id} type="button" className="btn-soft" disabled={busy} onClick={() => match([{ kind: "course", name: x.key, ref: o.id }], `เลือกคอร์สของ ${x.name} แล้ว`)}>{o.name} · ใช้ไป {o.used}/{o.total}</button>)}</span>
           </li>)}
-          {d.todo.mismatch.map((x) => <li key={`m${x.name}${x.total}`}><span className="ps2-who"><b>{x.name}</b><small>{x.n} นัด</small></span><span className="ps2-done">ในชีตเขียน /{x.total} แต่ในระบบมี {x.course} · ใช้คอร์สนี้และนับครั้งตามระบบ</span></li>)}
-          {d.todo.nocourse.map((x) => <li key={`n${x.name}`}><span className="ps2-who"><b>{x.name}</b><small>ห้อง {x.room} · {x.n} นัด</small></span><span className="ps2-done">ไม่มีคอร์สที่เหลือครั้ง · ตัดคอร์สไม่ได้จนกว่าจะขายคอร์ส</span></li>)}
+          {d.todo.mismatch.map((x) => <li key={`m${x.name}${x.total}`}><span className="ps2-who"><b>{x.name}</b><small>{x.n} นัด</small></span><span className="ps2-done">ในชีตเขียน /{x.total} แต่ในระบบมี {x.course} · ใช้คอร์สนี้และนับครั้งตามระบบ</span><span className="ps2-act"><button type="button" className="row-action" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
+          {d.todo.nocourse.map((x) => <li key={`n${x.name}`} className="is-wait"><span className="ps2-who"><b>{x.name}</b><small>ห้อง {x.room} · {x.n} นัด</small></span><span className="ps2-done">{x.total ? `ในชีตเขียน ${x.no || "-"}/${x.total} · ` : ""}ยังไม่มีคอร์สในระบบ จึงตัดคอร์สไม่ได้</span><span className="ps2-act"><button type="button" className="btn-soft" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
         </ul>
       </Section>}
 
@@ -143,6 +151,7 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
       </Section>}
     </>}
 
+    <PhysioCarry target={carry} onClose={() => setCarry(null)} onSaved={() => { load(); onChanged(); }} />
     <Modal open={!!code} wide title="ตั้งค่าโค้ดเชื่อมต่อ" onClose={() => setCode("")} footer={<><button type="button" className="btn-soft" onClick={() => setCode("")}>ปิด</button><button type="button" className="btn-primary" onClick={copy}>คัดลอกโค้ด</button></>}>
       <div className="space-y-3">
         <ol className="ps2-steps">
@@ -156,7 +165,12 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
         <textarea className="ps2-code" readOnly value={code} rows={12} aria-label="โค้ดสำหรับ Apps Script" onFocus={(e) => e.target.select()} />
       </div>
     </Modal>
-    <Modal open={!!ask} title={ask === "off" ? "หยุดใช้ตารางจากชีต" : "สร้างโค้ดใหม่"} onClose={() => setAsk("")}
+    <Modal open={ask === "people"} title={`เพิ่มผู้รับบริการ ${fresh.length} คน`} onClose={() => setAsk("")}
+      footer={<><button type="button" className="btn-soft" onClick={() => setAsk("")}>ยกเลิก</button><button type="button" className="btn-primary" disabled={busy} onClick={() => addPeople(fresh.map((f) => f.key))}>เพิ่ม {fresh.length} คน</button></>}>
+      <p>เพิ่มเข้าทะเบียนเป็น <b>รอเปิดสัญญา</b> · นักบำบัดบันทึกได้เลย แคชเชียร์เปิดสัญญาต่อ · ยังไม่นับเตียงและยังไม่ออก HN</p>
+      <ul className="ps2-people">{fresh.map((f) => <li key={f.key}><span>{f.name}</span><small>ห้อง {f.room}</small></li>)}</ul>
+    </Modal>
+    <Modal open={!!ask && ask !== "people"} title={ask === "off" ? "หยุดใช้ตารางจากชีต" : "สร้างโค้ดใหม่"} onClose={() => setAsk("")}
       footer={<><button type="button" className="btn-soft" onClick={() => setAsk("")}>ไม่เปลี่ยน</button>
         {ask === "off" ? <button type="button" className="btn-primary" disabled={busy} onClick={async () => { setAsk(""); if (await post({ op: "toggle", on: false })) toast("หยุดใช้ตารางจากชีตแล้ว"); }}>หยุดใช้ชีต</button>
           : <button type="button" className="btn-primary" disabled={busy || !sheetId} onClick={connect}>สร้างโค้ดใหม่</button>}</>}>

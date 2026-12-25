@@ -18,21 +18,26 @@ import ResidentProfile from "@/components/care/ResidentProfile";
 import PhysioSheet from "@/components/care/PhysioSheet";
 import { SHEET_BRANCHES } from "@/lib/rehabSheet";
 import PhysioCloseCourse, { CloseTarget } from "@/components/care/PhysioCloseCourse";
-import { discTag, staffTag, teamOf, teamText, timeOn } from "@/lib/physio";
+import Icon from "@/components/Icon";
+import PhysioLink from "@/components/care/PhysioLink";
+import PhysioTap, { caseTarget } from "@/components/care/PhysioTap";
+import PhysioRecordModal, { type RecordTarget } from "@/components/care/PhysioRecord";
+import PhysioCarry, { type CarryTarget } from "@/components/care/PhysioCarry";
+import { courseExpired, discTag, staffTag, teamOf, teamText, timeOn } from "@/lib/physio";
 import { useSession } from "@/lib/session";
 import { DISC_TH, DISCS, type Disc } from "@/lib/roles";
 import { can } from "@/lib/perms";
 import { useBranchNames } from "@/lib/branches";
 import { downloadCsv } from "@/lib/store";
 import { useApp } from "@/lib/app";
-import { DAY_FULL, dowOf, leftOf, loadOf, onDate, PhysioBoard, PhysioCase, payOf, PayState, schedOf, schedText, TRACK_TEXT, trackRows, TrackRow, TrackStatus, weekDates, addDays, dayLabel } from "@/lib/physio";
+import { DAY_FULL, dowOf, leftOf, recorded, loadOf, onDate, type PhysioBlock, PhysioBoard, PhysioCase, payOf, PayState, schedOf, schedText, TRACK_TEXT, trackRows, TrackRow, TrackStatus, weekDates, addDays, dayLabel } from "@/lib/physio";
 
 /**
  * ตารางทีมฟื้นฟู (เมนูงานดูแล): จ่ายเคสให้นักบำบัด · ตารางสัปดาห์รายคน · ภาระงาน · ผลงานเดือนนี้
  *  ข้อมูลจาก /api/clinic?op=physio_board · จ่ายเคสได้เมื่อมีสิทธิ์ "จ่ายเคสทีมฟื้นฟู"
  */
 /** ใบแจ้งหนี้ของคอร์ส (คอลัมน์ในตารางเคสทั้งหมด) */
-const PAY_SHORT: Record<PayState, string> = { free: "คอร์สฟรี", none: "ยังไม่ออกใบ", open: "ออกใบแล้ว · รอชำระ", paid: "ชำระแล้ว" };
+const PAY_SHORT: Record<PayState, string> = { free: "คอร์สฟรี", carry: "คอร์สยกมา", none: "ยังไม่ออกใบ", open: "ออกใบแล้ว · รอชำระ", paid: "ชำระแล้ว" };
 
 /** แท็บของหน้าตารางทีมฟื้นฟู */
 /** ชื่อแท็บ: ตารางงานทีมฟื้นฟู (นัดทั้งหมด) · ตารางว่างทีมฟื้นฟู (ใครว่างวันไหน) */
@@ -67,6 +72,11 @@ export function Physio() {
   const boss = can(user, "billing");
   const { toast } = useApp();
   const [hist, setHist] = useState<{ id: string; name: string } | null>(null);
+  /** เพิ่มคอร์สยกมา */
+  const [carry, setCarry] = useState<CarryTarget | null>(null);
+  /** กดนัดสีฟ้าจากชีต = ผูกคน/คอร์สให้ (นักบำบัดบันทึกใน KinApp) */
+  const [linkB, setLinkB] = useState<PhysioBlock | null>(null);
+  const [recT, setRecT] = useState<RecordTarget | null>(null);
   /** หน้าต่างย้ายเคส (ปุ่มบนหัวหน้า) */
   const [mv, setMv] = useState(false);
   /** นัดเดียว (คนทำแทนเฉพาะวัน) */
@@ -110,10 +120,15 @@ export function Physio() {
   const nDisc = (x: Disc) => (d?.therapists ?? []).filter((t) => (!br || t.branch === br || withCase.has(t.id)) && discTag(t.role) === x).length;
   /** รหัสผู้รับบริการของแถวติดตาม (จากคอร์ส · คอร์สที่ครบแล้วเทียบชื่อ) */
   const residentOf = (x: TrackRow) => cases.find((c) => c.id === x.caseId)?.resident_id ?? cases.find((c) => c.resident_name === x.resident)?.resident_id ?? null;
+  /** บันทึกแทนนักบำบัดจากตารางได้เลย (ผู้จัดการสาขา ผู้บริหาร หัวหน้าที่มีสิทธิ์บันทึกการฟื้นฟู) */
+  const canRec = can(user, "physio.record");
+  const recOk = (c: PhysioCase) => canRec && leftOf(c) > 0 && !courseExpired(c) && !(d?.today ?? []).some((t) => t.course_id === c.id) && !(d?.visits ?? []).some((v) => v.course_id === c.id && v.therapist_id !== user?.id);
   const openRow = (x: TrackRow) => {
     const c = cases.find((k) => k.id === x.caseId);
     if (["done", "noRecord"].includes(x.status) && x.caseId) return setHist({ id: x.caseId, name: x.resident });
     // นัดวันนี้/ข้างหน้าที่ยังไม่ทำ = หน้าต่างนัดเดียว (ให้คนอื่นทำแทนเฉพาะวันนั้น) · นัดที่ผ่านไปแล้ว = แผนทั้งคอร์ส
+    // นัดของวันนี้ที่มาจากชีต (เวลา/คนทำแก้ที่ชีต) = เปิดแบบบันทึกเลย
+    if (c && x.date === d?.date && c.sheet?.includes(x.date) && recOk(c)) return setRecT(caseTarget(c, x.date, user, d.therapists));
     if (c && canAssign) { if (x.date >= (d?.date ?? "")) setSlot({ c, date: x.date }); else setPick(c); }
   };
   const todayIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
@@ -155,6 +170,7 @@ export function Physio() {
     <>
       <PageHeader title="ตารางทีมฟื้นฟู" sub={canAssign ? "คอร์สที่ซื้อแล้วเป็นงานของทีม · กดช่องว่างในตารางเพื่อลงนัดให้นักบำบัด" : "เคสและตารางของนักบำบัด"}
         actions={<>
+          {(canAssign || user?.role === "Branch Admin" || user?.role === "Global Admin" || user?.role === "Cashier") && <button className="btn-soft" title="เพิ่มคอร์สที่ซื้อและทำไปบ้างแล้วก่อนใช้ระบบ" onClick={() => setCarry({})}><Icon name="plus" className="h-4 w-4" /> คอร์สยกมา</button>}
           {canAssign && <button className="btn-soft" title="ย้ายเคสทั้งหมดของนักบำบัดคนหนึ่งไปให้อีกคน (ลา ลาออก ย้ายสาขา)" onClick={() => setMv(true)}>⇄ ย้ายเคส</button>}
           <button className="btn-soft" onClick={exportCases}><CsvIcon /> เคสทั้งหมด</button>
           <button className="btn-soft" onClick={exportMonth}><CsvIcon /> ผลงานเดือนนี้</button>
@@ -178,7 +194,7 @@ export function Physio() {
 
         {pg === "ตารางงานทีมฟื้นฟู" && <>
         <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · ลากนัดไปช่องใหม่เพื่อย้ายเวลาหรือเปลี่ยนคนทำทันที · กดนัดเพื่อดูรายละเอียดหรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>
-          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set(rows.map((r) => r.id)) : null}
+          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set(rows.map((r) => r.id)) : null} onBlock={canAssign || canRec ? setLinkB : undefined}
             onAdd={(date, time, tid) => setBook({ mode: "add", date, time, tid })}
             onMove={moveNow} onBadDrop={(why) => toast({ type: "warn", title: "ย้ายมาตรงนี้ไม่ได้", detail: `${why} · นัดอยู่ที่เดิม` })} />
         </Section>
@@ -232,9 +248,9 @@ export function Physio() {
             render={(row, col, value) => col === 0 ? <button type="button" className="pt-reslink" title="ดูข้อมูลผู้รับบริการ (แท็บทีมฟื้นฟู)" onClick={() => setProf(cases[row].resident_id)}>{value}</button>
               : col === 6 ? <span className={`pt-pay is-${value}`}>{value === "paid" ? "✓ " : ""}{PAY_SHORT[value as PayState]}</span>
               : col === 7 ? <span className={`pt-st is-${!cases[row].therapist_id ? "noRecord" : leftOf(cases[row]) <= 2 ? "todo" : "done"}`}>{value}</span> : undefined}
-            actions={[{ label: "ประวัติ", hidden: (k) => cases[k].used === 0, onClick: (k) => setHist({ id: cases[k].id, name: cases[k].resident_name }) },
+            actions={[{ label: "ประวัติ", hidden: (k) => recorded(cases[k]) === 0, onClick: (k) => setHist({ id: cases[k].id, name: cases[k].resident_name }) },
               { label: "ข้อมูลผู้รับบริการ", more: true, onClick: (k) => setProf(cases[k].resident_id) },
-              ...(boss ? [{ label: "ปิดคอร์ส (ไม่ทำต่อ)", more: true, danger: true, hidden: (k: number) => cases[k].used === 0, onClick: (k: number) => { const c = cases[k]; setCloseT({ id: c.id, name: c.name, used: c.used, total: c.total, resident: c.resident_name, billed: c.billed, team: teamText(c) || undefined }); } }] : []), ...(canAssign ? [{ label: "จ่ายเคส", onClick: (k: number) => setPick(cases[k]) }] : [])]} empty="ยังไม่มีคอร์สทีมฟื้นฟูที่ใช้ได้" />
+              ...(boss ? [{ label: "ปิดคอร์ส (ไม่ทำต่อ)", more: true, danger: true, hidden: (k: number) => recorded(cases[k]) === 0, onClick: (k: number) => { const c = cases[k]; setCloseT({ id: c.id, name: c.name, used: c.used, total: c.total, resident: c.resident_name, billed: c.billed, team: teamText(c) || undefined }); } }] : []), ...(canAssign ? [{ label: "จ่ายเคส", onClick: (k: number) => setPick(cases[k]) }] : [])]} empty="ยังไม่มีคอร์สทีมฟื้นฟูที่ใช้ได้" />
         </Section>}
 
         {pg === "ผลงานเดือนนี้" && <Section title="ผลงานเดือนนี้" sub="นักบำบัดแต่ละคนทำไปกี่ครั้ง (ทำ 1 ครั้ง = หักคอร์ส 1 ครั้ง) · ชั่วโมง = จากตอนถ่ายรูปเริ่มงาน ถึงตอนกดบันทึก · ทำแทน = ทำเคสของคนอื่น"
@@ -245,10 +261,14 @@ export function Physio() {
           )}
         </Section>}
       </div>}
+      <PhysioCarry target={carry} onClose={() => setCarry(null)} onSaved={load} />
+      {canRec ? <PhysioTap b={linkB} today={todayIso} cases={d?.cases ?? []} therapists={d?.therapists ?? []} onClose={() => setLinkB(null)} onSaved={() => { setLinkB(null); load(); }} />
+        : <PhysioLink b={linkB} today={todayIso} cases={d?.cases ?? []} onClose={() => setLinkB(null)} onDone={(c) => { setLinkB(null); load(); toast(`ผูก ${c.resident_name} กับ ${c.name} แล้ว · นักบำบัดบันทึกได้จาก KinApp`); }} />}
+      <PhysioRecordModal target={recT} onClose={() => setRecT(null)} onSaved={() => { setRecT(null); load(); }} />
       <PhysioCloseCourse target={closeT} onClose={() => setCloseT(null)} onDone={load} />
       <ResidentProfile id={prof} initialTab="ทีมฟื้นฟู" onClose={() => { setProf(null); load(); }} />
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.name ?? ""} onClose={() => setHist(null)} />
-      <PhysioSlot target={slot} blocks={d?.blocks} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
+      <PhysioSlot target={slot} blocks={d?.blocks} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onRecord={slot && slot.date === todayIso && recOk(slot.c) ? () => { const c = slot.c; setSlot(null); setRecT(caseTarget(c, todayIso, user, d?.therapists ?? [])); } : undefined} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
       <PhysioBook target={book} branch={br} doneIds={new Set((d?.today ?? []).flatMap((x) => (x.course_id ? [x.course_id] : [])))} cases={cases} therapists={d?.therapists ?? []} today={todayIso} blocks={d?.blocks} hours={d?.hours} onClose={() => setBook(null)} onSaved={load} />
       <PhysioBlockDialog target={blk} blocks={d?.blocks ?? []} today={todayIso} onClose={() => setBlk(null)} onSaved={load} />
       <PhysioHoursDialog target={hrsT} hours={d?.hours ?? []} onClose={() => setHrsT(null)} onSaved={load} />

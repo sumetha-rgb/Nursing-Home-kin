@@ -30,7 +30,7 @@ export async function vitalRounds(br: string | null, ranges: { from: string; to:
   if (!valid.length) return { stats: ranges.map(() => ({ total: 0, ok: 0 })), miss: [], perRes: {} };
   const lo = iso(ms(valid.reduce((a, r) => (r.from < a ? r.from : a), valid[0].from)) - 31 * DAY);
   const hi = iso(ms(valid.reduce((a, r) => (r.to > a ? r.to : a), valid[0].to)) + 2 * DAY);
-  const rw = (i: number) => ["coalesce(r.status, '') NOT LIKE 'ย้ายออก%'", "coalesce(r.status, '') NOT LIKE 'มัดจำ%'", ...(br ? [`r.branch_name = $${i}`] : [])].join(" AND ");
+  const rw = (i: number) => ["coalesce(r.status, '') NOT LIKE 'ย้ายออก%'", "coalesce(r.status, '') NOT LIKE 'มัดจำ%'", "coalesce(r.status, '') !~ '^(รอเปิดสัญญา|OPD)'", ...(br ? [`r.branch_name = $${i}`] : [])].join(" AND ");
   const resQ = (withPlan: boolean) => sql(`SELECT r.id, r.full_name AS name, r.branch_name AS branch, (r.created_at AT TIME ZONE 'Asia/Bangkok')::date::text AS start, ${withPlan ? "vp.plan" : "NULL AS plan"}
       FROM residents r ${withPlan ? "LEFT JOIN vital_plans vp ON vp.resident_id = r.id" : ""} WHERE ${rw(1)}`, br ? [br] : []);
   const [res, evs] = (await Promise.all([

@@ -1,18 +1,18 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePoll } from "@/lib/autoRefresh";
 import { usePushRefresh } from "@/lib/pushRefresh";
 import type { SessionUser } from "@/lib/roles";
-import { staffTag, teamOf, type PhysioBoard } from "@/lib/physio";
+import { staffTag, teamOf, type PhysioBlock, type PhysioBoard } from "@/lib/physio";
 import PhysioCalendar from "./PhysioCalendar";
 import PhysioHistoryModal from "./PhysioHistoryModal";
 
 /**
- * KinApp แท็บตาราง → ทั้งทีม (24 ธ.ค. 2569): ตารางงานทีมฟื้นฟูแบบเดียวกับที่หัวหน้าเห็นในระบบจัดการ · ดูอย่างเดียว
+ * KinApp แท็บตาราง → ทั้งทีม (24 ธ.ค. 2569): ตารางงานทีมฟื้นฟูแบบเดียวกับที่หัวหน้าเห็นในระบบจัดการ · กดนัดของวันนี้ = เปิดแบบบันทึกทันที
  *  จัดหรือย้ายนัดได้เฉพาะผู้จัดการสาขาและหัวหน้าทีมฟื้นฟู ที่ระบบจัดการ · กดนัดที่ทำแล้ว = ดูบันทึก
  *  ข้อมูลจาก /api/clinic?op=physio_board&team=1 (ดึงเฉพาะตอนเปิดมุมมองนี้ · เหตุผลที่คนอื่นไม่ว่างถูกซ่อนจาก server)
  */
-export default function PhysioTeam({ user, watch }: { user: SessionUser; /** ผู้บริหารดูมุมมองของคนนี้: ใช้ข้อมูลที่ส่งมา ไม่ดึงเอง */ watch?: { board: PhysioBoard } }) {
+export default function PhysioTeam({ user, watch, onAppt, onBlock, tick = 0 }: { user: SessionUser; /** กดนัดที่ยังไม่ทำ · คืน false = ไม่รู้จักเคสนี้ · ไม่ส่ง = ดูอย่างเดียว */ onAppt?: (caseId: string, date: string) => boolean; /** กดนัดสีฟ้าที่ยังไม่ผูกคอร์ส */ onBlock?: (b: PhysioBlock) => void; /** เปลี่ยน = เพิ่งบันทึก ดึงตารางใหม่ */ tick?: number; /** ผู้บริหารดูมุมมองของคนนี้: ใช้ข้อมูลที่ส่งมา ไม่ดึงเอง */ watch?: { board: PhysioBoard } }) {
   const [own, setD] = useState<PhysioBoard | null>(null);
   const ro = !!watch, d = watch?.board ?? own;
   const [err, setErr] = useState(false);
@@ -23,6 +23,7 @@ export default function PhysioTeam({ user, watch }: { user: SessionUser; /** ผ
   }, [ro]);
   usePushRefresh((t) => t.startsWith("physio"), load);
   usePoll(load, 120_000, [load]);
+  useEffect(() => { if (tick) load(); }, [tick, load]);
 
   if (!d) return err
     ? <p className="pk-empty">โหลดตารางไม่สำเร็จ <button type="button" className="kn-link" onClick={load}>ลองใหม่</button></p>
@@ -33,9 +34,9 @@ export default function PhysioTeam({ user, watch }: { user: SessionUser; /** ผ
     .map((t) => { const tag = staffTag(t.role); return { id: t.id, name: tag ? `${t.name} · ${tag}` : t.name }; });
   return (
     <div className="pk-team">
-      <p className="pk-howto">ตารางเดียวกับที่หัวหน้าจัด ดูได้อย่างเดียว · เลื่อนซ้าย–ขวาเพื่อดูคนอื่น · กดนัดที่ทำแล้วเพื่อดูบันทึก</p>
-      <PhysioCalendar d={d} cases={d.cases} therapists={people} today={d.date} canAssign={false} meId={user.id}
-        onOpen={(x) => x.caseId && setHist({ id: x.caseId, name: x.resident })} />
+      <PhysioCalendar d={d} cases={d.cases} therapists={people} today={d.date} canAssign={false} meId={user.id} compact
+        openAll={!!onAppt} onBlock={onBlock}
+        onOpen={(x) => { if (!x.caseId || (x.status !== "done" && onAppt?.(x.caseId, x.date))) return; setHist({ id: x.caseId, name: x.resident }); }} />
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.name ?? ""} onClose={() => setHist(null)} />
     </div>
   );

@@ -125,7 +125,7 @@ export async function insights(br: string | null, r: Range) {
   }));
   // เดือนปัจจุบัน: คนที่พักอยู่และมีห้องแล้ว (ตรงกับหน้าห้องพักและเตียง) · คนที่รอจัดห้องไม่นับเป็นเตียงที่มีคน
   // นับเฉพาะคนที่อยู่ในห้องที่สร้างไว้ในระบบ (เกณฑ์เดียวกับการ์ดอัตราการเข้าพักและหน้าห้องพักและเตียง) · ห้องที่บันทึกไว้แต่ยังไม่ได้สร้าง = ยังไม่นับ
-  const [inBed] = (await sql(`SELECT count(*)::int AS n FROM residents x WHERE coalesce(x.status, '') NOT LIKE 'ย้ายออก%'
+  const [inBed] = (await sql(`SELECT count(*)::int AS n FROM residents x WHERE coalesce(x.status, '') NOT LIKE 'ย้ายออก%' AND coalesce(x.status, '') !~ '^(รอเปิดสัญญา|OPD)'
       AND EXISTS (SELECT 1 FROM rooms r WHERE r.branch_name = x.branch_name AND lower(regexp_replace(trim(r.room_no), '\\s+', ' ', 'g')) = lower(regexp_replace(trim(x.room), '\\s+', ' ', 'g')) AND coalesce(r.status, '') NOT LIKE 'ปิด%') ${B("x.branch_name", 1)}`, P())) as Row[];
   const thisMonth = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 7);
   const occupancy = { capacity: n(cap.n), inBed: n(inBed.n), monthly: occ.map((o) => (o.month === thisMonth ? { ...o, people: n(inBed.n) } : o)) };
@@ -147,7 +147,7 @@ export async function compareBranches(r: Range, money: boolean): Promise<BranchC
   const month = r.to.slice(0, 7);
   const [cap, bed, res, care, alerts, shifts, paid, owe] = await Promise.all([
     g(`SELECT branch_name AS b, coalesce(sum(capacity), 0)::int AS n FROM rooms WHERE coalesce(status, '') NOT LIKE 'ปิด%' GROUP BY 1`),
-    g(`SELECT x.branch_name AS b, count(*)::int AS n FROM residents x WHERE coalesce(x.status, '') NOT LIKE 'ย้ายออก%'
+    g(`SELECT x.branch_name AS b, count(*)::int AS n FROM residents x WHERE coalesce(x.status, '') NOT LIKE 'ย้ายออก%' AND coalesce(x.status, '') !~ '^(รอเปิดสัญญา|OPD)'
         AND EXISTS (SELECT 1 FROM rooms r WHERE r.branch_name = x.branch_name AND lower(regexp_replace(trim(r.room_no), '\s+', ' ', 'g')) = lower(regexp_replace(trim(x.room), '\s+', ' ', 'g')) AND coalesce(r.status, '') NOT LIKE 'ปิด%') GROUP BY 1`),
     g(`SELECT branch_name AS b, count(*)::int AS n FROM residents WHERE status LIKE 'เข้าอยู่%' GROUP BY 1`),
     g(`SELECT branch_name AS b, count(*) FILTER (WHERE status IN ('เสร็จแล้ว','ตรวจแล้ว'))::int AS done,

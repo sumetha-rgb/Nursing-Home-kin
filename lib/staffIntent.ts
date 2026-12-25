@@ -22,3 +22,5 @@ export function cashierLanded() {
 }
 /** แจ้งส่วนอื่นของหน้า (ตัวเลขที่เมนู) ว่าจำนวนรออนุมัติเปลี่ยน */
 export const PENDING_EVENT = "kin-staff-pending";
+/** จำนวนคนรอเปิดสัญญาเปลี่ยน · detail = จำนวนล่าสุด (ไม่มี = ให้เมนูถามใหม่) */
+export const WAIT_EVENT = "kin-wait-contract";

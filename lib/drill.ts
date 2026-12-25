@@ -51,7 +51,7 @@ export async function drill(q: DrillQuery): Promise<{ rows?: DrillRow[]; records
   const rowsOf = (rs: Row[]) => rs.map((r) => ({ key: String(r.k), num: num(r.num), den: num(r.den), n: r.n === undefined ? undefined : num(r.n) }));
 
   if (q.kpi === "occ") {
-    const occ = `(SELECT count(*) FROM residents x WHERE x.branch_name = r.branch_name AND ${ROOM_KEY("x.room")} = ${ROOM_KEY("r.room_no")} AND coalesce(x.status, '') NOT LIKE 'ย้ายออก%')`;
+    const occ = `(SELECT count(*) FROM residents x WHERE x.branch_name = r.branch_name AND ${ROOM_KEY("x.room")} = ${ROOM_KEY("r.room_no")} AND coalesce(x.status, '') NOT LIKE 'ย้ายออก%' AND coalesce(x.status, '') !~ '^(รอเปิดสัญญา|OPD)')`;
     const base = `FROM rooms r WHERE coalesce(r.status, '') NOT LIKE 'ปิด%' AND $1::text IS NOT NULL AND $2::text IS NOT NULL ${W}`;
     if (by) return { rows: rowsOf(await sql(`SELECT ${by} AS k, sum(LEAST(${occ}, r.capacity))::int AS num, sum(r.capacity)::int AS den ${base} GROUP BY 1`, params) as Row[]) };
     return { records: await sql(`SELECT r.room_no AS room, r.branch_name AS branch, ${dash("r.room_type")} AS type, ${dash("r.floor")} AS floor, (r.capacity - LEAST(${occ}, r.capacity))::int AS free

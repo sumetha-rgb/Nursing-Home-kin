@@ -18,6 +18,7 @@ import { ResidentPicker } from "@/components/SearchSelect";
 import { AppProvider, useApp } from "@/lib/app";
 import { downloadCsv, SYNC_ERROR_EVENT, useCrud, useRecords } from "@/lib/store";
 import { useResidents } from "@/lib/care";
+import { isOpd, waitContract } from "@/lib/rooms";
 import { useAutoRefresh, usePoll } from "@/lib/autoRefresh";
 import { HEALTH } from "@/lib/mock";
 import { daysLeft, Drug, DRUGS0, drugsFor, iso, MEALS, nowTh, Pack } from "@/lib/pharmacy";
@@ -267,7 +268,8 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const { rows: healthRows, add: addHealth } = useCrud("health", HEALTH);
   const { residents: live } = useResidents();
   // รายชื่อจริงจากทะเบียนผู้รับบริการ (สำเนาในเครื่องใช้ตอนออฟไลน์) · ไม่ใช้ชื่อตัวอย่าง
-  const RESIDENTS = live.map((r) => ({ id: r.id, name: r.full_name, room: r.room ?? "-", age: r.age ?? "-" }));
+  // พยาบาลไม่เห็น OPD (มาเฉพาะฟื้นฟู ไม่ได้พัก) · ทีมฟื้นฟูเห็นทุกคน
+  const RESIDENTS = live.filter((r) => physio || !isOpd(r.status)).map((r) => ({ id: r.id, name: r.full_name, room: r.room ?? "-", age: r.age ?? "-", wait: waitContract(r.status) }));
   // นัดหมายและงานส่วนกลาง: ชุดข้อมูลเดียวกับที่ผู้จัดการ/หัวหน้าพยาบาลบันทึกในระบบจัดการ
   const { rows: apptRows } = useCrud("appointments", []);
   // งานส่วนกลาง: ทำแล้วถ่ายรูปส่ง (รอบละครั้ง ทุกวัน / ทุกสัปดาห์ / ทุกเดือน) · นับเป็นผลงานใน KPI
@@ -936,7 +938,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
                     <button type="button" className="kn-res" onClick={() => setResPick(r)} aria-label={`เปิดหน้า ${r.name}`}>
                       <Avatar kind="resident" id={r.id} name={r.name} size={40} />
                       <span className="ka-t"><b>{r.name}{allergy[r.name] && <em className="ka-flag bad">แพ้ยา</em>}</b>
-                        <small>{r.age} ปี</small>
+                        <small>{r.wait ? "ยังไม่ได้เปิดสัญญา · แจ้งแคชเชียร์" : `${r.age} ปี`}</small>
                         <span className="ka-tags">{statusOf(r.name).map(([c, t]) => <em key={t} className={`ka-flag ${c}`}>{t}</em>)}</span></span>
                       <Icon name="chevron" className="ka-chev" />
                     </button>

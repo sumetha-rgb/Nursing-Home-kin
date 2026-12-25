@@ -19,6 +19,7 @@ import WeekSummary from "./WeekSummary";
 import { fetchProfile, Profile, thDate, thWhen } from "@/lib/care";
 import { evaluateVitals, LEVEL_TH, levelOf, LIMITS, parseVitals, Vitals } from "@/lib/vitals";
 import { isNoAllergy } from "@/lib/medicalLists";
+import { WAIT_CONTRACT_MSG, waitContract } from "@/lib/rooms";
 import { fetchVitalDue, INTAKE_SINCE, needOf, VITAL_DUE_EVENT } from "@/lib/vitalPlan";
 import { mealByClock } from "@/components/pharmacy/GiveMeds";
 
@@ -254,6 +255,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
             </span>} />
             {r.status && <StatusBadge value={r.status} />}
           </div>
+          {waitContract(String(r.status ?? "")) && <p role="status" className="pl-warn">{WAIT_CONTRACT_MSG}</p>}
           {allergy.length > 0 && <p role="alert" className="care-allergy"><Icon name="alert" className="h-5 w-5 shrink-0" /><span><b>ระวัง · {allergy.join(" · ")}</b><small>ข้อมูลจากสัญญา · ตรวจก่อนให้ยาและอาหารทุกครั้ง</small></span></p>}
 
           {/* มือถือ: แถบ 5 หัวข้อหลัก (งานวันนี้ก่อน) + อื่น ๆ ติดหัวจอตอนเลื่อน · ตัวเลข = เรื่องค้าง · อื่น ๆ = แผ่นเลื่อนขึ้นจากล่าง (หัวข้อที่เหลือ จัดกลุ่ม พร้อมสถานะล่าสุด) */}

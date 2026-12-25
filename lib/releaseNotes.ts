@@ -21,11 +21,15 @@ const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"];
 
 export const RELEASE: Release = {
-  date: "24 ธ.ค. 2569",
+  date: "25 ธ.ค. 2569",
   items: [
-    { text: "ลาดพร้าว 71: เชื่อมตารางทีมฟื้นฟูกับ Google Sheet ได้", where: "console", for: ["Branch Admin"] },
-    { text: "เลือกดูทีละสาขาได้ที่ชื่อสาขาบนหัวแอป", where: "app", for: ["Global Admin"] },
-    { text: "ดูตารางและเคสของนักบำบัดแต่ละคนได้", where: "app", for: ["Global Admin"] },
+    { text: "เมนูรอเปิดสัญญา รวมคนที่เริ่มทำแล้วแต่ยังไม่มีสัญญา", where: "console", for: ["Cashier", ...BOSS] },
+    { text: "เปิดสัญญาให้คนที่รอ เลือก IPD หรือ OPD ได้", where: "console", for: ["Cashier", "Branch Admin"] },
+    { text: "ลาดพร้าว 71: จำนวนครั้งของคอร์สนับต่อจาก Google Sheet", for: [...REHAB, "Branch Admin", "Cashier"] },
+    { text: "กดช่องในตารางแล้วบันทึกและตัดคอร์สได้เลย", where: "app", for: REHAB },
+    { text: "บันทึกการฟื้นฟูได้โดยไม่ต้องแนบรูป", where: "app", for: REHAB },
+    { text: "เพิ่มคอร์สยกมา ตั้งจำนวนครั้งและครั้งเริ่มต้นได้", for: [...REHAB, "Branch Admin"] },
+    { text: "โหลดตารางทีมฟื้นฟูเป็น CSV ได้", for: [...REHAB, "Branch Admin"] },
   ],
 };
 

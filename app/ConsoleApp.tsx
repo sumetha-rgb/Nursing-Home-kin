@@ -7,7 +7,7 @@ import PasswordDialog from "@/components/PasswordDialog";
 import CsvCompanyAsk from "@/components/CsvCompanyAsk";
 import { AppProvider } from "@/lib/app";
 import { useSession } from "@/lib/session";
-import { can, hasConsole, residentsLite } from "@/lib/perms";
+import { can, canWait, hasConsole, residentsLite } from "@/lib/perms";
 import CashierOnly from "@/components/CashierOnly";
 import { Skeleton } from "@/components/ui";
 import { wantStaffFilter } from "@/lib/staffIntent";
@@ -58,6 +58,7 @@ const Physio = view(() => import("@/components/views/Physio").then((m) => m.Phys
 const Settings = view(() => import("@/components/views/Settings").then((m) => m.Settings));
 const SalesTax = view(() => import("@/components/views/SalesTax").then((m) => m.SalesTax));
 const Revenue = view(() => import("@/components/views/Revenue").then((m) => m.Revenue));
+const WaitContracts = view(() => import("@/components/views/WaitContracts").then((m) => m.WaitContracts));
 const Deposits = view(() => import("@/components/views/Deposits").then((m) => m.Deposits));
 
 const VIEWS: Record<ViewId, ComponentType> = {
@@ -90,10 +91,11 @@ const VIEWS: Record<ViewId, ComponentType> = {
   sales_tax: SalesTax,
   revenue: Revenue,
   deposits: Deposits,
+  wait_contracts: WaitContracts,
 };
 
 const viewsOf = (user: NonNullable<ReturnType<typeof useSession>["user"]>): ViewId[] =>
-  NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : n.id === "residents" ? can(user, "residents") || residentsLite(user) : can(user, n.id)) ? [n.id] : []));
+  NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : n.id === "wait_contracts" ? canWait(user) : n.id === "residents" ? can(user, "residents") || residentsLite(user) : can(user, n.id)) ? [n.id] : []));
 
 function Splash() {
   return <main><Skeleton page /></main>;
