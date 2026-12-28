@@ -32,7 +32,7 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
   const shown = only ? items.filter((h) => dOf(h) === only) : items;
   return (
     <>
-      {showTabs && <div className="segmented-tabs ps-seg" role="group" aria-label="เลือกดูบันทึกตามสาขาวิชา">
+      {showTabs && <div className="segmented-tabs ps-seg" role="group" aria-label="เลือกดูบันทึกตามวิชาชีพ">
         {([["", "ทั้งหมด", items.length] as const, ...tabs]).map(([k, t, c]) => (
           <button key={k || "all"} type="button" aria-pressed={only === k} className={only === k ? "is-selected" : ""} onClick={() => setOnly(k)}>{t} <b>{c}</b></button>))}
       </div>}

@@ -187,7 +187,7 @@ export function Physio() {
 
         <div className="pt-pages"><Tabs tabs={sheetTab ? [...PAGES, SHEET_TAB] : PAGES} value={pg} onChange={setPg} /></div>
         {pg === SHEET_TAB && sheetTab && <PhysioSheet branch={br} onChanged={load} />}
-        {pg !== SHEET_TAB && <div className="disc-pick" role="group" aria-label="เลือกดูตามสาขาวิชา">
+        {pg !== SHEET_TAB && <div className="disc-pick" role="group" aria-label="เลือกดูตามวิชาชีพ">
           {([["", "ทั้งทีม", DISCS.reduce((s, x) => s + nDisc(x), 0)] as const, ...DISCS.filter((x) => x === "PT" || nDisc(x) > 0 || disc === x).map((x) => [x, `${x} ${DISC_TH[x]}`, nDisc(x)] as const)]).map(([k, t, n]) => (
             <button key={k || "all"} type="button" aria-pressed={disc === k} className={disc === k ? "is-selected" : ""} onClick={() => setDisc(k)}>{t} <small>{n}</small></button>))}
         </div>}

@@ -233,7 +233,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         {opts.time && !dn && !v && left > 0 && myDay(c, tIso) && reqBox(c, tIso)}
         {(dn && !v
           ? <button type="button" className="btn-soft pk-detail" onClick={() => openLast(c)}>ดูรายละเอียดที่บันทึก</button>
-          : <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูบันทึกของทีม ทุกสาขา</button>)}
+          : <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูบันทึกของทีม ทุกวิชาชีพ</button>)}
         {evalBar(c)}
       </li>
     );
@@ -488,7 +488,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
                   {onResident && p.rid && <button type="button" onClick={() => onResident(p.rid)} aria-label={`เปิดหน้าประวัติ ${p.name}`}>ดูประวัติ ›</button>}
                 </div>
                 <ul>{p.cs.map(({ c, my }) => course(c, my[0]?.date))}</ul>
-                <button type="button" className="btn-soft pk-detail" onClick={() => openHist(p.cs[0].c)}>ดูบันทึกของทีม ทุกสาขา</button>
+                <button type="button" className="btn-soft pk-detail" onClick={() => openHist(p.cs[0].c)}>ดูบันทึกของทีม ทุกวิชาชีพ</button>
                 {!watch?.team && evalBar(p.cs[0].c)}
               </li>
             ))}</ul>}

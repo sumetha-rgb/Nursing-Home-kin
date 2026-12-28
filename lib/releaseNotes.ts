@@ -23,10 +23,7 @@ const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports S
 export const RELEASE: Release = {
   date: "28 ธ.ค. 2569",
   items: [
-    { text: "ดูบันทึกการฟื้นฟูของเพื่อนร่วมทีมได้ครบ 7 สาขา ในเคสเดียวกัน", for: [...REHAB, "Branch Admin"] },
-    { text: "เปิดมาเจอสาขาของตัวเองก่อน พร้อมแบบประเมินรายเดือนในหน้าเดียวกัน", for: REHAB },
-    { text: "สรุปครั้งล่าสุดของทุกวิชาชีพ: อาการ สิ่งที่ทำ แผนครั้งหน้า", for: [...REHAB, "Branch Admin"] },
-    { text: "เพิ่มตำแหน่งนักจิตวิทยาและนักดนตรีบำบัด", for: ["Branch Admin", "Psych", "Music"] },
+    { text: "หน้าบันทึกการฟื้นฟูของทีม ใช้คำว่า วิชาชีพ แทน สาขา", for: [...REHAB, "Branch Admin"] },
   ],
 };
 
