@@ -75,7 +75,7 @@ export function opdCard(raw: string): { name: string; no: string; total: number 
   // นามสกุลอยู่บรรทัดถัดไป
   const down = khun && n === 1 && toks.length === 1 && !!L[1] && word(L[1]) && !/ปวด|เสื่อม|อักเสบ|ผ่าตัด|ไหล่|เข่า/.test(L[1]), name = [...toks.slice(0, n), ...(down ? [L[1]] : [])].join(" ");
   const total = counts.length ? Number(counts[0][3]) : null, same = counts.filter((m) => Number(m[3]) === total), no = [...new Set(same.flatMap((m) => [m[1], ...(m[2] ? [m[2]] : [])]))].slice(0, 4).join("+");
-  const more = [...(isNew ? ["NEW"] : []), toks.slice(n).join(" "), ...L.slice(down ? 2 : 1)].map((x) => noPhone(x.replace(OCOUNT, "").replace(/\(\s*\)/g, "")).replace(/^(?:(?:PT|OT|ST|SLP|SS|HD|OPD|ทำ)\s*)+$/i, "").trim()).filter(Boolean), pl = more.findIndex((x) => /^\(?\s*(ห้อง|ชั้น|ยิม|สระ|เตียง)/.test(x));
+  const more = [...(isNew ? ["NEW"] : []), toks.slice(n).join(" "), ...L.slice(down ? 2 : 1)].map((x) => noPhone(x.replace(OCOUNT, "").replace(/\(\s*\)/g, "")).replace(/^(?:(?:PT|OT|ST|SLP|SS|T?CM|Music|HD|OPD|ทำ)\s*)+$/i, "").trim()).filter(Boolean), pl = more.findIndex((x) => /^\(?\s*(ห้อง|ชั้น|ยิม|สระ|เตียง)/.test(x));
   return { name: name.slice(0, 80), no, total, place: pl >= 0 ? more[pl].slice(0, 60) : "", memo: more.filter((_, x) => x !== pl).join(" · ").slice(0, 200) };
 }
 
@@ -157,7 +157,7 @@ export function parseTab(tab: SheetTab): { days: SheetDay[]; bad: SheetBad[] } |
           else {
             day.busy.push({ nick, unit, s: T[r]!, e: endOf(rows[j - 1]), text, cell });
             // มีเลขครั้งแต่บรรทัดแรกไม่ใช่ "ห้อง ชื่อ" = น่าจะเป็นนัดที่พิมพ์ไม่ครบ
-            if (!out && parts.slice(0, 4).some((x) => /^(PT|OT|ST|SLP|SS|CM|HD)\b/i.test(one(x)) && COUNT.test(one(x)))) day.bad.push({ cell, why: "น่าจะเป็นนัด แต่ช่องแรกไม่ใช่ \"ห้อง ชื่อ\" · แสดงเป็นช่วงไม่ว่างไว้ก่อน" });
+            if (!out && parts.slice(0, 4).some((x) => /^(PT|OT|ST|SLP|SS|T?CM|Music|HD)\b/i.test(one(x)) && COUNT.test(one(x)))) day.bad.push({ cell, why: "น่าจะเป็นนัด แต่ช่องแรกไม่ใช่ \"ห้อง ชื่อ\" · แสดงเป็นช่วงไม่ว่างไว้ก่อน" });
           }
           i = j - 1;
         }
@@ -285,8 +285,8 @@ export const carryWhyNot = (a: { no: string; total: number | null }, hadCourse: 
   const n = sheetNo(a.no);
   return !n || !a.total ? "ชีตไม่ได้เขียนครั้งที่และจำนวนคอร์ส" : n > a.total ? `ชีตเขียนครั้งที่ ${n} เกินคอร์ส ${a.total} ครั้ง` : hadCourse ? "คอร์สในระบบใช้ครบแล้ว ต้องซื้อคอร์สใหม่" : n === 1 ? "เป็นครั้งที่ 1 ของคอร์สใหม่ ต้องซื้อคอร์สก่อน" : "";
 };
-/** หัวคอลัมน์ในชีต (IPD · OT · SLP …) → สาขาวิชา */
-export const unitDisc = (u?: string): Disc => (/^OT/i.test(u ?? "") ? "OT" : /^(ST|SLP)/i.test(u ?? "") ? "ST" : /^TCM/i.test(u ?? "") ? "TCM" : /^SS/i.test(u ?? "") ? "SS" : "PT");
+/** หัวคอลัมน์ในชีต (IPD · OT · SLP · CM = แพทย์แผนจีน · Music …) → สาขาวิชา */
+export const unitDisc = (u?: string): Disc => (/^OT/i.test(u ?? "") ? "OT" : /^(ST|SLP)/i.test(u ?? "") ? "ST" : /^(TCM|CM)\b/i.test(u ?? "") ? "TCM" : /^SS/i.test(u ?? "") ? "SS" : /^PSY/i.test(u ?? "") ? "PSY" : /^MUS/i.test(u ?? "") ? "MUS" : "PT");
 /** ชื่อคอร์สยกมาที่ตั้งให้เอง เช่น กายภาพบำบัด 20 ครั้ง */
 export const carryName = (unit: string | undefined, total: number) => `${DISC_TH[unitDisc(unit)]} ${total} ครั้ง`;
 /** ข้อความที่พิมพ์ทับชื่อในช่องนัด เช่น "แจ้งของด มีฉีดยา" · ไม่ใช่ชื่อคน และไม่ใช่นัดที่ต้องบันทึก */

@@ -5,7 +5,7 @@ import Icon from "../Icon";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
 import { can, canAdmission, canNurseNote } from "@/lib/perms";
-import { DISC_TH, DISCS, evalDiscOf, isTherapist, ROLE_INFO, Role, toDisc, type Disc } from "@/lib/roles";
+import { DISC_TH, discOf, DISCS, isTherapist, ROLE_INFO, Role, toDisc, type Disc } from "@/lib/roles";
 import { money } from "@/lib/billing";
 import { ADM_PARTS, ADMISSION, ADMISSION_FIELDS, admDetailOn, admField, admPartInfo, admShown, admValue, AdmField, type AdmPart, type AdmStep, FA_KEYS, gridTotal, CHRONIC_OTHER, MULTI_TH, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, partKeys, SupplyItem } from "@/lib/clinic";
 import { DataTable, Field, Modal } from "../ui";
@@ -14,7 +14,7 @@ import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
 import PhysioAssign from "./PhysioAssign";
 import PhysioRecordModal, { RecordTarget } from "./PhysioRecord";
 import PhysioSessions from "./PhysioSessions";
-import RehabEval from "./RehabEval";
+import RehabTeam from "./RehabTeam";
 import PhysioCloseCourse, { CloseTarget } from "./PhysioCloseCourse";
 import PhysioCarry, { type CarryTarget } from "./PhysioCarry";
 import { courseOpt, fillFromCourse, physioCourses } from "@/lib/priceList";
@@ -571,7 +571,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   /** ครั้งที่ใช้ของคอร์สแยกตามวิชาชีพ (บันทึกเก่าไม่มีป้าย = PT) · วิชาชีพอื่นนับตามบันทึก ที่เหลือของครั้งที่ใช้ = PT */
   const discN = (courseId: string, used: number) => {
     const xs = sessions.filter((n) => n.data.course_id === courseId);
-    const o = { PT: 0, OT: 0, ST: 0, TCM: 0, SS: 0 } as Record<Disc, number>;
+    const o = Object.fromEntries(DISCS.map((x) => [x, 0])) as Record<Disc, number>;
     let rest = used;
     for (const x of DISCS) if (x !== "PT") { o[x] = Math.min(xs.filter((n) => toDisc(n.data.disc) === x).length, rest); rest -= o[x]; }
     o.PT = rest;
@@ -632,8 +632,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
           </section>
         );
       })}</div>
-      {!c.meta && <div><h4 className="profile-sub">แบบประเมินรายเดือน (Pre-test · Post-test)</h4><RehabEval residentId={id} defaultDisc={evalDiscOf(user?.role)} /></div>}
-      <div ref={listRef} className="scroll-mt-4"><h4 className="profile-sub">{c.meta ? "วันที่ทำ (ทีมฟื้นฟู)" : "ประเมินและ Progress note"}</h4>
+      <div ref={listRef} className="scroll-mt-4"><h4 className="profile-sub">{c.meta ? "วันที่ทำ (ทีมฟื้นฟู)" : "การฟื้นฟูของเคสนี้"}</h4>
         {(c.courses.length > 1 || (c.courses.length > 0 && noCourseN > 0)) && sessions.length > 0 && <div className="ps-course">
           <span>คอร์ส</span>
           <PickList value={courseF} onChange={setCourseF} aria-label="เลือกดูบันทึกตามคอร์ส" title="เลือกคอร์ส" options={[
@@ -644,7 +643,7 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
           {courseF && <button type="button" className="row-action" onClick={() => setCourseF("")}>ดูทุกคอร์ส</button>}
         </div>}
         {c.meta && <p className="mb-2 text-xs text-gold-500">แสดงครั้งที่ วันเวลา และผู้ทำ · เนื้อหาการรักษาดูได้เฉพาะทีมดูแลและทีมฟื้นฟู</p>}
-        <PhysioSessions key={courseF || "all"} items={shownSessions.map(toHist)} empty={courseF ? "คอร์สนี้ยังไม่มีบันทึก" : undefined} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={c.meta ? undefined : (h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
+        <RehabTeam key={courseF || "all"} items={shownSessions.map(toHist)} own={isTherapist(user?.role) ? discOf(user?.role) : null} start={courseF ? "" : undefined} all={!!courseF} evalOf={c.meta ? undefined : { residentId: id }} empty={courseF ? "คอร์สนี้ยังไม่มีบันทึก" : undefined} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={c.meta ? undefined : (h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
           setRecT({ courseId: k?.id ?? "", courseName: k?.name ?? h.title ?? "", used: k?.used ?? 0, total: k?.total ?? 0, residentName: name, edit: h }); }} /></div>
       <PhysioAssign c={assign} cases={board?.cases ?? []} therapists={board?.therapists ?? []} blocks={board?.blocks} hours={board?.hours} today={board?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10)}
         doneToday={!!assign && !!board?.today.some((t) => t.course_id === assign.id)} onClose={() => setAssign(null)} onSaved={() => { setBoard(null); reload(); }} />

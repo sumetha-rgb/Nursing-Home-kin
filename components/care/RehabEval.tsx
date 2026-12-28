@@ -26,13 +26,12 @@ function delta(m: Measure, cur: unknown, prev: unknown) {
 
 /**
  * แบบประเมินทีมฟื้นฟูรายเดือน (PT · OT): ตาราง Pre-test → Post-test แต่ละเดือน + ค่าปกติ + แปลผลครั้งล่าสุด + วิธีแปลผล
- *  ใช้ที่หน้าทีมฟื้นฟูของผู้รับบริการ (residentId) และ KinApp (courseId)
+ *  แสดงทีละสาขาตาม disc (แท็บเลือกสาขาอยู่ที่ RehabTeam) · ใช้ที่หน้าทีมฟื้นฟูของผู้รับบริการ (residentId) และ KinApp (courseId)
  */
-export default function RehabEval({ residentId, courseId, defaultDisc }: { residentId?: string; courseId?: string; defaultDisc?: Disc }) {
+export default function RehabEval({ residentId, courseId, disc, onChanged }: { residentId?: string; courseId?: string; disc: Disc; /** บันทึกหรือลบแล้ว */ onChanged?: () => void }) {
   const { toast, confirm } = useApp();
   const [d, setD] = useState<Resp | null>(null);
   const [err, setErr] = useState("");
-  const [disc, setDisc] = useState<Disc>(defaultDisc ?? "PT");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusy] = useState(false);
   const [openT, setOpenT] = useState<string | null>(null);
@@ -53,7 +52,6 @@ export default function RehabEval({ residentId, courseId, defaultDisc }: { resid
   useEffect(load, [load]);
 
   const list = useMemo(() => (d?.items ?? []).filter((x) => x.disc === disc), [d, disc]);
-  const n = { PT: d?.items.filter((x) => x.disc === "PT").length ?? 0, OT: d?.items.filter((x) => x.disc === "OT").length ?? 0 };
   // เลื่อนตารางไปครั้งล่าสุด (ขวาสุด)
   useEffect(() => {
     const el = scroller.current; if (el) el.scrollLeft = el.scrollWidth;
@@ -83,14 +81,14 @@ export default function RehabEval({ residentId, courseId, defaultDisc }: { resid
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "บันทึกไม่สำเร็จ");
       toast(draft.id ? "แก้แบบประเมินแล้ว" : `บันทึก${list.length && !draft.id ? " Post-test" : " Pre-test"} แล้ว`);
-      setDraft(null); load();
+      setDraft(null); load(); onChanged?.();
     } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
   };
   const del = (x: RehabEval) => confirm({ title: "ลบแบบประเมิน", danger: true, okLabel: "ลบ", message: `ลบ${EVAL_TITLE[x.disc]} วันที่ ${thDate(x.date)} ใช่หรือไม่`, onOk: async () => {
     const r = await fetch("/api/rehab-eval", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "delete", id: x.id }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) return toast(j.error || "ลบไม่สำเร็จ");
-    setDraft(null); toast("ลบแล้ว"); load();
+    setDraft(null); toast("ลบแล้ว"); load(); onChanged?.();
   } });
   const put = (k: string, v: string) => setDraft((x) => (x ? { ...x, scores: { ...x.scores, [k]: v } } : x));
   const lastShown = draft?.id ? list[list.findIndex((x) => x.id === draft.id) - 1] : last;
@@ -98,12 +96,9 @@ export default function RehabEval({ residentId, courseId, defaultDisc }: { resid
 
   return (
     <div className="re">
-      <div className="re-bar">
-        <div className="segmented-tabs ps-seg !mb-0" role="group" aria-label="เลือกแบบประเมิน">
-          {(["PT", "OT"] as Disc[]).map((k) => <button key={k} type="button" aria-pressed={disc === k} className={disc === k ? "is-selected" : ""} onClick={() => setDisc(k)}>{DISC_TH[k]} <b>{n[k]}</b></button>)}
-        </div>
-        {canAdd && <button type="button" className="btn-primary !py-2" onClick={openNew}><Icon name="plus" className="h-4 w-4" /> {list.length ? "ประเมินเดือนนี้ (Post-test)" : "ประเมินครั้งแรก (Pre-test)"}</button>}
-      </div>
+      {canAdd && <div className="re-bar">
+        <button type="button" className="btn-primary !py-2" onClick={openNew}><Icon name="plus" className="h-4 w-4" /> {list.length ? "ประเมินเดือนนี้ (Post-test)" : "ประเมินครั้งแรก (Pre-test)"}</button>
+      </div>}
       <p className={`re-due ${!last ? "is-none" : due! <= today ? "is-due" : ""}`}>
         {!last ? `ยังไม่มี Pre-test ${DISC_TH[disc]} · ประเมินครั้งแรกแล้วประเมินซ้ำเดือนละครั้ง`
           : due! <= today ? <><b>ครบกำหนดประเมินประจำเดือนแล้ว</b> · ประเมินล่าสุด {thDate(last.date)}</>

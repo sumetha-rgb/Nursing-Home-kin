@@ -20,7 +20,7 @@ const painTone = (p: string) => (Number(p) >= 7 ? "is-hi" : Number(p) >= 4 ? "is
  * บันทึกการฟื้นฟู (กายภาพบำบัด PT · กิจกรรมบำบัด OT) ทีละครั้งแบบการ์ด (อ่านง่ายทั้งคอมและมือถือ) · ใช้ร่วมกัน: โปรไฟล์ผู้รับบริการ · หน้าต่างประวัติ · KinApp
  *  หัวการ์ด = ครั้งที่ + วันเวลา + ผู้บันทึก · แถบสรุป = เวลาทำ ปวด การเคลื่อนไหว กิจกรรม · สัญญาณชีพ · บันทึกการตรวจรักษา · รูป · แก้ไขได้ภายใน 7 วัน
  */
-export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยังไม่มีบันทึกการฟื้นฟู" }: { items: PhysioHistory[] | null; onEdit?: (h: PhysioHistory) => void; onCopy?: (h: PhysioHistory) => void; empty?: string }) {
+export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยังไม่มีบันทึกการฟื้นฟู", tabs: showTabs = true }: { /** false = หน้าที่ใช้เลือกสาขาให้แล้ว (RehabTeam) */ tabs?: boolean; items: PhysioHistory[] | null; onEdit?: (h: PhysioHistory) => void; onCopy?: (h: PhysioHistory) => void; empty?: string }) {
   const [zoom, setZoom] = useState<string | null>(null);
   // เลือกดู: ทั้งหมด / กายภาพบำบัด / กิจกรรมบำบัด · บันทึกเก่าไม่มีป้าย = PT · ครั้งที่ยังนับรวมทั้งคอร์ส
   const [only, setOnly] = useState<Disc | "">("");
@@ -32,10 +32,10 @@ export default function PhysioSessions({ items, onEdit, onCopy, empty = "ยั�
   const shown = only ? items.filter((h) => dOf(h) === only) : items;
   return (
     <>
-      <div className="segmented-tabs ps-seg" role="group" aria-label="เลือกดูบันทึกตามสาขาวิชา">
+      {showTabs && <div className="segmented-tabs ps-seg" role="group" aria-label="เลือกดูบันทึกตามสาขาวิชา">
         {([["", "ทั้งหมด", items.length] as const, ...tabs]).map(([k, t, c]) => (
           <button key={k || "all"} type="button" aria-pressed={only === k} className={only === k ? "is-selected" : ""} onClick={() => setOnly(k)}>{t} <b>{c}</b></button>))}
-      </div>
+      </div>}
       {!shown.length && <p className="pk-empty">ยังไม่มีบันทึก{only ? DISC_TH[only] : ""}</p>}
       <ol className="ps-list">{shown.map((h) => {
         const m = (h.title ?? "").match(/^(.*?)\s*ครั้งที่\s*(\d+)\/(\d+)\s*$/);

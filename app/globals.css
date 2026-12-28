@@ -5976,6 +5976,9 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .ps-disc.is-st, .pc-key.is-st { color:#5B3F8C; background:#ECE5F6; }
 .ps-disc.is-tcm, .pc-key.is-tcm { color:#9B2C2C; background:#F8E1DF; }
 .ps-disc.is-ss, .pc-key.is-ss { color:#2F6B3F; background:#E1F0E4; }
+/* PSY = จิตวิทยา (เขียวน้ำทะเล) · MUS = ดนตรีบำบัด (ชมพูเข้ม) */
+.ps-disc.is-psy, .pc-key.is-psy { color:#17616B; background:#DCF0F2; }
+.ps-disc.is-mus, .pc-key.is-mus { color:#8F2C68; background:#F8E2EF; }
 .pc-key { display:inline-block; padding:0 6px; border-radius:5px; font-weight:600; }
 /* แถบครั้งที่ใช้ของคอร์สทีมฟื้นฟู (เดิมชื่อ pc-bar ชนกับแถบเครื่องมือปฏิทินทีมฟื้นฟู ทำให้แถบเครื่องมือเหลือสูง 8px · 21 ธ.ค. 2569) */
 .pc-use { display:flex; gap:2px; height:8px; margin-top:12px; overflow:hidden; border-radius:999px; background:#DED3BF; }
@@ -5986,6 +5989,8 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .pc-use i.is-st { background:#6F52A3; }
 .pc-use i.is-tcm { background:#B23A36; }
 .pc-use i.is-ss { background:#3E8A52; }
+.pc-use i.is-psy { background:#23808D; }
+.pc-use i.is-mus { background:#B04486; }
 .pc-use i:first-child { border-radius:999px 0 0 999px; }
 .ps-seg { width:max-content; margin-bottom:10px; }
 .ps-seg button b { margin-left:4px; font-weight:600; color:#A58E65; }
@@ -6128,6 +6133,34 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .re-guide dl { margin-top:6px; display:flex; flex-direction:column; gap:6px; font-size:12.5px; color:#5C4C33; }
 .re-guide dt { font-weight:600; }
 @media (max-width:640px) { .re-table .re-name { min-width:140px; } }
+/* การฟื้นฟูของเคสนี้ (components/care/RehabTeam): แท็บครบทุกสาขา · มือถือเป็นช่องเลือก · ครั้งล่าสุดของแต่ละวิชาชีพ */
+.rt { display:flex; flex-direction:column; gap:14px; }
+.rt-tabs { display:flex; flex-wrap:wrap; gap:3px; padding:4px; border-radius:12px; background:#ede5d7; }
+.rt-tabs button { min-height:38px; padding:5px 13px; border-radius:9px; font-size:13.5px; color:#66553a; white-space:nowrap; transition:background .15s,color .15s; }
+.rt-tabs button:hover:not(.is-selected) { background:#F5EFE3; }
+.rt-tabs button b { margin-left:5px; font-weight:600; color:#7D6743; }
+.rt-tabs button.is-none { color:#7D6B4C; }
+.rt-tabs button.is-selected { background:#fff; color:#2f2618; font-weight:600; box-shadow:0 1px 3px #3b302024; }
+.rt-tabs em, .rt-st em { font-style:normal; font-size:12px; font-weight:600; color:#1f6b45; background:#e4f3ea; border-radius:999px; padding:1px 9px; white-space:nowrap; }
+.rt-tabs em { margin-left:6px; }
+.rt-pick { display:none; }
+.rt-st { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin-top:-6px; font-size:13px; color:#6B5A3E; }
+.rt-st:has(.rt-hint) { display:none; }
+.rt-st em.is-view { color:#6b5a3e; background:#f3ecdd; }
+.rt-st button { min-height:40px; color:#73592f; font-weight:500; text-decoration:underline; text-underline-offset:3px; }
+.rt-h { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:2px 10px; margin-bottom:8px; font-size:14.5px; font-weight:600; color:#4a4032; }
+.rt-h small { font-size:12.5px; font-weight:400; color:#7D6743; }
+.rt-nil { padding:12px 14px; border:1.5px dashed #d8c8a8; border-radius:12px; background:#fbf8f2; font-size:14px; color:#6b5a3e; }
+.rt-more { width:100%; justify-content:center; margin-top:10px; }
+.rt-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr)); gap:10px; }
+.rt-card { display:flex; flex-direction:column; gap:7px; padding:12px 14px; border:1px solid #EDE5D6; border-radius:14px; background:#fff; font-size:14px; color:#302b24; }
+.rt-card header b { display:block; font-weight:600; } .rt-card header small { font-size:12.5px; color:#7D6743; }
+.rt-card dl { display:grid; gap:5px; } .rt-card dt { font-size:12.5px; font-weight:600; color:#8B6E3E; }
+.rt-card dd, .rt-card p { white-space:pre-line; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+.rt-card > button { align-self:flex-start; min-height:40px; margin-top:auto; font-size:13.5px; font-weight:500; color:#73592f; text-decoration:underline; text-underline-offset:3px; }
+.rt-tabs button:focus-visible, .rt-st button:focus-visible, .rt-card > button:focus-visible { outline:2px solid #b89560; outline-offset:2px; border-radius:9px; }
+@media (max-width:640px) { .rt-tabs { display:none; } .rt-pick { display:block; } .rt-st:has(.rt-hint) { display:flex; } }
+@media print { .rt-tabs, .rt-pick, .rt-st, .rt-more { display:none!important; } }
 /* ฟอร์มแบบประเมินรายเดือน (ออกแบบใหม่ 11 ธ.ค. 2569): หมวดเป็นการ์ด · ข้อตัวเลขชื่อซ้ายช่องขวาบรรทัดเดียว · ระดับเป็นปุ่มกดเลือก · คอม 2 คอลัมน์ */
 .ref { display:flex; flex-direction:column; gap:14px; }
 .ref-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 16px; padding:12px 14px; border-radius:14px; background:#FBF8F2; border:1px solid #EFE6D4; }

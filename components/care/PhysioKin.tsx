@@ -6,11 +6,10 @@ import { usePoll } from "@/lib/autoRefresh";
 import { Modal } from "../ui";
 import Icon from "../Icon";
 import { useApp } from "@/lib/app";
-import { evalDiscOf, type SessionUser } from "@/lib/roles";
-import RehabEval from "./RehabEval";
+import { discOf, evalDiscOf, isTherapist, toDisc, type Disc, type SessionUser } from "@/lib/roles";
+import RehabTeam from "./RehabTeam";
 import { nextDue } from "@/lib/rehabEval";
 import PhysioRecordModal, { RecordTarget } from "./PhysioRecord";
-import PhysioSessions from "./PhysioSessions";
 import PhysioTeam from "./PhysioTeam";
 import PhysioTap, { caseTarget } from "./PhysioTap";
 import { useSession } from "@/lib/session";
@@ -50,9 +49,8 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const [tick, setTick] = useState(0);
   /** หน้าต่างขอคนแทน */
   const [ask, setAsk] = useState<{ c: PhysioCase; date: string; reason: string } | null>(null);
-  const [hist, setHist] = useState<{ c: PhysioCase; items: PhysioHistory[] | null } | null>(null);
-  /** แบบประเมินรายเดือน (PT/OT) ของเคสนี้ */
-  const [evalC, setEvalC] = useState<PhysioCase | null>(null);
+  /** การฟื้นฟูของเคสนี้: บันทึกทุกคอร์สของผู้รับบริการคนนี้ ทุกวิชาชีพ + แบบประเมินรายเดือน · start = เปิดที่สาขานี้ · evals = มาจากแถบแบบประเมิน */
+  const [hist, setHist] = useState<{ c: PhysioCase; items: PhysioHistory[] | null; start?: Disc; evals?: boolean } | null>(null);
   const [zoom, setZoom] = useState<string | null>(null);
   /** แท็บตาราง: เปิดที่ทั้งทีม (ตารางเดียวกับหัวหน้า ดูอย่างเดียว) · ของฉัน สัปดาห์ / เดือน · วันที่เลือกในปฏิทิน · รายละเอียดนัด */
   const [cal, setCal] = useState<"week" | "month" | "team">("team");
@@ -112,11 +110,13 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
     message: `ยกเลิกครั้งที่เริ่ม ${v.at} น. ของ ${c.resident_name}? รูปที่ถ่ายตอนเริ่มจะถูกลบ · ยังไม่ตัดคอร์ส และกดบันทึกการฟื้นฟูใหม่ได้`,
     onOk: async () => { try { await post({ op: "physio_checkin_cancel", visitId: v.id }); toast("ยกเลิกครั้งนี้แล้ว"); load(); } catch (e) { fail(e); } },
   });
-  const openHist = async (c: PhysioCase) => {
-    setHist({ c, items: null });
-    const x = await fetch(`/api/clinic?op=physio_history&course=${encodeURIComponent(c.id)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    setHist({ c, items: x?.items ?? [] });
+  const openHist = async (c: PhysioCase, to: { start?: Disc; evals?: boolean } = {}) => {
+    setHist({ c, items: null, ...to });
+    const x = await fetch(`/api/clinic?op=physio_history&course=${encodeURIComponent(c.id)}&resident=1`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    setHist({ c, items: x?.items ?? [], ...to });
   };
+  /** ดูสิ่งที่เพิ่งบันทึก: เปิดที่สาขาของคนที่บันทึกครั้งล่าสุด (อาจเป็นเพื่อนร่วมทีมคนละวิชาชีพ) */
+  const openLast = (c: PhysioCase) => openHist(c, { start: c.recent[0] ? toDisc(c.recent[0].disc) : undefined });
 
   /** เปิดฟอร์มบันทึก · v = เช็คอินไว้แล้ว · ไม่มี = บันทึกได้เลย (นาทีเติมตามแผน แก้ได้) · ค่าเริ่มต้นจากครั้งก่อน */
   const open = (c: PhysioCase, v?: PhysioVisit) => setRecT(caseTarget(c, tIso, me, d?.therapists ?? [], v));
@@ -179,16 +179,18 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
     return p || m ? <em className="pk-slot">{p && <span>ทำที่ {p}</span>}{m && <span className="is-memo">{m}</span>}</em> : null;
   };
 
-  /** แถบแบบประเมินรายเดือน: บอกสถานะตามสาขาวิชาของคนที่เข้าระบบ (ยังไม่เคย / ครบกำหนด = ส้ม · ยังไม่ถึง = ขาวขอบทอง) */
+  /** แถบแบบประเมินรายเดือน: บอกสถานะตามสาขาวิชาของคนที่เข้าระบบ · สาขาที่ยังไม่มีแบบฟอร์มไม่แสดง (ยังไม่เคย / ครบกำหนด = ส้ม · ยังไม่ถึง = ขาวขอบทอง) */
   const evalBar = (c: PhysioCase) => {
-    const last = c.evals?.[evalDiscOf(user.role)], due = last ? nextDue(last) : null, now = !due || due <= tIso;
+    const ed = evalDiscOf(user.role);
+    if (!ed) return null;
+    const last = c.evals?.[ed], due = last ? nextDue(last) : null, now = !due || due <= tIso;
     const th = (s: string) => `${s.slice(8, 10)}/${s.slice(5, 7)}/${String(Number(s.slice(0, 4)) + 543).slice(2)}`;
     if (ro) return (
       <div className={`pk-eval ${now ? "is-due" : ""}`}><Icon name="chart" className="h-5 w-5" />
         <span><b>แบบประเมินรายเดือน</b><small>{!last ? "ยังไม่ได้ประเมินครั้งแรก" : now ? `ครบกำหนดแล้ว · ล่าสุด ${th(last)}` : `ครั้งถัดไป ${th(due!)}`}</small></span></div>
     );
     return (
-      <button type="button" className={`pk-eval ${now ? "is-due" : ""}`} onClick={() => setEvalC(c)}>
+      <button type="button" className={`pk-eval ${now ? "is-due" : ""}`} onClick={() => openHist(c, { start: ed, evals: true })}>
         <Icon name="chart" className="h-5 w-5" />
         <span><b>แบบประเมินรายเดือน</b><small>{!last ? "ยังไม่ได้ประเมินครั้งแรก" : now ? `ครบกำหนดแล้ว · ล่าสุด ${th(last)}` : `ครั้งถัดไป ${th(due!)}`}</small></span>
         <i aria-hidden>›</i>
@@ -229,9 +231,9 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
           </> : busy ? <p className="pk-live is-other"><i aria-hidden />{busy.therapist_name ?? "นักบำบัดคนอื่น"} กำลังทำ · เริ่ม {busy.at} น.</p>
           : canGo && <button type="button" className="btn-primary pk-go" onClick={() => open(c)}><Icon name="doc" className="h-5 w-5" /> บันทึกการฟื้นฟู ครั้งที่ {c.used + 1}</button>}
         {opts.time && !dn && !v && left > 0 && myDay(c, tIso) && reqBox(c, tIso)}
-        {recorded(c) > 0 && (dn && !v
-          ? <button type="button" className="btn-soft pk-detail" onClick={() => openHist(c)}>ดูรายละเอียดที่บันทึก</button>
-          : <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูประวัติทั้งหมด ({recorded(c)} ครั้ง)</button>)}
+        {(dn && !v
+          ? <button type="button" className="btn-soft pk-detail" onClick={() => openLast(c)}>ดูรายละเอียดที่บันทึก</button>
+          : <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูบันทึกของทีม ทุกสาขา</button>)}
         {evalBar(c)}
       </li>
     );
@@ -337,7 +339,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         const openRow = (x: TrackRow) => {
           const c = cases.find((k) => k.id === x.caseId);
           if (!c) return;
-          if (x.status === "done") return void (recorded(c) > 0 && openHist(c));
+          if (x.status === "done") return void (recorded(c) > 0 && openLast(c));
           tapAppt({ c, date: x.date, n: projectDates(c, tIso, done.has(c.id)).find((p) => p.date === x.date)?.n ?? Math.min(c.used + 1, c.total) });
         };
         const lbl = from === to ? dayLabel(from) : `${dayLabel(from)} – ${dayLabel(to)}`;
@@ -458,15 +460,15 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
               {c.sheet_unsure && <p className="pk-unsure">{c.sheet_unsure}{/เลือกคอร์ส/.test(c.sheet_unsure) ? "" : <> · ระบบจะนับครั้งถัดไปเป็นครั้งที่ {c.used + 1} · {ro ? "ให้หัวหน้าทีมฟื้นฟูตรวจก่อน" : "แจ้งหัวหน้าทีมฟื้นฟูตรวจก่อนบันทึก"}</>}</p>}
               {(pay === "none" || pay === "open") && <p className={`pk-pay is-${pay}`}>{PAY_TEXT[pay]}</p>}
               {ro && !(canRec && !v && !b && !dn && !expired) ? (v || b ? <p className="pk-live is-other"><i aria-hidden />{(v ?? b)!.therapist_name ?? "นักบำบัด"} กำลังทำ · เริ่ม {(v ?? b)!.at} น.</p>
-                  : dn ? <button type="button" className="pk-do-ok" onClick={() => openHist(c)}><span>✓ บันทึกแล้ววันนี้ {dn.at} น.{dn.an && <small>{dn.an}</small>}</span><em>ดูบันทึก ›</em></button>
+                  : dn ? <button type="button" className="pk-do-ok" onClick={() => openLast(c)}><span>✓ บันทึกแล้ววันนี้ {dn.at} น.{dn.an && <small>{dn.an}</small>}</span><em>ดูบันทึก ›</em></button>
                   : expired ? <p className="pc-life is-bad">คอร์สหมดอายุ</p>
-                  : recorded(c) > 0 && <button type="button" className="pk-again" onClick={() => openHist(c)}>ดูประวัติทั้งหมด ({recorded(c)} ครั้ง)</button>)
+                  : null)
                 : v ? <>
                   <button type="button" className="btn-primary pk-go" onClick={() => open(c, v)}><Icon name="doc" className="h-5 w-5" /> เขียนบันทึกต่อ (เริ่ม {v.at} น.)</button>
                   <button type="button" className="pk-again" onClick={() => cancelIn(c, v)}>ยกเลิกครั้งนี้</button>
                 </>
                 : b ? <p className="pk-live is-other"><i aria-hidden />{b.therapist_name ?? "นักบำบัดคนอื่น"} กำลังทำ · เริ่ม {b.at} น.</p>
-                : dn ? <button type="button" className="pk-do-ok" onClick={() => openHist(c)}><span>✓ บันทึกแล้ววันนี้ {dn.at} น.{dn.an && <small>{dn.an}</small>}</span><em>ดูบันทึก ›</em></button>
+                : dn ? <button type="button" className="pk-do-ok" onClick={() => openLast(c)}><span>✓ บันทึกแล้ววันนี้ {dn.at} น.{dn.an && <small>{dn.an}</small>}</span><em>ดูบันทึก ›</em></button>
                 : expired ? <p className="pc-life is-bad">คอร์สหมดอายุ บันทึกไม่ได้ · แจ้งผู้จัดการสาขาให้ต่ออายุคอร์ส</p>
                 : <button type="button" className="btn-primary pk-go" onClick={() => open(c)}><Icon name="doc" className="h-5 w-5" /> บันทึกการฟื้นฟู ครั้งที่ {c.used + 1}</button>}
             </li>
@@ -486,6 +488,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
                   {onResident && p.rid && <button type="button" onClick={() => onResident(p.rid)} aria-label={`เปิดหน้าประวัติ ${p.name}`}>ดูประวัติ ›</button>}
                 </div>
                 <ul>{p.cs.map(({ c, my }) => course(c, my[0]?.date))}</ul>
+                <button type="button" className="btn-soft pk-detail" onClick={() => openHist(p.cs[0].c)}>ดูบันทึกของทีม ทุกสาขา</button>
                 {!watch?.team && evalBar(p.cs[0].c)}
               </li>
             ))}</ul>}
@@ -521,20 +524,17 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
           <input value={ask.reason} onChange={(e) => setAsk({ ...ask, reason: e.target.value })} maxLength={200} placeholder="หรือพิมพ์เหตุผลเอง" aria-label="เหตุผลที่ขอคนแทน" />
         </div>}
       </Modal>
-      <Modal open={!!hist} title={hist ? `ประวัติการฟื้นฟู · ${hist.c.resident_name}` : ""} onClose={() => setHist(null)} footer={<button className="btn-primary" onClick={() => setHist(null)}>ปิด</button>}>
-        {hist && <PhysioSessions items={hist.items} empty="ยังไม่มีบันทึก" onEdit={ro ? undefined : (h) => setRecT({ courseId: hist.c.id, courseName: hist.c.name, used: hist.c.used, total: hist.c.total, residentName: hist.c.resident_name, edit: h })} />}
-      </Modal>
-      <Modal open={!!evalC} wide title={evalC ? `แบบประเมินรายเดือน · ${evalC.resident_name}` : ""} onClose={() => { setEvalC(null); load(); }} footer={<button className="btn-primary" onClick={() => { setEvalC(null); load(); }}>ปิด</button>}>
-        {evalC && <RehabEval courseId={evalC.id} defaultDisc={evalDiscOf(user.role)} />}
+      <Modal open={!!hist} wide title={hist ? `การฟื้นฟู · ${hist.c.resident_name}` : ""} onClose={() => setHist(null)} footer={<button className="btn-primary" onClick={() => setHist(null)}>ปิด</button>}>
+        {hist && <RehabTeam key={`${hist.c.id}${hist.start ?? ""}`} items={hist.items} own={isTherapist(user.role) ? discOf(user.role) : null} start={hist.start} evalFirst={hist.evals} evalOf={{ courseId: hist.c.id }} onEval={load} onEdit={ro ? undefined : (h) => setRecT({ courseId: hist.c.id, courseName: hist.c.name, used: hist.c.used, total: hist.c.total, residentName: hist.c.resident_name, edit: h })} />}
       </Modal>
       <Modal open={!!zoom} title="รูปภาพ" onClose={() => setZoom(null)} footer={<button className="btn-primary" onClick={() => setZoom(null)}>ปิด</button>}>
         {zoom && <img src={zoom} alt="รูปการฟื้นฟู" className="pk-zoom" />}
       </Modal>
-      <PhysioRecordModal target={recT} testMode={testMode} onClose={() => setRecT(null)} onSaved={() => { const c = recT?.edit && hist ? hist.c : null; setRecT(null); load(); setTick((n) => n + 1); if (c) openHist(c); }} />
+      <PhysioRecordModal target={recT} testMode={testMode} onClose={() => setRecT(null)} onSaved={() => { const h = recT?.edit ? hist : null; setRecT(null); load(); setTick((n) => n + 1); if (h) openHist(h.c, { start: h.start, evals: h.evals }); }} />
       <PhysioTap b={linkB} today={tIso} cases={cases} therapists={d?.therapists ?? []} testMode={testMode} onClose={() => setLinkB(null)} onSaved={() => { setLinkB(null); load(); setTick((n) => n + 1); }} />
       <Modal open={!!appt} title={appt ? appt.c.resident_name : ""} onClose={() => setAppt(null)}
         footer={appt ? <>
-          {recorded(appt.c) > 0 && <button className="btn-soft" onClick={() => { const c = appt.c; setAppt(null); openHist(c); }}>{appt.doneAt ? "ดูสิ่งที่บันทึก" : "ดูประวัติทั้งหมด"}</button>}
+          <button className="btn-soft" onClick={() => { const c = appt.c; setAppt(null); appt.doneAt ? openLast(c) : openHist(c); }}>{appt.doneAt ? "ดูสิ่งที่บันทึก" : "ดูบันทึกของทีม"}</button>
           {canRec && appt.date === tIso && !appt.doneAt && !(!ro && visitOf(appt.c)) && !liveBy(appt.c) && !courseExpired(appt.c) && <button className="btn-primary" onClick={() => { const c = appt.c; setAppt(null); open(c); }}>บันทึกการฟื้นฟู</button>}
           {!ro && appt.date === tIso && !appt.doneAt && visitOf(appt.c) && <button className="btn-primary" onClick={() => { const c = appt.c, v = visitOf(c)!; setAppt(null); open(c, v); }}>เขียนบันทึกต่อ</button>}
           <button className="btn-soft" onClick={() => setAppt(null)}>ปิด</button>

@@ -18,16 +18,15 @@ const NURSE: Role[] = ["Nurse", "Head Nurse"];
 const BOSS: Role[] = ["Branch Admin", "Head Nurse"];
 const MONEY: Role[] = ["Branch Admin", "Cashier", "Finance"];
 
-const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci"];
+const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports Sci", "Psych", "Music"];
 
 export const RELEASE: Release = {
-  date: "25 ธ.ค. 2569",
+  date: "28 ธ.ค. 2569",
   items: [
-    { text: "ตารางทีมฟื้นฟูแบบสัปดาห์และเดือน เห็นทุกคนในทีม", where: "app", for: REHAB },
-    { text: "ติ๊กเลือกดูตารางของฉันหรือของเพื่อนได้หลายคน", where: "app", for: REHAB },
-    { text: "ลาดพร้าว 71: นัด OPD ขึ้นชื่อคนไข้ และบันทึกได้จากตาราง", for: [...REHAB, "Branch Admin"] },
-    { text: "เลือกชื่อหรือคอร์สครั้งเดียว ระบบจำให้ทุกคนในทีม", for: [...REHAB, "Branch Admin"] },
-    { text: "ลงทะเบียน OPD กรอกเบอร์โทร ประวัติแพ้ และผู้ติดต่อได้", where: "console", for: ["Cashier", "Branch Admin"] },
+    { text: "ดูบันทึกการฟื้นฟูของเพื่อนร่วมทีมได้ครบ 7 สาขา ในเคสเดียวกัน", for: [...REHAB, "Branch Admin"] },
+    { text: "เปิดมาเจอสาขาของตัวเองก่อน พร้อมแบบประเมินรายเดือนในหน้าเดียวกัน", for: REHAB },
+    { text: "สรุปครั้งล่าสุดของทุกวิชาชีพ: อาการ สิ่งที่ทำ แผนครั้งหน้า", for: [...REHAB, "Branch Admin"] },
+    { text: "เพิ่มตำแหน่งนักจิตวิทยาและนักดนตรีบำบัด", for: ["Branch Admin", "Psych", "Music"] },
   ],
 };
 
