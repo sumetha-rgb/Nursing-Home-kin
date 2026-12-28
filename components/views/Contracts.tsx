@@ -8,6 +8,7 @@ import { CONTRACTS, RESIDENTS, BRANCH_NAMES } from "@/lib/mock";
 import { newId, refreshData, useCrud, useRecords } from "@/lib/store";
 import { balanceOf, baseOfIncl, BILL_KINDS, depositLines, isBookingItems, netTax, BillItem, contractMeta, ContractLine, ContractMeta, isOldRoomPricing, splitOldRoom, splitOldRoomLines, installmentsOf, splitInstallments, parseItems, lineNet, PAID, contractVat, DEFAULT_VAT, DRAFT, docDate, inclOf, Invoice, invoiceBranch, isOpen, lineAmount, money, svcNet, todayIso, totals, UNPAID, vatOf, VOID } from "@/lib/billing";
 import { cycleDue, nextCycle } from "@/lib/servicePeriod";
+import { samePerson as sameName } from "@/lib/rehabSheet";
 import { bookingInvoiceOf, bookingPaid, contractMonthTotal, contractStartLines, contractStartNote, isStartInvoice, prepaidMonths, useBranchInfo } from "./billingShared";
 import ContractView from "./ContractView";
 import { AccountChoice } from "../billing/PayAccounts";
@@ -348,7 +349,7 @@ function ContractForm({ rooms, residents, contracts = [], initial, fromQuote, co
   };
 
   /** เปิดสัญญาใหม่ (ไม่ใช่ต่อสัญญา): สัญญาใช้งานอยู่/รอชำระมัดจำของชื่อนี้ในสาขานี้ · มี = ต้องใช้ "ต่อสัญญา" แทน */
-  const liveOf = (name: string, branch: string) => (!renewing ? contracts.find((c) => c !== initial && !(completing && c[0] && c[0] === initial?.[0]) && norm(c[2] ?? "") === name && c[1] === branch && isLive(c)) : undefined);
+  const liveOf = (name: string, branch: string) => (!renewing ? contracts.find((c) => c !== initial && !(completing && c[0] && c[0] === initial?.[0]) && (norm(c[2] ?? "") === name || sameName(c[2] ?? "", name)) && c[1] === branch && isLive(c)) : undefined);
   const curBranch = () => String((formRef.current?.elements.namedItem("branch") as HTMLSelectElement | null)?.value ?? "").trim();
   /** ขั้น 1: ปัญหาแรกที่ต้องแก้ก่อนไปกรอกค่าใช้จ่าย (ลำดับเดิม) · ชื่อผู้จ้าง/ผู้รับบริการเป็นช่องบังคับ (*) ตรวจด้วยกันที่นี่ */
   const check1All = (): FormProblem[] => {
@@ -1108,11 +1109,13 @@ export function Contracts() {
     const doneI = complete !== null && rows[complete] ? complete : null;
     // กันสัญญาซ้อน: เปิดสัญญาใหม่ให้คนที่มีสัญญาใช้งานอยู่/รอชำระมัดจำในสาขานี้แล้วไม่ได้ (ฟอร์มตรวจแล้ว ตรวจซ้ำกันข้อมูลเพิ่งโหลด)
     //  คืนสัญญาเดิมให้ฟอร์มแสดงกล่องแจ้งค้างไว้ พร้อมปุ่มต่อสัญญาฉบับเดิม
-    const live = renew === null ? rows.find((c, k) => k !== doneI && norm(c[2] ?? "") === norm(r[2]) && c[1] === r[1] && isLive(c)) : undefined;
+    const live = renew === null ? rows.find((c, k) => k !== doneI && (norm(c[2] ?? "") === norm(r[2]) || sameName(c[2] ?? "", r[2])) && c[1] === r[1] && isLive(c)) : undefined;
     if (live) return live;
     const same = resIndex(r[2], r[1]);
     // มาจากปุ่ม เปิดสัญญา ของคนที่รอเปิดสัญญา: แก้ชื่อในฟอร์ม = แก้ชื่อคนเดิม (นัดและการจับคู่กับชีตตามไปด้วย)
-    const j = same >= 0 || !fromQuote?.residentId ? same : res.ids.indexOf(fromQuote.residentId);
+    // เปิดจากปุ่มปกติแต่ชื่อนี้รอเปิดสัญญาอยู่ (ชีตไม่มีคำนำหน้า) = ใช้คนเดิม ไม่สร้างซ้ำ
+    const waiting = same >= 0 ? [] : res.rows.flatMap((x, k) => (x[3] === r[1] && waitContract(x[5]) && sameName(x[0], r[2]) ? [k] : []));
+    const j = same >= 0 ? same : fromQuote?.residentId ? res.ids.indexOf(fromQuote.residentId) : waiting.length === 1 ? waiting[0] : -1;
     const p1 = j >= 0 ? res.rows[j] : undefined;
     // ห้องที่มากับชื่อยังไม่ได้ตรวจว่าว่าง: ใช้ห้องที่เลือกในฟอร์มเท่านั้น
     const p0 = p1 && waitContract(p1[5]) ? p1.map((x, k) => (k === 0 ? r[2] : k === 2 ? NO_ROOM : k === 7 ? "" : x)) : p1;

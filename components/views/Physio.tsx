@@ -122,13 +122,13 @@ export function Physio() {
   const residentOf = (x: TrackRow) => cases.find((c) => c.id === x.caseId)?.resident_id ?? cases.find((c) => c.resident_name === x.resident)?.resident_id ?? null;
   /** บันทึกแทนนักบำบัดจากตารางได้เลย (ผู้จัดการสาขา ผู้บริหาร หัวหน้าที่มีสิทธิ์บันทึกการฟื้นฟู) */
   const canRec = can(user, "physio.record");
-  const recOk = (c: PhysioCase) => canRec && leftOf(c) > 0 && !courseExpired(c) && !(d?.today ?? []).some((t) => t.course_id === c.id) && !(d?.visits ?? []).some((v) => v.course_id === c.id && v.therapist_id !== user?.id);
+  const recOk = (c: PhysioCase, date = tIso) => canRec && leftOf(c) > 0 && !courseExpired(c) && date >= tIso && !(date === tIso ? (d?.today ?? []).some((t) => t.course_id === c.id) : c.early?.includes(date)) && !(d?.visits ?? []).some((v) => v.course_id === c.id && v.therapist_id !== user?.id);
   const openRow = (x: TrackRow) => {
     const c = cases.find((k) => k.id === x.caseId);
     if (["done", "noRecord"].includes(x.status) && x.caseId) return setHist({ id: x.caseId, name: x.resident });
     // นัดวันนี้/ข้างหน้าที่ยังไม่ทำ = หน้าต่างนัดเดียว (ให้คนอื่นทำแทนเฉพาะวันนั้น) · นัดที่ผ่านไปแล้ว = แผนทั้งคอร์ส
-    // นัดของวันนี้ที่มาจากชีต (เวลา/คนทำแก้ที่ชีต) = เปิดแบบบันทึกเลย
-    if (c && x.date === d?.date && c.sheet?.includes(x.date) && recOk(c)) return setRecT(caseTarget(c, x.date, user, d.therapists));
+    // นัดวันนี้หรือวันข้างหน้าที่มาจากชีต (เวลา/คนทำแก้ที่ชีต) = เปิดแบบบันทึกเลย
+    if (c && d && c.sheet?.includes(x.date) && recOk(c, x.date)) return setRecT(caseTarget(c, tIso, user, d.therapists, undefined, undefined, x.date));
     if (c && canAssign) { if (x.date >= (d?.date ?? "")) setSlot({ c, date: x.date }); else setPick(c); }
   };
   const todayIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
@@ -268,7 +268,7 @@ export function Physio() {
       <PhysioCloseCourse target={closeT} onClose={() => setCloseT(null)} onDone={load} />
       <ResidentProfile id={prof} initialTab="ทีมฟื้นฟู" onClose={() => { setProf(null); load(); }} />
       <PhysioHistoryModal courseId={hist?.id ?? null} title={hist?.name ?? ""} onClose={() => setHist(null)} />
-      <PhysioSlot target={slot} blocks={d?.blocks} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onRecord={slot && slot.date === todayIso && recOk(slot.c) ? () => { const c = slot.c; setSlot(null); setRecT(caseTarget(c, todayIso, user, d?.therapists ?? [])); } : undefined} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
+      <PhysioSlot target={slot} blocks={d?.blocks} cases={cases} therapists={d?.therapists ?? []} today={todayIso} doneToday={!!slot && doneIds.has(slot.c.id)} onRecord={slot && recOk(slot.c, slot.date) ? () => { const { c, date } = slot; setSlot(null); setRecT(caseTarget(c, todayIso, user, d?.therapists ?? [], undefined, undefined, date)); } : undefined} onClose={() => setSlot(null)} onSaved={load} onEditPlan={(c) => setPick(c)} onMove={(c, date) => setBook({ mode: "move", c, from: date, date, time: timeOn(c, date) })} />
       <PhysioBook target={book} branch={br} doneIds={new Set((d?.today ?? []).flatMap((x) => (x.course_id ? [x.course_id] : [])))} cases={cases} therapists={d?.therapists ?? []} today={todayIso} blocks={d?.blocks} hours={d?.hours} onClose={() => setBook(null)} onSaved={load} />
       <PhysioBlockDialog target={blk} blocks={d?.blocks ?? []} today={todayIso} onClose={() => setBlk(null)} onSaved={load} />
       <PhysioHoursDialog target={hrsT} hours={d?.hours ?? []} onClose={() => setHrsT(null)} onSaved={load} />

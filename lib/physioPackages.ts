@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "@/lib/db";
-import { parseItems, totals } from "@/lib/billing";
+import { isFreeRehabLine, parseItems, sessionsOf, totals } from "@/lib/billing";
 
 /**
  * แพ็กเกจกายภาพในใบแจ้งหนี้ → คอร์สกายภาพ (นักกายภาพตัดครั้งได้ที่แท็บกายภาพ)
@@ -11,6 +11,7 @@ import { parseItems, totals } from "@/lib/billing";
  * กติกา
  *  - บรรทัดที่นับ: รหัสแพ็กเกจกายภาพ PT-xx-P และชื่อมีจำนวนครั้ง (รวมทุกตัวเลข เช่น "วิชาชีพ 1 ครั้ง + พื้นฐาน 25 ครั้ง" = 26) × จำนวน
  *    ไม่นับบรรทัดคอร์สที่ขายจากปุ่มขายคอร์ส/ดึงเข้าใบ (ขึ้นต้น "คอร์ส" · มีคอร์สอยู่แล้ว) และกายภาพรายครั้ง
+ *  - บรรทัด "แถม …" 0 บาทที่มีจำนวนครั้ง (คอร์สแถมในสัญญา) = คอร์สฟรี ตัดครั้งได้เหมือนกัน
  *  - 1 บรรทัด = 1 คอร์ส ผูกกับใบนั้น (invoice_id) · ใบรายเดือนแต่ละเดือนได้คอร์สใหม่ ครั้งที่เหลือของเดือนก่อนยังใช้ต่อได้ (ไม่มีวันหมดอายุ)
  *  - แก้ใบที่ยังไม่รับเงิน: ปรับจำนวนครั้งตาม · เอาบรรทัดออก = ลบคอร์สที่ยังไม่ได้ตัดครั้ง (ตัดไปแล้วคงไว้)
  *  - ยกเลิกใบ: ลบคอร์สที่ยังไม่ได้ตัดครั้ง (ดู voidQuery) · ตัดไปแล้วคงไว้และกลับเป็น "ยังไม่เรียกเก็บ" ให้ดึงเข้าใบใหม่
@@ -24,20 +25,20 @@ export const carryBy = (used: number, name: string) => `${CARRY_BY} ${used} · $
 export const carrySql = (t: string) => `(substring(${t}.created_by from '^ยกมา ([0-9]+) ·'))::int`;
 
 type Line = { desc?: string; qty?: number; price?: number; discount?: number; code?: string };
-type Want = { code: string; name: string; total: number; price: number };
+type Want = { code: string | null; name: string; total: number; price: number };
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export const isPackageLine = (l: Line) => /^PT-\d+-P\d*$/.test(String(l.code ?? "")) && !/^\s*(คอร์ส|กายภาพรายครั้ง)/.test(String(l.desc ?? ""));
-export const sessionsOf = (desc: string) => [...desc.matchAll(/(\d+)\s*ครั้ง/g)].reduce((t, m) => t + Number(m[1]), 0);
+const isCourseLine = (l: Line) => isPackageLine(l) || isFreeRehabLine(l);
 
 function wanted(itemsJson: unknown): Want[] {
   let lines: Line[] = [];
   try { const v = JSON.parse(String(itemsJson ?? "[]")); if (Array.isArray(v)) lines = v; } catch { return []; }
-  return lines.filter(isPackageLine).flatMap((l) => {
+  return lines.filter(isCourseLine).flatMap((l) => {
     const qty = Math.max(1, Math.floor(Number(l.qty) || 1)), n = sessionsOf(String(l.desc));
     if (!(n > 0)) return [];
     const name = String(l.desc).replace(/\s*\((ล่วงหน้า|เดือน)[^)]*\)\s*$/, "").trim();
-    return [{ code: String(l.code), name, total: n * qty, price: r2(qty * (Number(l.price) || 0) - (Number(l.discount) || 0)) }];
+    return [{ code: l.code ? String(l.code) : null, name, total: n * qty, price: r2(qty * (Number(l.price) || 0) - (Number(l.discount) || 0)) }];
   });
 }
 
@@ -50,11 +51,11 @@ export async function syncPackageCourses(invoiceIds: string[]): Promise<{ id: st
   for (const v of invs) {
     if (!v.resident_id || v.status === "ยกเลิก" || /ลดหนี้/.test(String(v.category ?? "")) || /ลดหนี้/.test(String(v.status ?? ""))) continue;
     const want = wanted(v.items_json);
-    const have = (await sql(`SELECT id, price_code, total, used FROM physio_courses WHERE invoice_id = $1 AND created_by LIKE $2 ORDER BY created_at`, [v.id, `${AUTO_BY}%`])) as { id: string; price_code: string; total: number; used: number }[];
+    const have = (await sql(`SELECT id, price_code, total, used, coalesce(price, 0)::float AS price FROM physio_courses WHERE invoice_id = $1 AND created_by LIKE $2 ORDER BY created_at`, [v.id, `${AUTO_BY}%`])) as { id: string; price_code: string | null; total: number; used: number; price: number }[];
     if (!want.length && !have.length) continue;
     const left = [...have];
     for (const w of want) {
-      const k = left.findIndex((h) => h.price_code === w.code);
+      const k = left.findIndex((h) => h.price_code === w.code && !h.price === !w.price);
       if (k >= 0) {
         const h = left.splice(k, 1)[0];
         if (h.total !== w.total) await sql(`UPDATE physio_courses SET total = GREATEST($2, used), name = $3, price = $4, status = CASE WHEN used >= GREATEST($2, used) THEN 'ครบแล้ว' ELSE 'ใช้งานอยู่' END WHERE id = $1`, [h.id, w.total, w.name, w.price]);
@@ -83,12 +84,12 @@ export const voidQuery = (voided: string[]) =>
  */
 export type CourseCut = { mode: "void" } | { mode: "line"; items: string; total: number; discount: number; net: number; line: string } | { mode: "no"; why: string };
 type RawLine = Line & { credit?: boolean; vat?: unknown; pct?: number };
-export function courseCut(k: { name: string; total: number; price_code?: string | null; created_by?: string | null }, inv: { items_json: string | null; net: number }): CourseCut {
+export function courseCut(k: { name: string; total: number; price?: number | null; price_code?: string | null; created_by?: string | null }, inv: { items_json: string | null; net: number }): CourseCut {
   let raw: RawLine[] = [];
   try { const v = JSON.parse(String(inv.items_json ?? "[]")); if (Array.isArray(v)) raw = v; } catch { return { mode: "no", why: "อ่านรายการในใบไม่ได้" }; }
   const auto = String(k.created_by ?? "").startsWith(AUTO_BY);
   const hits = raw.map((l, i) => ({ l, i })).filter(({ l }) => !l.credit && (auto
-    ? isPackageLine(l) && String(l.code ?? "") === String(k.price_code ?? "") && sessionsOf(String(l.desc ?? "")) * Math.max(1, Math.floor(Number(l.qty) || 1)) === k.total
+    ? isCourseLine(l) && String(l.code ?? "") === String(k.price_code ?? "") && (k.price == null || !(Number(l.price) > 0) === !Number(k.price)) && sessionsOf(String(l.desc ?? "")) * Math.max(1, Math.floor(Number(l.qty) || 1)) === k.total
     : /^\s*คอร์ส/.test(String(l.desc ?? "")) && String(l.desc).includes(k.name) && String(l.desc).includes(`${k.total} ครั้ง`)));
   if (hits.length !== 1) return { mode: "no", why: hits.length ? "ใบนี้มีบรรทัดคอร์สแบบเดียวกันหลายบรรทัด" : "หาบรรทัดของคอร์สนี้ในใบไม่เจอ" };
   const rest = raw.filter((_, i) => i !== hits[0].i);

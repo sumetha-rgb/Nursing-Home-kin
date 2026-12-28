@@ -23,7 +23,9 @@ const REHAB: Role[] = ["Physio", "Physio Aide", "OT", "Speech", "TCM", "Sports S
 export const RELEASE: Release = {
   date: "28 ธ.ค. 2569",
   items: [
-    { text: "หน้าบันทึกการฟื้นฟูของทีม ใช้คำว่า วิชาชีพ แทน สาขา", for: [...REHAB, "Branch Admin"] },
+    { text: "กดนัดวันข้างหน้าในตารางทีมฟื้นฟูแล้วบันทึกได้เลย ไม่ต้องรอวันนัด", for: [...REHAB, "Branch Admin"] },
+    { text: "ชื่อที่รอเปิดสัญญารวมกับคนที่เปิดสัญญาแล้วให้เอง แม้คำนำหน้าไม่ตรงกัน", where: "console", for: [...MONEY, "Head Nurse"] },
+    { text: "คอร์สกายภาพที่แถมในสัญญา ขึ้นเป็นคอร์สฟรีให้ตัดครั้งได้", for: [...REHAB, ...MONEY] },
   ],
 };
 

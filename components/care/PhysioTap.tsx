@@ -4,7 +4,7 @@ import { Field, Modal } from "../ui";
 import { ResidentPicker } from "../SearchSelect";
 import { useSession } from "@/lib/session";
 import { discOf, type SessionUser } from "@/lib/roles";
-import { courseMinutes, whoOn, type PhysioBlock, type PhysioCase, type PhysioVisit, type Therapist } from "@/lib/physio";
+import { courseMinutes, dayLabel, whoOn, type PhysioBlock, type PhysioCase, type PhysioVisit, type Therapist } from "@/lib/physio";
 import { isNick, sheetNo, unitDisc } from "@/lib/rehabSheet";
 import PhysioRecordModal, { type RecordTarget } from "./PhysioRecord";
 
@@ -18,17 +18,18 @@ const forWho = (me: Who, id: string | null | undefined, name: string | null | un
   if (isNick(id)) return boss ? { disc: unitDisc(unit) } : {};
   return { forName: name ?? null, ...(boss ? { forId: id, disc: discOf(staff.find((t) => t.id === id)?.role) } : {}) };
 };
-const nickNote = (id: string | null | undefined, name: string | null | undefined) => (isNick(id) ? `ชื่อ “${name}” ในชีตยังไม่จับคู่กับบัญชี · บันทึกนี้จะเป็นชื่อของคุณ` : "");
+const nickNote = (id: string | null | undefined, name: string | null | undefined) => (isNick(id) ? `ในชีตนัดนี้เป็นของ “${name}” แต่ระบบยังไม่รู้ว่า “${name}” คือพนักงานคนไหน · ถ้าบันทึกตอนนี้ ชื่อผู้ทำจะเป็นชื่อคุณ` : "");
 const unsure = (used: number) => `ระบบจะนับครั้งนี้เป็นครั้งที่ ${used + 1} · ถ้าไม่ตรง แจ้งหัวหน้าทีมฟื้นฟูก่อนบันทึก`;
-/** นัดที่รู้คอร์สแล้ว → ฟอร์มบันทึกของวันนี้ (v = เช็คอินค้างไว้ · b = นัดที่ nth ของวันในคอร์สเดียวกัน) */
-export const caseTarget = (c: PhysioCase, today: string, me: Who, staff: Therapist[], v?: PhysioVisit, b?: PhysioBlock): RecordTarget => {
-  const w = b ? { id: b.therapist_id, name: b.therapist_name, unit: b.ap?.unit } : whoOn(c, today), notes = [nickNote(w?.id, w?.name), c.sheet_unsure ? `${c.sheet_unsure} · ${unsure(c.used)}` : ""].filter(Boolean);
+const earlyNote = (date: string) => `นัด${dayLabel(date)} · บันทึกก่อนวันนัด วันที่ทำจะเป็นวันนี้ และนัดวันนั้นขึ้นว่าบันทึกแล้ว`;
+/** นัดที่รู้คอร์สแล้ว → ฟอร์มบันทึก (date = วันนัด ไม่ส่ง = วันนี้ · v = เช็คอินค้างไว้ · b = นัดที่ nth ของวันในคอร์สเดียวกัน) */
+export const caseTarget = (c: PhysioCase, today: string, me: Who, staff: Therapist[], v?: PhysioVisit, b?: PhysioBlock, date = b?.date ?? today): RecordTarget => {
+  const w = b ? { id: b.therapist_id, name: b.therapist_name, unit: b.ap?.unit } : whoOn(c, date), early = date > today, notes = [early ? earlyNote(date) : "", nickNote(w?.id, w?.name), c.sheet_unsure ? `${c.sheet_unsure} · ${unsure(c.used)}` : ""].filter(Boolean);
   return {
     courseId: c.id, courseName: c.name, used: c.used, total: c.total, residentName: c.resident_name, hn: c.hn, room: c.room,
-    ...(v ? { visit: v } : { direct: { minutes: b && b.s != null && b.e != null ? b.e - b.s : c.plan_slots?.dur?.[today] ?? c.plan_minutes ?? courseMinutes(c) ?? 60, ...(b ? { nth: (b.ap?.did ?? 0) + 1 } : {}) } }),
+    ...(v ? { visit: v } : { direct: { minutes: b && b.s != null && b.e != null ? b.e - b.s : c.plan_slots?.dur?.[date] ?? c.plan_minutes ?? courseMinutes(c) ?? 60, ...(b ? { nth: (b.ap?.did ?? 0) + 1 } : {}) } }),
     last: { cc: c.recent[0]?.cc, dx: c.recent[0]?.dx, pain: c.recent[0]?.pain, mobility: c.recent[0]?.mobility },
-    ...(notes.length ? { notes } : {}),
-    ...(b ? (b.ap?.pin && b.ap.cell ? { pin: { branch: b.branch, date: b.date, cell: b.ap.cell, name: b.ap.name } } : {}) : c.sheet_pin ? { pin: { branch: c.branch_name, date: today, ...c.sheet_pin } } : {}),
+    ...(early ? { forDate: date } : {}), ...(notes.length ? { notes } : {}),
+    ...(b ? (b.ap?.pin && b.ap.cell ? { pin: { branch: b.branch, date: b.date, cell: b.ap.cell, name: b.ap.name } } : {}) : c.sheet_pin && !early ? { pin: { branch: c.branch_name, date: today, ...c.sheet_pin } } : {}),
     ...forWho(me, w?.id, w?.name, staff, w?.unit),
   };
 };
@@ -55,7 +56,7 @@ export default function PhysioTap({ b, today, cases, therapists, testMode, onClo
   /** เพิ่งเลือก/เลิกเลือก: ปิดแล้วต้องโหลดตารางใหม่ · นัดที่เลิกเลือกแล้วไม่ใช้คอร์สเดิมที่ค้างในตาราง */
   const dirty = useRef(false), redo = useRef(new WeakSet<PhysioBlock>());
   const close = () => { const d = dirty.current; dirty.current = false; (d ? onSaved : onClose)(); };
-  const a = b?.ap, can = !!b && !!a && b.date === today && !b.done;
+  const a = b?.ap, can = !!b && !!a && b.date >= today && !b.done;
   useEffect(() => { setSel({}); setMore(false); }, [b]);
   useEffect(() => {
     setX(null); setErr(""); setForm(null);
@@ -76,8 +77,9 @@ export default function PhysioTap({ b, today, cases, therapists, testMode, onClo
         const c = d.course, r = d.resident, n = sheetNo(a.no);
         setForm({
           courseId: c?.id ?? "", courseName: c?.name ?? "", used: c?.used ?? 0, total: c?.total ?? 0, residentName: r.name, room: r.room, direct: { minutes: b.s != null && b.e != null ? b.e - b.s : 60 },
-          sheet: at, nocourse: !c, ...(d.pin && a.cell ? { pin: { branch: b.branch, date: b.date, cell: a.cell, name: a.name } } : {}), ...forWho(user, b.therapist_id, b.therapist_name, therapists, a.unit),
+          sheet: at, nocourse: !c, ...(b.date > today ? { forDate: b.date } : {}), ...(d.pin && a.cell ? { pin: { branch: b.branch, date: b.date, cell: a.cell, name: a.name } } : {}), ...forWho(user, b.therapist_id, b.therapist_name, therapists, a.unit),
           notes: [
+            b.date > today ? earlyNote(b.date) : "",
             nickNote(b.therapist_id, b.therapist_name),
             r.fresh ? "ชื่อนี้ยังไม่มีในทะเบียน · กดบันทึกแล้วระบบเพิ่มชื่อเป็น รอเปิดสัญญา ให้แคชเชียร์เปิดต่อ" : r.wait ? "ยังไม่ได้เปิดสัญญา · บันทึกได้เลย แล้วแจ้งแคชเชียร์เปิดสัญญา" : "",
             !c ? `${d.nocourse}${n && a.total ? ` (ในชีต ${n}/${a.total})` : ""} · บันทึกได้ แต่ยังไม่ตัดครั้ง ระบบส่งให้แคชเชียร์กำหนดราคา` : !c.id ? `เพิ่มคอร์ส ${c.name} ให้ตอนกดบันทึก · นับต่อจากในชีต ใช้ไปแล้ว ${c.used} ครั้ง` : c.warn ? `${c.warn} · ${unsure(c.used)}` : "",
@@ -98,7 +100,7 @@ export default function PhysioTap({ b, today, cases, therapists, testMode, onClo
           <dt>ครั้งที่ในชีต</dt><dd>{a.no ? `${a.no}${a.total ? ` จาก ${a.total}${n && n <= a.total ? ` · ทำแล้วจะเหลือ ${a.total - n}` : ""}` : ""}` : "ไม่ได้เขียน"}</dd>
           {a.place && <><dt>ทำที่</dt><dd>{a.place}</dd></>}
         </dl>
-        {!can ? <p className="md:col-span-2 ws-note">{b.done ? "บันทึกแล้ว ✓" : b.date > today ? "บันทึกได้ในวันนัด" : "นัดนี้ผ่านไปแล้ว · บันทึกได้เฉพาะนัดของวันนี้"}</p>
+        {!can ? <p className="md:col-span-2 ws-note">{b.done ? "บันทึกแล้ว ✓" : "นัดนี้ผ่านไปแล้ว · บันทึกได้เฉพาะนัดวันนี้หรือวันข้างหน้า"}</p>
           : err ? <p className="md:col-span-2 pl-warn" role="alert">{err}</p>
           : !x ? <p className="md:col-span-2 pk-empty" role="status">กำลังเปิดแบบบันทึก…</p>
           : x.need === "person" ? <>

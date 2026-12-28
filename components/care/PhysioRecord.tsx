@@ -26,6 +26,7 @@ export type RecordTarget = {
   forName?: string | null; /** รหัสและสาขาวิชาของคนนั้น (ผู้จัดการสาขา/ผู้บริหารบันทึกแทน) */ forId?: string; disc?: Disc;
   /** นัดจาก Google Sheet ที่ยังไม่ผูกคอร์ส: ผูกชื่อ/คอร์สตอนกดบันทึก แล้วตัดคอร์สต่อ · nocourse = ยังไม่มีคอร์ส บันทึกโดยไม่ตัดครั้ง */
   sheet?: { branch?: string; date: string; cell?: string; name: string; residentId?: string; newPerson?: boolean; courseId?: string }; nocourse?: boolean;
+  /** นัดข้างหน้าที่บันทึกก่อนวันนัด (YYYY-MM-DD) · วันที่ทำ = วันที่กดบันทึก */ forDate?: string;
   /** ข้อความที่ต้องรู้ก่อนบันทึก */ notes?: string[];
   /** นัดในชีตที่มีคนกดเลือกคน/คอร์สไว้ (name = ชื่อในชีต) · กดเลือกใหม่ได้ถ้าเลือกผิด */ pin?: { branch?: string; date: string; cell: string; name: string };
   /** แก้ไขบันทึกเดิม (ภายใน 7 วัน) · ไม่ตัดคอร์สเพิ่ม ไม่เปลี่ยนรูป */
@@ -181,8 +182,8 @@ export default function PhysioRecordModal({ target, testMode = false, onClose, o
       if (why) { setBusy(null); return toast({ ...fromText(why), type: "warn" }); }
       courseId = l.course?.id ?? ""; residentId = l.resident.id;
     }
-    const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t.nocourse ? { op: "physio_free", residentId, cell: t.sheet?.cell, name: t.sheet?.name, forId: t.forId, photos: f.photos, body, data: { ...tx, minutes: Number(f.minutes) } } : {
-      op: "course_use", courseId, forId: t.forId, disc: t.disc, ...(t.visit ? { visitId: t.visit.id, photos: f.photos } : direct ? { direct: true, ...(t.direct?.nth ? { nth: t.direct.nth } : {}), photos: f.photos } : {}), body,
+    const r = await fetch("/api/clinic", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(t.nocourse ? { op: "physio_free", forDate: t.forDate, residentId, cell: t.sheet?.cell, name: t.sheet?.name, forId: t.forId, photos: f.photos, body, data: { ...tx, minutes: Number(f.minutes) } } : {
+      op: "course_use", courseId, forDate: t.forDate, forId: t.forId, disc: t.disc, ...(t.visit ? { visitId: t.visit.id, photos: f.photos } : direct ? { direct: true, ...(t.direct?.nth ? { nth: t.direct.nth } : {}), photos: f.photos } : {}), body,
       data: { ...tx, minutes: t.visit ? since(t.visit.iso) || null : direct ? Number(f.minutes) : null },
     }) });
     const x = await r.json().catch(() => ({}));

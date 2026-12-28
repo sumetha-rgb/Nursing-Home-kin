@@ -173,6 +173,13 @@ export function parseTab(tab: SheetTab): { days: SheetDay[]; bad: SheetBad[] } |
 
 /** ชื่อสำหรับเทียบ: ตัดคำนำหน้า ช่องว่าง จุด */
 export const nameKey = (v: string) => clean(v).toLowerCase().replace(/^(คุณ|นางสาว|นาง|นาย|น\.?\s?ส\.?|ด\.?ช\.?|ด\.?ญ\.?|mrs?\.?|ms\.?|miss)\s*/i, "").replace(/[\s.\-()]+/g, "");
+/** คำนำหน้าบอกเพศ · ไม่มีหรือ "คุณ" = ไม่รู้ */
+const sexOf = (v: string) => { const s = clean(v); return /^(นาย|ด\.?\s?ช\.?|mr\b)/i.test(s) ? "m" : /^(นางสาว|นาง|น\.?\s?ส\.?|ด\.?\s?ญ\.?|mrs\b|ms\b|miss\b)/i.test(s) ? "f" : ""; };
+/** ชื่อและนามสกุลเดียวกัน ไม่สนคำนำหน้า · ต้องมีนามสกุลทั้งคู่ · นาย กับ นาง/นางสาว = คนละคน */
+export const samePerson = (x: string, y: string) => {
+  const two = (v: string) => clean(v).replace(/^(คุณ|นางสาว|นาง|นาย|น\.?\s?ส\.?|ด\.?ช\.?|ด\.?ญ\.?|mrs?\.?|ms\.?|miss)\s*/i, "").split(/\s+/).filter(Boolean).length > 1;
+  return nameKey(x) === nameKey(y) && two(x) && two(y) && !(sexOf(x) && sexOf(y) && sexOf(x) !== sexOf(y));
+};
 
 export type SheetNames = { staff: Record<string, { id: string; name: string } | null>; resident: Record<string, string | null>; course: Record<string, string>;
   /** คนที่ชีตนับแยกหลายชุด: "ผู้รับบริการ|จำนวนครั้ง" → หน่วย → หน่วยหลักของชุด (unitSeries) */ split?: Record<string, Record<string, string>> };

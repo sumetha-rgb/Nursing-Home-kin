@@ -300,6 +300,23 @@ export function contractMonthLines(r: string[]): BillItem[] {
     }),
   ];
 }
+/** จำนวนครั้งในชื่อรายการ (รวมทุกตัวเลข เช่น "วิชาชีพ 1 ครั้ง + พื้นฐาน 25 ครั้ง" = 26) */
+export const sessionsOf = (desc: string) => [...desc.matchAll(/(\d+)\s*ครั้ง/g)].reduce((t, m) => t + Number(m[1]), 0);
+/** บรรทัดคอร์สฟื้นฟูที่แถมในใบแจ้งหนี้ (ราคา 0 · ชื่อขึ้นต้น "แถม" และมีจำนวนครั้ง) */
+export const isFreeRehabLine = (l: { desc?: string; price?: number }) => !(Number(l.price) > 0) && /^\s*แถม/.test(String(l.desc ?? "")) && /กายภาพ|ฟื้นฟู|บำบัด|เสริมความแข็งแรง/.test(String(l.desc)) && sessionsOf(String(l.desc)) > 0;
+/**
+ * คอร์สฟื้นฟูที่แถมในสัญญา (รายการราคา 0 ที่มีจำนวนครั้ง) → บรรทัด "แถม …" 0 บาทในใบแรกเข้า (ให้ครั้งเดียว ไม่ซ้ำในใบรายเดือน)
+ *  จำนวนครั้งอยู่ในชื่อเสมอและ qty = 1: กรอก "5 ครั้ง" ทั้งในชื่อและช่องจำนวน (หน่วยครั้ง) = 5 ครั้ง ไม่ใช่ 25
+ */
+export function contractFreeRehab(r: string[]): BillItem[] {
+  return contractLines(r).flatMap((l) => {
+    if (l.price > 0 || l.stay || l.pkg) return [];
+    const name = l.desc.trim().replace(/^แถม\s*/, ""), qty = Math.max(1, Math.floor(Number(l.qty) || 1)), n = sessionsOf(name), once = l.unit === "ครั้ง" || n === qty;
+    const desc = `แถม ${n ? name : `${name} ${l.unit === "ครั้ง" ? `${qty} ครั้ง` : ""}`}`.trim();
+    const item: BillItem = { desc, qty: n && !once ? qty : 1, price: 0, discount: 0, ...(l.code ? { code: l.code } : {}) };
+    return isFreeRehabLine(item) ? [item] : [];
+  });
+}
 /**
  * ยอดต่อเดือนของสัญญา (จาก contractMonthLines · ตรงกับใบแจ้งหนี้และ "ต่อเดือน (รวม VAT)" ในทะเบียนสัญญา)
  *  feeIn = คิดราคาโปรแกรมเป็นบรรทัดค่าห้อง (สัญญาไม่มีรายการค่าห้อง) · base = ก่อน VAT · vat = ภาษี · total = รวม VAT

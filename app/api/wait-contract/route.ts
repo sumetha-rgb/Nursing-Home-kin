@@ -4,8 +4,9 @@ import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { can, canWait } from "@/lib/perms";
 import type { SessionUser } from "@/lib/roles";
-import { isPersonName, lookAlike, nameKey, SHEET_BRANCHES, sheetPeople } from "@/lib/rehabSheet";
+import { isPersonName, lookAlike, nameKey, samePerson, SHEET_BRANCHES, sheetPeople } from "@/lib/rehabSheet";
 import { addPeople, loadSheets } from "@/lib/rehabSheetServer";
+import { mergeOne } from "@/lib/residentMerge";
 import { waitContract, type WaitPerson } from "@/lib/rooms";
 import { OPD_EMPTY, opdProblem, type OpdInfo } from "@/lib/opd";
 import { opdOf, pickCare } from "@/lib/opdServer";
@@ -18,6 +19,7 @@ export const fetchCache = "force-no-store";
  *  GET              รายการ · GET ?op=n = จำนวน (ตัวเลขที่เมนู)
  *  POST { op: "open", branch, key, newPerson? }    ชื่อจากชีตที่ยังไม่มีในทะเบียน: เพิ่มเป็นรอเปิดสัญญา แล้วส่งคนกลับไปให้ฟอร์มเปิดสัญญา · มีชื่อคล้าย = ต้องยืนยันว่าเป็นคนใหม่
  *  POST { op: "match", branch, key, residentId }   ชื่อคล้าย: เป็นคนเดียวกับคนในทะเบียน
+ *  POST { op: "same", id, residentId }            คนที่รอเปิดสัญญาในทะเบียน เป็นคนเดียวกับคนที่เปิดสัญญาแล้ว (สะกดต่างกัน): รวมเป็นคนเดียว
  *  GET ?op=opd&id=…   ข้อมูล OPD ที่กรอกไว้ (ยังไม่เคยกรอก = ดึงแพ้ยาและผู้ติดต่อจากสัญญาเดิม) · POST { op: "opd", id, info } บันทึกข้อมูล OPD (สถานะและ HN บันทึกที่ api/data/residents)
  * ดูได้ = lib/perms canWait · กดเปิด/จับคู่ได้ = สิทธิ์สัญญาบริการ · ไม่แก้อะไรในชีต
  */
@@ -44,7 +46,14 @@ async function list(br: string | null): Promise<WaitPerson[]> {
       FROM residents r WHERE r.status LIKE 'รอเปิดสัญญา%' AND ($1::text IS NULL OR r.branch_name = $1) ORDER BY r.branch_name, r.room, r.full_name`, [br]) as unknown as Promise<(Row & { room: string | null; done: number })[]>,
     br && !SHEET_BRANCHES.includes(br) ? Promise.resolve([]) : loadSheets(br, plus(today, -7)),
   ]);
-  const out = new Map<string, WaitPerson>(rows.map((r) => [r.id, { ...r, state: "wait" as const }]));
+  // เปิดสัญญาไปแล้วด้วยชื่อที่มีคำนำหน้า = ไม่ต้องเปิดอีก (รวมเป็นคนเดียวตอนชีตหรือทะเบียนเปลี่ยน · lib/residentMerge) · สะกดคล้ายกัน = ให้คนตรวจก่อน
+  const real = (await sql(`SELECT id, full_name AS name, nullif(trim(room), '-') AS room, branch_name AS branch FROM residents WHERE ($1::text IS NULL OR branch_name = $1) AND branch_name = ANY($2) AND coalesce(status, '') !~ '^(รอเปิดสัญญา|ย้ายออก)'`, [br, [...new Set(rows.map((r) => r.branch))]])) as { id: string; name: string; room: string | null; branch: string }[];
+  const out = new Map<string, WaitPerson>(rows.flatMap((r) => {
+    const mine = real.filter((x) => x.branch === r.branch);
+    if (mine.filter((x) => samePerson(x.name, r.name)).length === 1) return [];
+    const near = lookAlike({ name: r.name, room: r.room ?? "" }, mine).slice(0, 4).map((x) => ({ id: x.id, name: x.name, room: x.room }));
+    return [[r.id, { ...r, state: "wait" as const, ...(near.length ? { near } : {}) }] as [string, WaitPerson]];
+  }));
   const fresh: WaitPerson[] = [];
   for (const s of sheets) for (const p of sheetPeople(s.days, s.names, s.residents, new Set(), today)) {
     const had = out.get(p.id);
@@ -91,6 +100,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     } catch (e) {
       console.error("[wait-contract opd]", e);
+      return bad("บันทึกไม่สำเร็จ", 500);
+    }
+  }
+  if (b.op === "same") {
+    try {
+      const [w, r] = await Promise.all([person(me, str(b.id, 80)), person(me, str(b.residentId, 80))]);
+      if (!w || !r || !waitContract(w.status)) return bad("รายการนี้เปลี่ยนไปแล้ว · โหลดหน้านี้ใหม่", 409);
+      if (!(await mergeOne(w, r))) return bad("รวมชื่อไม่ได้ · ชื่อนี้มีข้อมูลอื่นผูกอยู่ แจ้งผู้ดูแลระบบ", 409);
+      await audit(req, me, [{ area: "residents", action: "update", recordId: r.id, branch: r.branch, summary: `รวมชื่อรอเปิดสัญญากับคนที่เปิดสัญญาแล้ว · ${w.name} = ${r.name}` }]);
+      return NextResponse.json({ ok: true, resident: { id: r.id, name: r.name, branch: r.branch, age: null }, wait: false });
+    } catch (e) {
+      console.error("[wait-contract same]", e);
       return bad("บันทึกไม่สำเร็จ", 500);
     }
   }

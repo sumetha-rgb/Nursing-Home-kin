@@ -112,6 +112,10 @@ function stripPhysio<T>(x: T): T {
   return o as T;
 }
 const BKK_TODAY = "(now() AT TIME ZONE 'Asia/Bangkok')::date";
+/** วันนัดของบันทึกการฟื้นฟู: บันทึกก่อนวันนัด (data.for_date) = วันนัดนั้น · ปกติ = วันที่บันทึก */
+const APPT_DAY = (n = "") => `coalesce((${n}data->>'for_date')::date, (${n}created_at AT TIME ZONE 'Asia/Bangkok')::date)`;
+/** วันนัดข้างหน้าที่ขอบันทึกก่อน · ไม่ส่งมาหรือเป็นวันนี้ = "" · ผิดรูปแบบหรือผ่านไปแล้ว = null */
+const earlyDay = (v: unknown, today: string) => { const d = typeof v === "string" ? v : ""; return !d || d === today ? "" : /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && d > today ? d : null; };
 /** รูปถ่ายจากเครื่อง (data URL ย่อแล้ว) ไม่เกิน ~500KB · ไม่ถูกต้อง = "" */
 const imgOf = (v: unknown) => (typeof v === "string" && v.length <= 700_000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : "");
 /** จำนวนรูปงาน (JSON array หรือรูปเดียวแบบเดิม) */
@@ -226,7 +230,7 @@ function physioData(d: Record<string, unknown>) {
   const w = typeof d.when === "string" ? d.when.trim() : "";
   const nowTh = new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 16).replace("T", " ");
   const ok = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(w) && !Number.isNaN(Date.parse(w.replace(" ", "T") + ":00Z")) && w <= nowTh;
-  const { when: _w, an: _a, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { when: _w, an: _a, for_date: _f, ...rest } = d; // eslint-disable-line @typescript-eslint/no-unused-vars
   // Objective แบบติ๊ก: เก็บเฉพาะช่องและตัวเลือกที่รู้จัก
   if ("exam" in rest) rest.exam = cleanExam(rest.exam);
   return ok ? { ...rest, when: w } : rest;
@@ -252,12 +256,12 @@ const unbilledSql = (col: string) => `(${col} IS NULL OR EXISTS (SELECT 1 FROM i
 const billedId = `CASE WHEN ${unbilledSql("invoice_id")} THEN NULL ELSE invoice_id END`;
 /** ใบที่ยังไม่รับเงิน (ยกเลิกคอร์สพร้อมใบ หรือเอาบรรทัดคอร์สออกจากใบได้) */
 const INV_OPEN = ["ค้างชำระ", "รอตรวจสอบยอด"];
-type CutInv = { course: string; name: string; total: number; created_by: string | null; price_code: string | null; inv: string; doc_no: string | null; status: string | null; items_json: string | null; net: number; paid: number };
+type CutInv = { course: string; name: string; total: number; price: number; created_by: string | null; price_code: string | null; inv: string; doc_no: string | null; status: string | null; items_json: string | null; net: number; paid: number };
 const cutOf = (x: CutInv): CourseCut => (x.paid > 0 || !INV_OPEN.includes(String(x.status ?? "")) ? { mode: "no", why: "รับเงินแล้ว" } : courseCut(x, x));
 /** เติมเลขที่ใบ (inv_no) · inv_cut = ยกเลิกคอร์สจากการ์ดได้แบบไหน (void ยกเลิกทั้งใบ · line เอาบรรทัดออก ยอดใบเหลือ inv_after) */
 async function withInvoice<T extends { id: string; invoice_id?: string | null }>(rows: T[]): Promise<(T & { inv_no: string | null; inv_cut: "void" | "line" | null; inv_net: number | null; inv_after: number | null; inv_why: string | null })[]> {
   const ids = rows.filter((r) => r.invoice_id).map((r) => r.id);
-  const invs = ids.length ? ((await sql(`SELECT c.id AS course, c.name, c.total, c.created_by, c.price_code, v.id AS inv, v.doc_no, v.status, v.items_json, v.net::float AS net, coalesce(v.paid_total, 0)::float AS paid
+  const invs = ids.length ? ((await sql(`SELECT c.id AS course, c.name, c.total, coalesce(c.price, 0)::float AS price, c.created_by, c.price_code, v.id AS inv, v.doc_no, v.status, v.items_json, v.net::float AS net, coalesce(v.paid_total, 0)::float AS paid
       FROM physio_courses c JOIN invoices v ON v.id = c.invoice_id WHERE c.id = ANY($1)`, [ids])) as CutInv[]) : [];
   const by = new Map(invs.map((v) => [v.course, v]));
   return rows.map((r) => { const v = r.invoice_id ? by.get(r.id) : undefined, cut = v ? cutOf(v) : null;
@@ -312,7 +316,7 @@ export async function GET(req: NextRequest) {
               WHERE coalesce(s.status, 'ทำงาน') = 'ทำงาน' AND (s.access_level IN (${THERAPIST_ROLES.map((r) => `'${r}'`).join(", ")}) OR (s.access_level IN ('Nurse', 'Nurse Aide', 'Head Nurse') AND ('physio.record' = ANY(coalesce(s.permissions, '{}')) OR lower(trim(s.email)) = ANY($1::text[]))))
               ORDER BY s.full_name`, [[...(await hrDualEmails())]]),
           sql(`SELECT n.data->>'course_id' AS course_id, n.resident_name, n.author, to_char(n.created_at AT TIME ZONE 'Asia/Bangkok', 'HH24:MI') AS at, n.data->>'pain' AS pain, n.data->>'an' AS an, ${DISC("n")} AS disc
-              FROM clinical_notes n WHERE n.kind = 'physio' AND (n.created_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY} ${wOr("n.branch_name", "n.author")} ${br ? "" : "AND $1::text IS NOT NULL"} ORDER BY n.created_at`, pn),
+              FROM clinical_notes n WHERE n.kind = 'physio' AND ${APPT_DAY("n.")} = ${BKK_TODAY} ${wOr("n.branch_name", "n.author")} ${br ? "" : "AND $1::text IS NOT NULL"} ORDER BY n.created_at`, pn),
           // ผลงานเดือนนี้ต่อผู้บันทึก: ครั้ง · ชั่วโมงที่ทำ (นาทีที่แก้ไว้ > เช็คอินถึงบันทึก > นาทีที่บันทึก) · จำนวนเคส · ครั้งที่ทำแทน (ไม่ใช่ผู้รับผิดชอบหลักของคอร์ส)
           sql(`SELECT coalesce(n.author, '-') AS author, count(*)::int AS n,
                 round(coalesce(sum(coalesce((n.data->>'minutes_fixed')::numeric, extract(epoch FROM v.done_at - v.checkin_at) / 60, (n.data->>'minutes')::numeric)), 0) / 60, 1)::float AS hours,
@@ -331,13 +335,13 @@ export async function GET(req: NextRequest) {
         const visits = await sql(`SELECT id, course_id, therapist_id, therapist_name, ${HM("checkin_at")} AS at, to_char(checkin_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS iso
             FROM physio_visits WHERE note_id IS NULL AND (checkin_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY} ${wOr("branch_name", "therapist_id")} ${br ? "" : "AND $1::text IS NOT NULL"} ORDER BY checkin_at`, pm);
         // บันทึกการฟื้นฟูของฉัน 90 วันล่าสุด (ปฏิทินใน KinApp: วันที่ผ่านมาบันทึกเคสไหนไปแล้ว)
-        const mylog = await sql(`SELECT n.data->>'course_id' AS course_id, ((n.created_at AT TIME ZONE 'Asia/Bangkok')::date)::text AS date, ${HM("n.created_at")} AS at, n.title, n.resident_name
+        const mylog = await sql(`SELECT n.data->>'course_id' AS course_id, (${APPT_DAY("n.")})::text AS date, ${HM("n.created_at")} AS at, n.title, n.resident_name
             FROM clinical_notes n WHERE n.kind = 'physio' AND n.author = $1 AND n.created_at > now() - interval '90 days' ORDER BY n.created_at`, [me.name]);
         // ติดตามการส่งงาน (42 วันล่าสุด): บันทึกจริง · เช็คอินที่ไม่ได้บันทึก (วันก่อน ๆ) · วันที่จ่ายเคส/แก้แผนล่าสุด (จากบันทึกการใช้งาน · อ่านอย่างเดียว)
         const ids = (cases as { id: string }[]).map((c) => c.id);
         const [log, stale, assigned0, sheetRows] = await Promise.all([
           // by_id = นักบำบัดที่เช็คอินทำครั้งนั้นจริง (ไม่ใช่ผู้รับผิดชอบเคสปัจจุบัน · ย้ายเคสแล้วผลงานเดิมยังเป็นของคนเดิม)
-          sql(`SELECT n.id, n.data->>'course_id' AS course_id, n.resident_name, n.author, ${DISC("n")} AS disc, ((n.created_at AT TIME ZONE 'Asia/Bangkok')::date)::text AS date, ${HM("n.created_at")} AS at, n.title,
+          sql(`SELECT n.id, n.data->>'course_id' AS course_id, n.resident_name, n.author, ${DISC("n")} AS disc, (${APPT_DAY("n.")})::text AS date, ${HM("n.created_at")} AS at, n.title,
                 n.resident_id, n.data->'sheet'->>'cell' AS cell, n.data->'sheet'->>'at' AS slot,
                 coalesce(n.data->>'by_id', (SELECT v.therapist_id FROM physio_visits v WHERE v.note_id = n.id LIMIT 1)) AS by_id
               FROM clinical_notes n WHERE n.kind = 'physio' AND n.created_at > now() - interval '42 days' ${wOr("n.branch_name", "n.author")} ${br ? "" : "AND $1::text IS NOT NULL"} ORDER BY n.created_at`, pn),
@@ -350,7 +354,9 @@ export async function GET(req: NextRequest) {
         ]);
         // วันที่มีใน Google Sheet ใช้ตารางจากชีตแทนแผนในคอร์ส (lib/rehabSheet · ไม่บันทึกทับ)
         const sh = sheetRows.length ? applySheets(sheetRows, cases as unknown as (Parameters<typeof applySheets>[1][number])[], log as SheetLogRow[], d) : null;
-        const shown = sh ? sh.cases : cases, sheets = sh?.sheets, has = new Set((cases as { resident_id: string }[]).map((c) => c.resident_id));
+        const early = new Map<string, string[]>();
+        for (const l of log as { course_id: string | null; date: string }[]) if (l.course_id && l.date > d) early.set(l.course_id, [...(early.get(l.course_id) ?? []), l.date]);
+        const shown = ((sh ? sh.cases : cases) as { id: string }[]).map((c) => (early.has(c.id) ? { ...c, early: early.get(c.id) } : c)), sheets = sh?.sheets, has = new Set((cases as { resident_id: string }[]).map((c) => c.resident_id));
         const waiting = sheetRows.flatMap((s) => sheetPeople(s.days, s.names, s.residents, has, d).map((x) => ({ ...x, branch: s.branch })));
         const assigned = sh ? [...(assigned0 as { course_id: string; date: string }[]), ...sh.assigned.filter((x) => !(assigned0 as { course_id: string }[]).some((y) => y.course_id === x.course_id))] : assigned0;
         // ตารางทั้งทีมใน KinApp (team=1 · ดึงเฉพาะตอนเปิดมุมมองนี้): นักบำบัดเห็นตารางเดียวกับหัวหน้า แต่ดูอย่างเดียว และไม่เห็นเหตุผลที่เพื่อนร่วมทีมไม่ว่าง
@@ -767,6 +773,10 @@ ${free}` : "") : free).slice(0, 4000);
         if (!c) return bad("ไม่พบคอร์ส", 404);
         if (scoped(me) && c.branch_name !== me.branch && !inTeam(c, me.id)) return forbidden();
         if (c.exp && c.exp < c.today) return bad(expiredMsg(c.exp), 409);
+        // กดนัดข้างหน้าในตารางแล้วบันทึกเลย (28 ธ.ค. 2569): วันที่ทำ = วันนี้ · นัดวันนั้นขึ้นว่าบันทึกแล้ว ไม่ตัดซ้ำเมื่อถึงวัน
+        const early = earlyDay(b.forDate, c.today), day = early || c.today;
+        if (early === null) return bad("นัดนี้ผ่านไปแล้ว · ปิดแล้วเปิดตารางใหม่");
+        if (early && !onDate(schedOf(c as unknown as Parameters<typeof schedOf>[0]), early) && !(await sheetSlots(c.branch_name, c.id, early))) return bad("ไม่พบนัดวันนั้นของคอร์สนี้ · ปิดแล้วเปิดตารางใหม่", 409);
         /** อายุคอร์ส: ตั้งวันหมดอายุตอนตัดครั้งแรก (คอร์สที่ขาย · คอร์สจากใบไม่มีวันหมดอายุ) */
         const life = !c.exp && Number(c.used) === 0 && !String(c.created_by ?? "").startsWith(AUTO_BY) && !String(c.created_by ?? "").startsWith(`${CARRY_BY} `) ? courseLifeMonths(Number(c.total)) : 0;
         // นักบำบัด: บันทึกได้เลย ไม่ต้องเช็คอินก่อน (22 ธ.ค. 2569) · รูปงานไม่บังคับ (25 ธ.ค. 2569) · เช็คอินค้างไว้ = ผูกกับเช็คอินนั้น
@@ -784,14 +794,14 @@ ${free}` : "") : free).slice(0, 4000);
                 AND (checkin_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY}`, [c.id])) as { id: string; therapist_id: string | null; name: string | null }[];
             const other = live.find((v) => v.therapist_id !== me.id);
             if (other) return bad(`${other.name || "นักบำบัดคนอื่น"} กำลังทำเคสนี้อยู่ (เช็คอินแล้ว ยังไม่บันทึก)`, 409);
-            visitId = live[0]?.id ?? "";
+            visitId = early ? "" : live[0]?.id ?? "";
             // ไม่มีเช็คอิน: กันกดซ้ำ/ส่งซ้ำจนตัดคอร์สเกิน (วันละ 1 ครั้งต่อคอร์ส เหมือนปุ่มใน KinApp)
             if (!visitId) {
               // ชีตลงนัดคอร์สนี้ 2 นัดในวันเดียว (เช่น PT และ OT) = บันทึกได้ครบตามจำนวนนัด · nth = ครั้งที่เท่าไรของวันนี้ที่กำลังบันทึก
               const nth = Number(b.nth) || 1;
               const dups = (await sql(`SELECT author, ${HM("created_at")} AS at FROM clinical_notes WHERE kind = 'physio' AND data->>'course_id' = $1
-                  AND (created_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY} ORDER BY created_at DESC`, [c.id])) as { author: string | null; at: string }[], dup = dups[0];
-              if (dup && (nth !== dups.length + 1 || nth > (await sheetSlots(c.branch_name, c.id, c.today)))) return bad(`คอร์สนี้บันทึกแล้ววันนี้ ${dup.at} น.${dup.author ? ` โดย ${dup.author}` : ""} · ไม่ตัดคอร์สซ้ำ`, 409);
+                  AND ${APPT_DAY()} = $2::date ORDER BY created_at DESC`, [c.id, day])) as { author: string | null; at: string }[], dup = dups[0];
+              if (dup && (nth !== dups.length + 1 || nth > (await sheetSlots(c.branch_name, c.id, day)))) return bad(`${early ? `นัด${dayLabel(early)} บันทึกแล้ว` : "คอร์สนี้บันทึกแล้ววันนี้"} ${dup.at} น.${dup.author ? ` โดย ${dup.author}` : ""} · ไม่ตัดคอร์สซ้ำ`, 409);
             }
           }
         }
@@ -814,13 +824,13 @@ ${free}` : "") : free).slice(0, 4000);
         const id = randomUUID();
         await sql`INSERT INTO clinical_notes (id, resident_id, resident_name, branch_name, kind, title, body, data, author)
                   VALUES (${id}, ${c.resident_id}, ${c.resident_name}, ${c.branch_name}, 'physio', ${`${c.name} ครั้งที่ ${done[0].used}/${done[0].total}`}, ${text(b.body, 4000) || null},
-                          ${JSON.stringify({ ...physioData(obj(b.data)), ...(direct ? { minutes: mins } : {}), course_id: c.id, session: done[0].used, ...(skip > 0 ? { before: skip } : {}), disc: by.disc, ...sign })}::jsonb, ${me.name})`;
+                          ${JSON.stringify({ ...physioData(obj(b.data)), ...(direct ? { minutes: mins } : {}), course_id: c.id, ...(early ? { for_date: early } : {}), session: done[0].used, ...(skip > 0 ? { before: skip } : {}), disc: by.disc, ...sign })}::jsonb, ${me.name})`;
         const an = await numberSession(id).catch((e) => { console.error("numberSession", e); return null; });
         if (visitId) await sql`UPDATE physio_visits SET note_id = ${id}, work_photo = ${workPhoto}, done_at = now() WHERE id = ${visitId} AND note_id IS NULL`;
         // ไม่ได้เช็คอิน: เก็บครั้งนี้ไว้ด้วย (รูปงาน คนทำ นาที) · checkin_photo ว่าง = ไม่มีรูปเช็คอิน
         if (direct) await sql`INSERT INTO physio_visits (id, course_id, resident_id, resident_name, branch_name, therapist_id, therapist_name, checkin_photo, checkin_at, work_photo, note_id, done_at)
             VALUES (${randomUUID()}, ${c.id}, ${c.resident_id}, ${c.resident_name}, ${c.branch_name}, ${by.id}, ${by.name}, '', now() - make_interval(mins => ${mins}::int), ${workPhoto}, ${id}, now())`;
-        await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, summary: `ใช้คอร์ส ${c.name} ครั้งที่ ${done[0].used}/${done[0].total}${skip > 0 ? ` (นับต่อจาก ${before} ครั้งในชีต)` : ""}${an ? ` · ${an}` : ""} · ${c.resident_name}${life && done[0].expires_on ? ` · เริ่มนับอายุคอร์ส ${life} เดือน ใช้ได้ถึง ${done[0].expires_on}` : ""}`, branch: c.branch_name }]);
+        await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, summary: `ใช้คอร์ส ${c.name} ครั้งที่ ${done[0].used}/${done[0].total}${skip > 0 ? ` (นับต่อจาก ${before} ครั้งในชีต)` : ""}${early ? ` · บันทึกก่อนวันนัด ${dayLabel(early)}` : ""}${an ? ` · ${an}` : ""} · ${c.resident_name}${life && done[0].expires_on ? ` · เริ่มนับอายุคอร์ส ${life} เดือน ใช้ได้ถึง ${done[0].expires_on}` : ""}`, branch: c.branch_name }]);
         return NextResponse.json({ ok: true, used: done[0].used, total: done[0].total, expires_on: done[0].expires_on, an });
       }
       case "physio_checkin": {
@@ -1187,7 +1197,7 @@ ${free}` : "") : free).slice(0, 4000);
             const [v] = (await sql`SELECT 1 FROM physio_visits WHERE course_id = ${c.id} AND (checkin_at AT TIME ZONE 'Asia/Bangkok')::date = ${from}::date LIMIT 1`) as unknown[];
             if (v) return bad("นัดวันนั้นเช็คอินแล้ว ย้ายไม่ได้");
           }
-          const [done] = (await sql`SELECT 1 FROM clinical_notes WHERE kind = 'physio' AND data->>'course_id' = ${c.id} AND (created_at AT TIME ZONE 'Asia/Bangkok')::date = ${from}::date LIMIT 1`) as unknown[];
+          const [done] = (await sql`SELECT 1 FROM clinical_notes WHERE kind = 'physio' AND data->>'course_id' = ${c.id} AND coalesce((data->>'for_date')::date, (created_at AT TIME ZONE 'Asia/Bangkok')::date) = ${from}::date LIMIT 1`) as unknown[];
           if (done) return bad("นัดวันนั้นบันทึกแล้ว ย้ายไม่ได้");
         }
         if (to !== from && onDate(sched, to)) return bad("วันนั้นมีนัดของคอร์สนี้อยู่แล้ว · เลือกวันอื่น หรือกดนัดวันนั้นเพื่อแก้");
@@ -1348,8 +1358,8 @@ ${free}` : "") : free).slice(0, 4000);
         if (!can(me, "billing") || !can(me, "invoices.void")) return forbidden("ยกเลิกคอร์สพร้อมใบแจ้งหนี้ได้เฉพาะผู้มีสิทธิ์ยกเลิกใบแจ้งหนี้ / ใบเสร็จ (ผู้จัดการสาขา ผู้บริหาร)");
         const reason = String(b.reason ?? "").trim().slice(0, 200);
         if (!reason) return bad("กรุณาใส่เหตุผลที่ยกเลิก");
-        const [k] = (await sql(`SELECT id, name, total, used, resident_name, branch_name, invoice_id, created_by, price_code FROM physio_courses WHERE id = $1 ${scoped(me) ? "AND branch_name = $2" : ""}`,
-          scoped(me) ? [String(b.courseId ?? ""), me.branch] : [String(b.courseId ?? "")])) as { id: string; name: string; total: number; used: number; resident_name: string; branch_name: string | null; invoice_id: string | null; created_by: string | null; price_code: string | null }[];
+        const [k] = (await sql(`SELECT id, name, total, used, coalesce(price, 0)::float AS price, resident_name, branch_name, invoice_id, created_by, price_code FROM physio_courses WHERE id = $1 ${scoped(me) ? "AND branch_name = $2" : ""}`,
+          scoped(me) ? [String(b.courseId ?? ""), me.branch] : [String(b.courseId ?? "")])) as { id: string; name: string; total: number; used: number; price: number; resident_name: string; branch_name: string | null; invoice_id: string | null; created_by: string | null; price_code: string | null }[];
         if (!k) return bad("ไม่พบคอร์สนี้", 404);
         if (k.used > 0) return bad("คอร์สนี้ใช้ไปแล้ว · ใช้ปุ่ม ปิดคอร์ส (ไม่ทำต่อ) แทน", 409);
         const [v] = k.invoice_id ? ((await sql(`SELECT id, doc_no, status, net::float, coalesce(paid_total, 0)::float AS paid, items_json FROM invoices WHERE id = $1`, [k.invoice_id])) as { id: string; doc_no: string | null; status: string | null; net: number; paid: number; items_json: string | null }[]) : [];
@@ -1387,12 +1397,14 @@ ${free}` : "") : free).slice(0, 4000);
         return NextResponse.json({ ok: true, doc: v.doc_no, mode: "void", net: 0 });
       }
       case "physio_free": {
-        // เฉพาะนัดของวันนี้ใน Google Sheet ที่ยังไม่มีคอร์ส (ลงงานก่อน แคชเชียร์เปิดคอร์สหรือกำหนดราคาทีหลัง) · นอกนั้นต้องมีคอร์สก่อน
+        // เฉพาะนัดของวันนี้หรือวันข้างหน้าใน Google Sheet ที่ยังไม่มีคอร์ส (ลงงานก่อน แคชเชียร์เปิดคอร์สหรือกำหนดราคาทีหลัง) · นอกนั้นต้องมีคอร์สก่อน
         if (!can(me, "physio.record")) return forbidden("บันทึกการฟื้นฟูได้เฉพาะนักบำบัด (สิทธิ์ บันทึกการฟื้นฟู)");
         const [r] = (await sql(`SELECT id, full_name, branch_name, ${BKK_TODAY}::text AS today FROM residents WHERE id = $1`, [text(b.residentId, 80)])) as { id: string; full_name: string; branch_name: string; today: string }[];
         if (!r) return bad("ไม่พบผู้รับบริการ", 404);
         if (scoped(me) && r.branch_name !== me.branch) return forbidden();
-        const cell = text(b.cell, 10), [st] = await loadSheets(r.branch_name, r.today), day = st?.days.filter((x) => x.date === r.today) ?? [];
+        const early = earlyDay(b.forDate, r.today), on = early || r.today;
+        if (early === null) return bad("นัดนี้ผ่านไปแล้ว · ปิดแล้วเปิดตารางใหม่");
+        const cell = text(b.cell, 10), [st] = await loadSheets(r.branch_name, r.today), day = st?.days.filter((x) => x.date === on) ?? [];
         const mine = day.length ? resolve(day, st.names, await casesOf(r.branch_name), st.residents, true).placed.filter((x) => x.rid === r.id) : [], a = mine.find((x) => x.cell === cell);
         if (!a || a.name !== text(b.name, 80)) return bad(st ? "นัดนี้ในชีตเพิ่งเปลี่ยน · ปิดแล้วเปิดตารางใหม่" : "ต้องมีคอร์สทีมฟื้นฟูก่อนจึงจะบันทึกได้", 409);
         if (a.course || a.why === PICK_WHY) return bad("ตอนนี้มีคอร์สแล้ว · ปิดแล้วกดนัดนี้ใหม่เพื่อตัดคอร์ส", 409);
@@ -1400,17 +1412,17 @@ ${free}` : "") : free).slice(0, 4000);
         const mins = Math.min(300, Math.max(1, Math.round(Number(obj(b.data).minutes)) || a.e - a.s || 60)), by = await doneBy(me, b.forId, b.disc);
         const workImg = photos.length ? JSON.stringify(await Promise.all(photos.map((p) => saveFile(p, "physio")))) : "";
         const id = randomUUID(), at = `${String(Math.floor(a.s / 60)).padStart(2, "0")}:${String(a.s % 60).padStart(2, "0")}`, no = sheetNo(a.no);
-        const data = { ...physioData(obj(b.data)), minutes: mins, nocourse: true, by_id: by.id, disc: by.disc, sheet: { cell, at, no: a.no, total: a.total }, ...(workImg ? { work_img: workImg } : {}) };
+        const data = { ...physioData(obj(b.data)), minutes: mins, nocourse: true, ...(early ? { for_date: early } : {}), by_id: by.id, disc: by.disc, sheet: { cell, at, no: a.no, total: a.total }, ...(workImg ? { work_img: workImg } : {}) };
         // บันทึกได้ไม่เกินจำนวนนัดของคนนี้ในชีตวันนี้ และช่องละ 1 ครั้ง (กันกดซ้ำหรือสองคนกดพร้อมกัน)
         const [, put] = (await sql.transaction([sql(`SELECT pg_advisory_xact_lock(hashtext('physio-free'))`),
           sql(`INSERT INTO clinical_notes (id, resident_id, resident_name, branch_name, kind, title, body, data, author)
             SELECT $1, $2, $3, $4, 'physio', $5, $6, $7::jsonb, $8
-            WHERE (SELECT count(*) FROM clinical_notes n WHERE n.kind = 'physio' AND n.resident_id = $2 AND (n.created_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY}) < $9::int
-              AND NOT EXISTS (SELECT 1 FROM clinical_notes n WHERE n.kind = 'physio' AND n.resident_id = $2 AND n.data->'sheet'->>'cell' = $10 AND (n.created_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY}) RETURNING id`,
-            [id, r.id, r.full_name, r.branch_name, `การฟื้นฟู (ยังไม่มีคอร์ส)${no && a.total ? ` · ในชีตครั้งที่ ${no}/${a.total}` : ""}`, text(b.body, 4000) || null, JSON.stringify(data), me.name, mine.length, cell])])) as unknown as { id: string }[][];
-        if (!put.length) return bad("นัดนี้บันทึกแล้ววันนี้ · ไม่บันทึกซ้ำ", 409);
+            WHERE (SELECT count(*) FROM clinical_notes n WHERE n.kind = 'physio' AND n.resident_id = $2 AND ${APPT_DAY("n.")} = $11::date) < $9::int
+              AND NOT EXISTS (SELECT 1 FROM clinical_notes n WHERE n.kind = 'physio' AND n.resident_id = $2 AND n.data->'sheet'->>'cell' = $10 AND ${APPT_DAY("n.")} = $11::date) RETURNING id`,
+            [id, r.id, r.full_name, r.branch_name, `การฟื้นฟู (ยังไม่มีคอร์ส)${no && a.total ? ` · ในชีตครั้งที่ ${no}/${a.total}` : ""}`, text(b.body, 4000) || null, JSON.stringify(data), me.name, mine.length, cell, on])])) as unknown as { id: string }[][];
+        if (!put.length) return bad("นัดนี้บันทึกแล้ว · ไม่บันทึกซ้ำ", 409);
         const an = await numberSession(id).catch((e) => { console.error("numberSession", e); return null; });
-        await audit(req, me, [{ area: "physio", action: "create", recordId: id, summary: `บันทึกการฟื้นฟูโดยยังไม่มีคอร์ส${an ? ` · ${an}` : ""} · ${r.full_name} · รอแคชเชียร์${by.id !== me.id ? ` · บันทึกแทน ${by.name}` : ""}`, branch: r.branch_name }]);
+        await audit(req, me, [{ area: "physio", action: "create", recordId: id, summary: `บันทึกการฟื้นฟูโดยยังไม่มีคอร์ส${early ? ` · บันทึกก่อนวันนัด ${dayLabel(early)}` : ""}${an ? ` · ${an}` : ""} · ${r.full_name} · รอแคชเชียร์${by.id !== me.id ? ` · บันทึกแทน ${by.name}` : ""}`, branch: r.branch_name }]);
         return NextResponse.json({ ok: true, an, nocourse: true });
       }
       case "supply_item": {

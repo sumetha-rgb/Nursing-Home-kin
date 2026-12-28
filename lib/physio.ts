@@ -20,6 +20,8 @@ export type PhysioCase = {
   plan_slots?: PlanSlots | null;
   /** วันที่ที่นัดมาจาก Google Sheet (แก้ที่ชีต) */
   sheet?: string[];
+  /** นัดข้างหน้าที่บันทึกไปแล้วก่อนวันนัด (YYYY-MM-DD) */
+  early?: string[];
   /** เลขครั้งที่ที่พิมพ์ในชีต (วันที่ → เลข) · ใช้เทียบกับที่ระบบนับ ไม่ใช้แสดงแทน */
   sheet_no?: Record<string, string>;
   /** นัดวันนี้ในชีตที่มีคนกดเลือกคน/คอร์สไว้ (ชื่อในชีต) · ฟอร์มบันทึกบอกให้ตรวจ และเลือกใหม่ได้ */
@@ -242,6 +244,7 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
       // บันทึกวันนี้แล้วไหม: ดูจากบันทึกทั้งหมด (ไม่ใช่เฉพาะช่วงที่ดู) · ดูสัปดาห์หน้าแล้วนัดสุดท้ายไม่หาย
       const doneToday = (d.log ?? []).some((r) => r.course_id === c.id && r.date === today);
       if (doneToday && onDate(s, today) && today >= from) dates.add(today);
+      for (const x of c.early ?? []) if (x >= from && x <= to) dates.add(x);
       for (const p of projectDates(c, today, doneToday)) if (p.date >= from && p.date <= to) dates.add(p.date);
     }
     // ครั้งที่: นัดข้างหน้า = ลำดับจาก projectDates · ทำแล้ว = ครั้งที่ใช้ทั้งหมด − บันทึกที่ทำหลังจากนั้น
@@ -250,7 +253,9 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
     for (const date of [...dates].sort()) {
       const rec = recs.find((r) => r.course_id === c.id && r.date === date && !used.has(r.id));
       if (rec) used.add(rec.id);
-      const n = rec ? c.used - mine.filter((r) => r.date > rec.date || (r.date === rec.date && r.at > rec.at)).length : pn.get(date);
+      // บันทึกก่อนวันนัด: ลำดับวันนัดไม่ตรงกับลำดับที่ทำ ใช้เลขครั้งในบันทึก
+      const told = rec && c.early?.length ? Number(/ครั้งที่ (\d+)\//.exec(rec.title ?? "")?.[1]) : 0;
+      const n = rec ? told || c.used - mine.filter((r) => r.date > rec.date || (r.date === rec.date && r.at > rec.at)).length : pn.get(date);
       const stale = (d.stale ?? []).find((v) => v.course_id === c.id && v.date === date);
       const status: TrackStatus = rec ? "done" : date < today ? (stale ? "noRecord" : "missed") : date === today ? (live.has(c.id) ? "live" : "todo") : "planned";
       const w = whoOn(c, date);
@@ -399,13 +404,14 @@ export const monthLabel = (ym: string) => `${["มกราคม", "กุม�
  * วันนัดที่เหลือของคอร์ส ตามแผนรายสัปดาห์ (ครั้งที่ used+1 ถึง total) เริ่มจากวันที่ from
  *  skipFrom = วันแรกทำไปแล้ว (บันทึกวันนี้แล้ว) ให้เริ่มวันถัดไป · ไม่มีแผน = ไม่มีวันนัด
  */
-export function projectDates(c: { used: number; total: number; plan_days: number[] | null; plan_dates?: string[] | null; plan_slots?: PlanSlots | null }, from: string, skipFrom = false) {
-  const skip = c.plan_slots?.skip ?? [];
+export function projectDates(c: { used: number; total: number; plan_days: number[] | null; plan_dates?: string[] | null; plan_slots?: PlanSlots | null; early?: string[] }, from: string, skipFrom = false) {
+  // นัดที่บันทึกไปแล้วก่อนวันนัด = ตัดครั้งแล้ว ไม่นับเป็นนัดที่ยังเหลือ
+  const skip = [...(c.plan_slots?.skip ?? []), ...(c.early ?? [])];
   const out: { date: string; n: number }[] = [];
   // เลือกวันเอง: วันที่ตั้งแต่วันนี้ (บันทึกวันนี้แล้ว = ตั้งแต่พรุ่งนี้) เรียงตามวันที่ ไม่เกินจำนวนครั้งที่เหลือ
   if (c.plan_dates?.length) {
     const start = skipFrom ? addDays(from, 1) : from;
-    return [...new Set(c.plan_dates)].filter((d) => d >= start).sort().slice(0, Math.max(0, c.total - c.used)).map((date, k) => ({ date, n: c.used + 1 + k }));
+    return [...new Set(c.plan_dates)].filter((d) => d >= start && !c.early?.includes(d)).sort().slice(0, Math.max(0, c.total - c.used)).map((date, k) => ({ date, n: c.used + 1 + k }));
   }
   const add = c.plan_slots?.add ?? [];
   if (!c.plan_days?.length && !add.length) return out;

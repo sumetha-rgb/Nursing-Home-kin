@@ -2,7 +2,7 @@
 /** ฟังก์ชันใบแจ้งหนี้ที่หน้าอื่นใช้ร่วม (สัญญา ประวัติผู้ป่วย รายงาน) · แยกจาก Billing.tsx (2 ธ.ค. 2569) ให้หน้าเหล่านั้นไม่ต้องโหลดโค้ดหน้าใบแจ้งหนี้ทั้งหมด */
 import { useState } from "react";
 import { Branch } from "../billing/BillDoc";
-import { baseOfIncl, BILL_KINDS, isBookingItems, contractMeta, inclOf, BillItem, Invoice, isOpen, lineAmount, money, PAID, parseItems, todayIso, totals, lineNet, VOID, contractMonthLines, isRoomLine, isCN, hasExtraMonthLines, prepaidMonthsOf, roomOnlyPrepay } from "@/lib/billing";
+import { contractFreeRehab, baseOfIncl, BILL_KINDS, isBookingItems, contractMeta, inclOf, BillItem, Invoice, isOpen, lineAmount, money, PAID, parseItems, todayIso, totals, lineNet, VOID, contractMonthLines, isRoomLine, isCN, hasExtraMonthLines, prepaidMonthsOf, roomOnlyPrepay } from "@/lib/billing";
 import { useCrud } from "@/lib/store";
 import { lineCode, pickName, rateCode, rateText, searchPrices } from "@/lib/priceList";
 import { usePriceList } from "@/lib/usePrices";
@@ -106,6 +106,7 @@ export function contractStartLines(r: string[], prior: Invoice[] = []): BillItem
   if (!service.length && prepaid) service.push({ desc: "ชำระค่าบริการล่วงหน้า", qty: 1, price: prepaid, discount: 0 });
   return [
     ...service,
+    ...(service.length ? contractFreeRehab(r) : []),
     ...(deposit ? [{ desc: "เงินประกัน", qty: 1, price: deposit, discount: 0, code: "DP-01" }] : []),
     // มัดจำห้องที่จ่ายตอนจอง = เงินที่รับไว้แล้ว หักหลังรวม VAT (VAT ค่าห้องคิดจากราคาเต็ม)
     //  ใบมัดจำที่มี VAT: ใส่อัตราไว้ที่บรรทัดหัก = VAT ส่วนนี้ออกใบกำกับไปแล้ว ไม่คิดซ้ำ (lib/billing taxedCredit)

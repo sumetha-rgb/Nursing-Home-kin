@@ -9,6 +9,7 @@ import { THERAPIST_ROLES, type SessionUser } from "@/lib/roles";
 import { hrDualEmails, hrNicknames } from "@/lib/hrSync";
 import { carryName, carryWhyNot, diffDays, isPersonName, lookAlike, nameKey, parseTab, pickCourse, pushText, resolve, SHEET_BRANCHES, SHEET_V, sheetNo, type SheetDay, type SheetTab } from "@/lib/rehabSheet";
 import { WAIT_CONTRACT_MSG } from "@/lib/rooms";
+import { mergeWaiting } from "@/lib/residentMerge";
 import { addCarry, addPeople, autoPeople, casesOf, keyHash, loadSheets, noTable, sheetNewNames, startsAt, type SheetLog, type SheetRow } from "@/lib/rehabSheetServer";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +23,7 @@ export const fetchCache = "force-no-store";
  *  POST { op: "toggle", branch, on }   หยุดใช้/ใช้ตารางจากชีต (ข้อมูลที่จับคู่ไว้ไม่หาย)
  *  POST { op: "names", branch, items: [{ kind, name, ref }] }   จับคู่ชื่อ · ref null = ไม่ต้องดึง / ไม่อยู่ในระบบ · ref "" = ล้างที่จับคู่ไว้
  *  POST { op: "people", branch, keys }   เพิ่มชื่อในชีตที่ยังไม่มีในทะเบียนเป็นผู้รับบริการสถานะ รอเปิดสัญญา (แคชเชียร์เปิดสัญญาต่อ)
- *  POST { op: "link", date, cell, name, check? + remember? | record? | forget?, residentId?, newPerson?, courseId?, courseName? }   กดนัดของวันนี้ในตาราง: ผูกชื่อ/คอร์สแล้วบันทึกต่อได้เลย (ไม่ทับที่จับคู่ไว้แล้ว · คอร์สยกมาใช้เลขจากชีตเท่านั้น)
+ *  POST { op: "link", date, cell, name, check? + remember? | record? | forget?, residentId?, newPerson?, courseId?, courseName? }   กดนัดของวันนี้หรือวันข้างหน้าในตาราง: ผูกชื่อ/คอร์สแล้วบันทึกต่อได้เลย (ไม่ทับที่จับคู่ไว้แล้ว · คอร์สยกมาใช้เลขจากชีตเท่านั้น)
  */
 const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
@@ -73,6 +74,9 @@ async function sync(req: NextRequest, b: Record<string, unknown>) {
   // ทุกคนในชีตขึ้นเป็นผู้รับบริการ (รอเปิดสัญญา) ทันที แคชเชียร์เปิดสัญญาทีหลัง · เพิ่มไม่สำเร็จไม่ทำให้การรับตารางล้ม
   const people = hit.is_on ? await autoPeople(branch, [...(was?.days ?? []).filter((d) => !take.some((x) => x.date === d.date) && !drop.includes(d.date)), ...take], names, residents).catch((e) => { console.error("[rehab-sheet] เพิ่มชื่อไม่สำเร็จ", e); return [] as string[]; }) : [];
   if (people.length) await audit(req, null, [{ area: "residents", action: "create", recordId: `sheet:${branch}`, branch, summary: `เพิ่มผู้รับบริการรอเปิดสัญญาจาก Google Sheet ${people.length} คน · ${people.join(", ")}`.slice(0, 1500) }], "Google Sheet");
+  // ชื่อที่รอเปิดสัญญาแต่ตรงกับคนที่เปิดสัญญาแล้ว (ต่างแค่คำนำหน้า) = รวมเป็นคนเดียว
+  const merged = await mergeWaiting([branch]).catch((e) => { console.error("[rehab-sheet] รวมชื่อไม่สำเร็จ", e); return []; });
+  if (merged.length) await audit(req, null, merged.map((m) => ({ area: "residents", action: "update" as const, recordId: m.id, branch, summary: `รวมชื่อรอเปิดสัญญากับคนที่เปิดสัญญาแล้ว · ${m.name}` })), "Google Sheet");
   const notes = [...(people.length ? [`เพิ่มผู้รับบริการรอเปิดสัญญา ${people.length} คน`] : []), ...(fresh ? [`รับตารางใหม่ ${fresh} วัน`] : []), ...(n ? [`เปลี่ยน ${n} นัด${soon.length ? ` · แจ้งเตือน ${soon.length} คน` : ""}`] : []), ...(drop.length ? [`เอาออก ${drop.length} วัน`] : []), ...(p.bad.length ? [`หัววันที่ต้องแก้ ${p.bad.length} ช่อง`] : []), ...(clash.length ? [`${clash.length} วันซ้ำกับแท็บอื่น ใช้แท็บเดิม`] : [])];
   if (notes.length) {
     await addLog(branch, { at: nowTh(), tab: tab.name, text: notes.join(" · "), lines: [...all.flatMap((x) => x.lines.map((l) => `${x.tname}: ${l}`)), ...p.bad.map((x) => `ช่อง ${x.cell}: ${x.why}`)].slice(0, 20) });
@@ -82,7 +86,7 @@ async function sync(req: NextRequest, b: Record<string, unknown>) {
 }
 
 /**
- * ผูกนัด 1 นัดของวันนี้กับผู้รับบริการและคอร์ส (กดช่องในตาราง) → คอร์สที่พร้อมบันทึก
+ * ผูกนัด 1 นัด (วันนี้หรือวันข้างหน้า) กับผู้รับบริการและคอร์ส (กดช่องในตาราง) → คอร์สที่พร้อมบันทึก
  *  check = ดูอย่างเดียวว่าบันทึกได้เลยไหม หรือยังต้องถามอะไร (need: person / course) · ไม่บันทึกอะไร
  *  check + remember = เพิ่งกดเลือกคน/คอร์สที่มีอยู่แล้ว: จำทันที ปิดฟอร์มโดยไม่บันทึกแล้วครั้งต่อไปไม่ถามซ้ำ (คนใหม่และคอร์สยกมายังเพิ่มตอนกดบันทึกเท่านั้น)
  *  forget = เลิกจำที่เลือกผิด: คนที่เลือกเอง หรือคนที่มีสิทธิ์จ่ายเคส · ไม่แก้บันทึกหรือคอร์สที่ตัดไปแล้ว
@@ -93,9 +97,10 @@ async function link(req: NextRequest, me: SessionUser, branch: string, b: Record
   const dry = b.check === true, rec = dry || b.record === true;
   if (rec && !can(me, "physio.record")) return forbidden("บันทึกการฟื้นฟูได้เฉพาะนักบำบัด (สิทธิ์ บันทึกการฟื้นฟู)");
   const [{ d: today }] = (await sql(`SELECT ${TODAY}::text AS d`)) as { d: string }[];
-  if (str(b.date, 10) !== today) return bad("ผูกคอร์สและบันทึกได้เฉพาะนัดของวันนี้");
+  const on = str(b.date, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || on < today) return bad("นัดนี้ผ่านไปแล้ว · ผูกคอร์สและบันทึกได้เฉพาะนัดวันนี้หรือวันข้างหน้า");
   const [[st], cases] = await Promise.all([loadSheets(branch, today), casesOf(branch)]);
-  const day = st?.days.find((d) => d.date === today), a = day?.appts.find((x) => x.cell === str(b.cell, 10));
+  const day = st?.days.find((d) => d.date === on), a = day?.appts.find((x) => x.cell === str(b.cell, 10));
   if (!st || !a || a.name !== str(b.name, 80)) return bad("นัดนี้ในชีตเพิ่งเปลี่ยน · ปิดแล้วเปิดตารางใหม่", 409);
   const key = nameKey(a.name), same = st.residents.filter((r) => nameKey(r.name) === key);
   if (st.names.resident[key] === null) return bad("หัวหน้าทีมฟื้นฟูตั้งไว้ว่าชื่อนี้ไม่อยู่ในระบบ · แจ้งหัวหน้าให้แก้ที่แท็บ เชื่อม Google Sheet", 409);
@@ -119,8 +124,11 @@ async function link(req: NextRequest, me: SessionUser, branch: string, b: Record
   }
   /** คอร์สยกมาของชุดที่ชีตนับแยก: ชื่อมีหน่วยกำกับ ไม่ปนกับคอร์สของชุดอื่น */
   const tag = pk.units ? ` (${pk.units.join("+")})` : "", ownName = a.total ? `${carryName(a.unit, a.total)}${tag}` : "";
+  // คอร์สยกมาจากนัดข้างหน้า: นับจากนัดแรกที่ยังไม่ถึงของชุดเดียวกัน (ไม่ข้ามครั้งของนัดก่อนหน้าที่ยังไม่ได้ทำ)
+  const nos = st.days.filter((d) => d.date >= today && d.date < on).flatMap((d) => d.appts.filter((x) => nameKey(x.name) === key && x.total === a.total && (!pk.units || pk.units.includes(x.unit))).map((x) => sheetNo(x.no))).filter((n): n is number => !!n && n <= (sheetNo(a.no) ?? 0));
+  const from = nos.length ? { ...a, no: String(Math.min(...nos)) } : a;
   /** ยกคอร์สมาจากเลขในชีตไม่ได้ = เหตุผล (ครั้งที่ 1 · ไม่มีเลข · คอร์สเดิมครบ) */
-  const whyNot = async () => carryWhyNot(a, !!who && (pk.units ? !!st.names.course[ck] || (await sql`SELECT 1 FROM physio_courses WHERE resident_id = ${rid} AND name = ${ownName} LIMIT 1`).length > 0 : (await sql`SELECT 1 FROM physio_courses WHERE resident_id = ${rid} LIMIT 1`).length > 0));
+  const whyNot = async () => carryWhyNot(from, !!who && (pk.units ? !!st.names.course[ck] || (await sql`SELECT 1 FROM physio_courses WHERE resident_id = ${rid} AND name = ${ownName} LIMIT 1`).length > 0 : (await sql`SELECT 1 FROM physio_courses WHERE resident_id = ${rid} LIMIT 1`).length > 0));
   // ชีตนับแยกมากกว่าจำนวนคอร์สที่มี = เลือกแยกเป็นคอร์สของชุดนี้ได้ (นับต่อจากชีต)
   const canOwn = pk.options.length > 0 && pk.extra && !(await whyNot()), own = canOwn && b.courseId === "new";
   let course = pk.course, chose = false;
@@ -142,11 +150,11 @@ async function link(req: NextRequest, me: SessionUser, branch: string, b: Record
     if (!course && pk.options.length && !own) {
       // ผู้ช่วย (PTA) = คอร์สพื้นฐาน · หน่วยอื่น = คอร์สวิชาชีพ: แนะนำไว้บนสุด คนกดเลือกเอง
       const fit = (c: { name: string }) => (/^PTA/i.test(a.unit) ? /พื้นฐาน/ : /วิชาชีพ/).test(c.name);
-      return NextResponse.json({ ok: true, need: "course", resident: { id: rid, name: who!.name }, units: pk.units, options: [...pk.options].sort((x, y) => Number(fit(y)) - Number(fit(x))).map((c) => ({ id: c.id, name: c.name, total: c.total, used: usedOf(c), fit: fit(c) })), own: canOwn ? { name: ownName, total: a.total, used: sheetNo(a.no)! - 1 } : null });
+      return NextResponse.json({ ok: true, need: "course", resident: { id: rid, name: who!.name }, units: pk.units, options: [...pk.options].sort((x, y) => Number(fit(y)) - Number(fit(x))).map((c) => ({ id: c.id, name: c.name, total: c.total, used: usedOf(c), fit: fit(c) })), own: canOwn ? { name: ownName, total: a.total, used: sheetNo(from.no)! - 1 } : null });
     }
     if (course) { const [x] = (await sql(`SELECT to_char(expires_on, 'DD/MM/YYYY') AS d FROM physio_courses WHERE id = $1 AND expires_on < ${TODAY}`, [course.id])) as { d: string }[]; if (x) return bad(`คอร์ส ${course.name} หมดอายุแล้ว (${x.d}) · แจ้งผู้จัดการสาขาต่ออายุก่อนบันทึก`, 409); }
     return NextResponse.json({ ok: true, need: null, resident: { id: who?.id ?? null, name: who?.name ?? a.name, room: who?.room ?? a.room, fresh, wait: fresh || !!who?.wait }, nocourse: no, pin: !!who && (!auto || !!st.names.course[ck] || (!!course && chose)),
-      course: course ? { id: course.id, name: course.name, total: course.total, used: usedOf(course), warn: startOf(course)?.why ?? "" } : no ? null : { id: null, name: ownName, total: a.total, used: sheetNo(a.no)! - 1, warn: "" } });
+      course: course ? { id: course.id, name: course.name, total: course.total, used: usedOf(course), warn: startOf(course)?.why ?? "" } : no ? null : { id: null, name: ownName, total: a.total, used: sheetNo(from.no)! - 1, warn: "" } });
   }
   // ---- บันทึกจริงตั้งแต่บรรทัดนี้
   const say: string[] = [], put: ReturnType<typeof keep>[] = [];
@@ -159,7 +167,7 @@ async function link(req: NextRequest, me: SessionUser, branch: string, b: Record
   } else if (!known) { put.push(keep("resident", key, rid)); say.push(`จับคู่ ${a.name} = ${who!.name}`); }
   if (course && chose) { put.push(keep("course", ck, course.id)); say.push(`ใช้คอร์ส ${course.name}`); }
   if (!course && !no) {
-    const typed = str(b.courseName, 100), name = typed ? (tag && !typed.includes(tag.trim()) ? `${typed}${tag}` : typed) : rec ? ownName : "", used = sheetNo(a.no)! - 1, id = randomUUID();
+    const typed = str(b.courseName, 100), name = typed ? (tag && !typed.includes(tag.trim()) ? `${typed}${tag}` : typed) : rec ? ownName : "", used = sheetNo(from.no)! - 1, id = randomUUID();
     if (!name) return bad("กรุณากรอกชื่อคอร์ส");
     if (!(await addCarry(id, { id: who!.id, full_name: who!.name, branch_name: branch }, name, a.total!, used, me.name))) return bad("มีคนเพิ่มคอร์สนี้ไปแล้ว · ปิดแล้วเปิดตารางใหม่", 409);
     course = { id, resident_id: who!.id, resident_name: who!.name, name, total: a.total!, used };
@@ -168,7 +176,7 @@ async function link(req: NextRequest, me: SessionUser, branch: string, b: Record
     say.push(`คอร์สยกมา ${name} ${a.total} ครั้ง · ใช้ไปก่อนเข้าระบบ ${used} (เลขจากชีต)`);
   }
   if (put.length) await sql.transaction(put);
-  if (say.length) await audit(req, me, [{ area: "physio", action: "update", recordId: course?.id ?? who!.id, branch, summary: `ผูกนัดจาก Google Sheet วันนี้: ${say.join(" · ")} · ${who!.name}` }]);
+  if (say.length) await audit(req, me, [{ area: "physio", action: "update", recordId: course?.id ?? who!.id, branch, summary: `ผูกนัดจาก Google Sheet ${on === today ? "วันนี้" : on}: ${say.join(" · ")} · ${who!.name}` }]);
   return NextResponse.json({ ok: true, resident: { id: who!.id, name: who!.name }, nocourse: no, course: course ? { ...course, used: usedOf(course), room: who!.room } : null });
 }
 

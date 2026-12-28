@@ -10,6 +10,7 @@ import { evaluateVitals, flagText, levelOf, parseVitals } from "@/lib/vitals";
 import { invoicePrefix } from "@/lib/receiptNo";
 import { codeOfDocNo, fixedBranchCode, isBillUnit, LAST_FIXED_CODE, needsUnit } from "@/lib/billCodes";
 import { RESIDENTS } from "@/lib/mock";
+import { mergeWaiting } from "@/lib/residentMerge";
 import { syncPackageCourses, voidQuery } from "@/lib/physioPackages";
 import { DEFAULT_SHIFT } from "@/lib/shifts";
 import { shiftCfgs } from "@/lib/shiftsServer";
@@ -638,6 +639,11 @@ export async function POST(req: NextRequest, { params }: { params: { key: string
           WHERE i.id = ANY($1) AND c.resident_id = i.resident_id AND (i.contract_no IS NULL OR i.contract_no = '')`, [body.items.map((x) => x.id)]);
         // แพ็กเกจกายภาพในใบ (เช่น PT-22-P 30 ครั้ง/เดือน) → คอร์สให้นักบำบัดตัดครั้ง · แก้ใบแล้วปรับตาม (lib/physioPackages)
         if (key === "invoices") for (const c of await syncPackageCourses(body.items.map((x) => x.id))) logs.push({ area: "physio", action: "create", recordId: c.id, summary: c.summary, branch: c.branch });
+        // เปิดสัญญาด้วยชื่อเต็มมีคำนำหน้า แต่ชื่อเดิมที่รอเปิดสัญญาไม่มี = คนเดียวกัน รวมให้ (นัดในชีตตามไปที่คนที่มีสัญญา)
+        if (key === "residents") {
+          const at = [...new Set(body.items.map((x) => String(branchOf(s, x.data) ?? me.branch ?? "")).filter(Boolean))];
+          for (const m of await mergeWaiting(at).catch((e) => { console.error("[residents] รวมชื่อไม่สำเร็จ", e); return []; })) logs.push({ area: "residents", action: "update", recordId: m.id, summary: `รวมชื่อรอเปิดสัญญากับคนที่เปิดสัญญาแล้ว · ${m.name}`, branch: m.branch });
+        }
         fresh.forEach((it, i) => {
           const after = asRec(s, values(s, it.data));
           logs.push({ area: key, action: "create", recordId: it.id, summary: labelOf(after), branch: owners?.[i] ?? (branchOf(s, it.data) as string | null) ?? me.branch, after });

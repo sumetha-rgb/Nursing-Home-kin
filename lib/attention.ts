@@ -168,7 +168,7 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
         WHERE c.therapist_id IS NOT NULL AND c.used < c.total AND coalesce(r.status, '') NOT LIKE 'ย้ายออก%' ${w("c.branch_name")}
           AND NOT coalesce(c.plan_slots->'skip' ? ((${TODAY} - 1)::text), false)
           AND CASE WHEN coalesce(cardinality(c.plan_dates), 0) > 0 THEN (${TODAY} - 1)::text = ANY(c.plan_dates) ELSE extract(dow FROM ${TODAY} - 1)::int = ANY(coalesce(c.plan_days, '{}')) END
-          AND NOT EXISTS (SELECT 1 FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id AND (n.created_at AT TIME ZONE 'Asia/Bangkok')::date = ${TODAY} - 1)
+          AND NOT EXISTS (SELECT 1 FROM clinical_notes n WHERE n.kind = 'physio' AND n.data->>'course_id' = c.id AND coalesce((n.data->>'for_date')::date, (n.created_at AT TIME ZONE 'Asia/Bangkok')::date) = ${TODAY} - 1)
           AND (SELECT (max(a.at) AT TIME ZONE 'Asia/Bangkok')::date FROM audit_logs a WHERE a.area = 'physio' AND a.action = 'update' AND (a.summary LIKE 'จ่ายเคสกายภาพ%' OR a.summary LIKE 'จ่ายเคสทีมฟื้นฟู%') AND a.record_id = c.id) < ${TODAY}
         ORDER BY c.resident_name LIMIT 50`), (v) => { out.physioMissed = v; });
     // นักบำบัดขอคนแทน (วันนี้เป็นต้นไป) ที่ยังไม่มีใครจัด
