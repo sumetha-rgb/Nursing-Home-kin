@@ -55,27 +55,50 @@ const TH_DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const isoToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
+function calendarDate(iso: string) {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${Number(m[1]) + 543}` : "";
+}
+
+type CalendarProps = {
+  label: string; required?: boolean; min?: string; max?: string; disabled?: boolean; className?: string;
+} & (
+  | { range?: false; value: string; onChange: (v: string) => void }
+  | { range: true; value: [string, string]; onChange: (v: [string, string]) => void }
+);
+
 /**
  * ช่องวันที่แบบไทย (30 พ.ย. 2569): แสดง วว/ดด/ปปปป (พ.ศ.) · กดแล้วเปิดปฏิทินไทยของระบบเอง (ชื่อเดือนไทย ปี พ.ศ. สัปดาห์เริ่มวันอาทิตย์)
  *  ไม่ใช้ปฏิทินของเบราว์เซอร์ (ซึ่งขึ้นตามภาษาเครื่อง เช่น mm/dd/yyyy) · ค่าที่ส่งออกยังเป็น YYYY-MM-DD · min/max = YYYY-MM-DD
  *  ปฏิทินลอยอยู่บนสุด (portal) จึงไม่ถูกตัดในหน้าต่างที่เลื่อนได้ · กดนอกปฏิทินหรือ Esc = ปิด
  */
-export function ThaiDateInput({ value, onChange, label, required, min, max, disabled, className = "" }: {
-  value: string; onChange: (v: string) => void; label: string; required?: boolean; min?: string; max?: string; disabled?: boolean; className?: string;
-}) {
+export function ThaiDateInput(props: CalendarProps) {
+  const { label, required, min, max, disabled, className = "" } = props;
+  const [value, end] = props.range ? props.value : [props.value, props.value];
+  const [draft, setDraft] = useState<[string, string]>(["", ""]);
+  const [from, to] = props.range ? draft : [value, value];
+  const display = (a: string, b: string) => b && b !== a ? `${calendarDate(a)} – ${calendarDate(b)}` : calendarDate(a);
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number; up: boolean }>({ left: 0, top: 0, up: false });
-  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  const text = m ? `${m[3]}/${m[2]}/${Number(m[1]) + 543}` : "";
-  const [ym, setYm] = useState(() => (m ? value.slice(0, 7) : isoToday().slice(0, 7)));
+  const text = display(value, end);
+  const [ym, setYm] = useState(() => (text ? value : isoToday()).slice(0, 7));
   const place = () => {
     const r = btn.current?.getBoundingClientRect(); if (!r) return;
-    const H = 360, W = 320, up = window.innerHeight - r.bottom < H + 12 && r.top > H + 12;
-    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - W - 8)), top: up ? r.top - 6 : r.bottom + 6, up });
+    const H = props.range ? 450 : 360, W = 320, up = window.innerHeight - r.bottom < H + 12 && r.top > H + 12;
+    const below = props.range ? Math.max(8, Math.min(r.bottom + 6, window.innerHeight - H - 8)) : r.bottom + 6;
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - W - 8)), top: up ? r.top - 6 : below, up });
   };
-  const toggle = () => { if (disabled) return; if (!open) { setYm(m ? value.slice(0, 7) : (min && min > isoToday() ? min : isoToday()).slice(0, 7)); place(); } setOpen(!open); };
+  const toggle = () => {
+    if (disabled) return;
+    if (!open) {
+      if (props.range) setDraft(props.value);
+      setYm((text ? value : min && min > isoToday() ? min : isoToday()).slice(0, 7));
+      place();
+    }
+    setOpen(!open);
+  };
   useEffect(() => {
     if (!open) return;
     const out = (e: MouseEvent | TouchEvent) => { const t = e.target as Node; if (!pop.current?.contains(t) && !btn.current?.contains(t)) setOpen(false); };
@@ -92,18 +115,23 @@ export function ThaiDateInput({ value, onChange, label, required, min, max, disa
   const shift = (n: number) => { const d = new Date(Date.UTC(y, mo - 1 + n, 1)); setYm(`${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`); };
   const yNow = Number(isoToday().slice(0, 4));
   const years = Array.from({ length: 121 }, (_, i) => yNow + 10 - i).filter((x) => (!min || x >= Number(min.slice(0, 4))) && (!max || x <= Number(max.slice(0, 4))));
-  const pick = (d: string) => { onChange(d); setOpen(false); btn.current?.focus(); };
+  const close = () => { setOpen(false); btn.current?.focus(); };
+  const pick = (d: string) => {
+    if (!props.range) { props.onChange(d); close(); return; }
+    if (!from || to) setDraft([d, ""]);
+    else setDraft(d < from ? [d, from] : [from, d]);
+  };
   const t = isoToday();
   return (
     <span className={`th-date ${disabled ? "is-off" : ""} ${className}`}>
       <button ref={btn} type="button" className="th-date-btn" aria-label={label} aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={toggle}>
-        <span className={`th-date-text ${text ? "" : "is-empty"}`}>{text || "วว/ดด/ปปปป"}</span>
+        <span className={`th-date-text ${text ? "" : "is-empty"}`}>{text || (props.range ? "วันเดียวหรือช่วงวันที่" : "วว/ดด/ปปปป")}</span>
         <Icon name="calendar" className="h-4 w-4" />
       </button>
       {/* ให้ฟอร์มตรวจช่องบังคับได้เหมือนเดิม */}
       {required && <input tabIndex={-1} aria-hidden required value={value} onChange={() => {}} className="th-date-req" />}
       {open && typeof document !== "undefined" && createPortal(
-        <div ref={pop} className={`th-cal ${pos.up ? "is-up" : ""}`} role="dialog" aria-label={`เลือก${label}`} style={{ left: pos.left, top: pos.top }}>
+        <div ref={pop} className={`th-cal ${props.range ? "is-range" : ""} ${pos.up ? "is-up" : ""}`} role="dialog" aria-label={`เลือก${label}`} style={{ left: pos.left, top: pos.top }}>
           <div className="th-cal-h">
             <button type="button" onClick={() => shift(-1)} aria-label="เดือนก่อน">‹</button>
             <select value={mo} onChange={(e) => setYm(`${y}-${pad2(Number(e.target.value))}`)} aria-label="เดือน">{TH_MONTHS.map((n, i) => <option key={n} value={i + 1}>{n}</option>)}</select>
@@ -112,12 +140,19 @@ export function ThaiDateInput({ value, onChange, label, required, min, max, disa
           </div>
           <div className="th-cal-g">
             {TH_DOW.map((d, i) => <span key={d} className={`th-cal-dow ${i === 0 ? "is-sun" : ""}`}>{d}</span>)}
-            {cells.map((d, i) => d ? <button key={d} type="button" disabled={off(d)} onClick={() => pick(d)} aria-pressed={d === value}
-              className={`${d === value ? "is-on" : ""} ${d === t ? "is-today" : ""}`}>{Number(d.slice(8, 10))}</button> : <span key={`b${i}`} />)}
+            {cells.map((d, i) => d ? <button key={d} type="button" disabled={off(d)} onClick={() => pick(d)} aria-pressed={d >= from && d <= (to || from)}
+              className={`${d === from || d === to ? "is-on" : d > from && d < to ? "in-range" : ""} ${d === t ? "is-today" : ""}`}>{Number(d.slice(8, 10))}</button> : <span key={`b${i}`} />)}
           </div>
+          {props.range && <p className="mt-2 text-center text-sm" aria-live="polite">
+            {from ? display(from, to) : "เลือกวันเดียว หรือเลือกวันเริ่มและวันสิ้นสุด"}
+            {from && !to && <small className="block">กดตกลงเพื่อเลือกวันเดียว หรือเลือกวันสิ้นสุด</small>}
+          </p>}
           <div className="th-cal-f">
             <button type="button" disabled={off(t)} onClick={() => pick(t)}>วันนี้</button>
-            {!required && value && <button type="button" className="is-clear" onClick={() => pick("")}>ล้าง</button>}
+            {props.range ? <>
+              <button type="button" onClick={close}>ยกเลิก</button>
+              <button type="button" className="is-apply" disabled={!from} onClick={() => { props.onChange([from, to || from]); close(); }}>ตกลง</button>
+            </> : !required && value && <button type="button" className="is-clear" onClick={() => pick("")}>ล้าง</button>}
           </div>
         </div>, document.body)}
     </span>

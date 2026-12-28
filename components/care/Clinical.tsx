@@ -8,7 +8,7 @@ import { can, canAdmission, canNurseNote } from "@/lib/perms";
 import { DISC_TH, discOf, DISCS, isTherapist, ROLE_INFO, Role, toDisc, type Disc } from "@/lib/roles";
 import { money } from "@/lib/billing";
 import { ADM_PARTS, ADMISSION, ADMISSION_FIELDS, admDetailOn, admField, admPartInfo, admShown, admValue, AdmField, type AdmPart, type AdmStep, FA_KEYS, gridTotal, CHRONIC_OTHER, MULTI_TH, bmiText, call, Clinic, clinic, fetchClinic, GCS, gcsText, Note, partKeys, SupplyItem } from "@/lib/clinic";
-import { DataTable, Field, Modal } from "../ui";
+import { DataTable, Field, Modal, ThaiDateInput } from "../ui";
 import { SearchSelect } from "../SearchSelect";
 import { QtyInput, QuickAdd, UnitPick } from "../SupplyBits";
 import PhysioAssign from "./PhysioAssign";
@@ -546,11 +546,23 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
   /** ดูบันทึกเฉพาะคอร์ส ("" = ทุกคอร์ส) · ชื่อคอร์สซ้ำกันได้ (ซื้อคอร์สเดิมอีกรอบ) จึงบอกวันที่ซื้อกำกับ */
   const [courseF, setCourseF] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
-  const nOf = (courseId: string) => sessions.filter((n) => n.data.course_id === courseId).length;
-  const noCourseN = sessions.filter((n) => !n.data.course_id || !c.courses.some((k) => k.id === n.data.course_id)).length;
+  const [dateF, setDateF] = useState<[string, string]>(["", ""]);
+  const [fromDate, toDate] = dateF;
+  const nOf = (courseId: string, rows = sessions) => rows.filter((n) => n.data.course_id === courseId).length;
+  const noCourse = (n: Note) => !n.data.course_id || !c.courses.some((k) => k.id === n.data.course_id);
+  const hasNoCourse = sessions.some(noCourse);
+  // บันทึกเก่าที่ไม่มีวันที่ทำ ให้เทียบวันที่บันทึก พ.ศ.
+  const dated = fromDate ? sessions.filter(({ data, at }) => {
+    const [day, month, year] = at.slice(0, 10).split("/");
+    const date = typeof data.when === "string" && data.when
+      ? data.when.slice(0, 10)
+      : [Number(year) - 543, month, day].join("-");
+    return date >= fromDate && date <= toDate;
+  }) : sessions;
+  const noCourseN = dated.filter(noCourse).length;
   const courseName = (k: { name: string; status?: string | null }) => (k.status === "ปิดคอร์ส" ? closedInfo(k.name)?.base ?? k.name : k.name);
-  const shownSessions = !courseF ? sessions : courseF === "-" ? sessions.filter((n) => !n.data.course_id || !c.courses.some((k) => k.id === n.data.course_id)) : sessions.filter((n) => n.data.course_id === courseF);
-  const viewCourse = (courseId: string) => { setCourseF(courseId); requestAnimationFrame(() => listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })); };
+  const shownSessions = !courseF ? dated : courseF === "-" ? dated.filter(noCourse) : dated.filter((n) => n.data.course_id === courseF);
+  const viewCourse = (courseId: string) => { setDateF(["", ""]); setCourseF(courseId); requestAnimationFrame(() => listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })); };
   /** บันทึก (clinical_notes) + การเช็คอิน → รูปแบบเดียวกับประวัติ (การ์ด) · แก้ได้ถึง = เวลาบันทึก + 7 วัน */
   const toHist = (n: (typeof sessions)[number]): PhysioHistory => {
     const v = c.visits?.find((x) => x.note_id === n.id), d = n.data, s2 = (x: unknown) => (typeof x === "string" && x ? x : null);
@@ -633,17 +645,24 @@ function Physio({ id, c, reload, name }: P & { name: string }) {
         );
       })}</div>
       <div ref={listRef} className="scroll-mt-4"><h4 className="profile-sub">{c.meta ? "วันที่ทำ (ทีมฟื้นฟู)" : "การฟื้นฟูของเคสนี้"}</h4>
-        {(c.courses.length > 1 || (c.courses.length > 0 && noCourseN > 0)) && sessions.length > 0 && <div className="ps-course">
-          <span>คอร์ส</span>
-          <PickList value={courseF} onChange={setCourseF} aria-label="เลือกดูบันทึกตามคอร์ส" title="เลือกคอร์ส" options={[
-            { value: "", title: "ทุกคอร์ส", badge: String(sessions.length) },
-            ...c.courses.map((k) => ({ value: k.id, title: courseName(k), sub: `${k.carry != null ? "ยกมาเมื่อ" : "ซื้อเมื่อ"} ${k.at.slice(0, 10)} · ใช้ไป ${k.used}/${k.status === "ปิดคอร์ส" ? closedInfo(k.name)?.total ?? k.total : k.total} ครั้ง${k.status === "ปิดคอร์ส" ? " · ปิดคอร์สแล้ว" : k.total - k.used <= 0 ? " · ครบแล้ว" : ""}`, badge: String(nOf(k.id)), tone: nOf(k.id) ? undefined : ("muted" as const) })),
-            ...(noCourseN ? [{ value: "-", title: "ทำโดยไม่มีคอร์ส", badge: String(noCourseN), tone: "warn" as const }] : []),
-          ]} />
-          {courseF && <button type="button" className="row-action" onClick={() => setCourseF("")}>ดูทุกคอร์ส</button>}
+        {sessions.length > 0 && <div className="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {(c.courses.length > 1 || (c.courses.length > 0 && hasNoCourse)) && <div className="ps-course">
+              <span>คอร์ส</span>
+              <PickList value={courseF} onChange={setCourseF} aria-label="เลือกดูบันทึกตามคอร์ส" title="เลือกคอร์ส" options={[
+                { value: "", title: "ทุกคอร์ส", badge: String(dated.length) },
+                ...c.courses.map((k) => ({ value: k.id, title: courseName(k), sub: `${k.carry != null ? "ยกมาเมื่อ" : "ซื้อเมื่อ"} ${k.at.slice(0, 10)} · ใช้ไป ${k.used}/${k.status === "ปิดคอร์ส" ? closedInfo(k.name)?.total ?? k.total : k.total} ครั้ง${k.status === "ปิดคอร์ส" ? " · ปิดคอร์สแล้ว" : k.total - k.used <= 0 ? " · ครบแล้ว" : ""}`, badge: String(nOf(k.id, dated)), tone: nOf(k.id, dated) ? undefined : ("muted" as const) })),
+                ...(hasNoCourse ? [{ value: "-", title: "ทำโดยไม่มีคอร์ส", badge: String(noCourseN), tone: "warn" as const }] : []),
+              ]} />
+              {courseF && <button type="button" className="row-action" onClick={() => setCourseF("")}>ดูทุกคอร์ส</button>}
+          </div>}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[13px] text-gold-500">วันที่ทำ</span>
+            <ThaiDateInput range className="min-w-[200px] max-w-full" label="วันที่ทำการฟื้นฟู" value={dateF} onChange={setDateF} />
+            {fromDate && <button type="button" className="row-action" onClick={() => setDateF(["", ""])}>ดูทุกวัน</button>}
+          </div>
         </div>}
         {c.meta && <p className="mb-2 text-xs text-gold-500">แสดงครั้งที่ วันเวลา และผู้ทำ · เนื้อหาการรักษาดูได้เฉพาะทีมดูแลและทีมฟื้นฟู</p>}
-        <RehabTeam key={courseF || "all"} items={shownSessions.map(toHist)} own={isTherapist(user?.role) ? discOf(user?.role) : null} start={courseF ? "" : undefined} all={!!courseF} evalOf={c.meta ? undefined : { residentId: id }} empty={courseF ? "คอร์สนี้ยังไม่มีบันทึก" : undefined} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={c.meta ? undefined : (h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
+        <RehabTeam key={courseF || "all"} items={shownSessions.map(toHist)} own={isTherapist(user?.role) ? discOf(user?.role) : null} start={courseF ? "" : undefined} all={!!courseF} evalOf={c.meta ? undefined : { residentId: id }} empty={fromDate ? "ไม่พบบันทึกในวันที่เลือก" : courseF ? "คอร์สนี้ยังไม่มีบันทึก" : undefined} onCopy={canRecord ? (h) => copyRec(h) : undefined} onEdit={c.meta ? undefined : (h) => { const n = sessions.find((x) => x.id === h.id); const k = c.courses.find((x) => x.id === n?.data.course_id);
           setRecT({ courseId: k?.id ?? "", courseName: k?.name ?? h.title ?? "", used: k?.used ?? 0, total: k?.total ?? 0, residentName: name, edit: h }); }} /></div>
       <PhysioAssign c={assign} cases={board?.cases ?? []} therapists={board?.therapists ?? []} blocks={board?.blocks} hours={board?.hours} today={board?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10)}
         doneToday={!!assign && !!board?.today.some((t) => t.course_id === assign.id)} onClose={() => setAssign(null)} onSaved={() => { setBoard(null); reload(); }} />

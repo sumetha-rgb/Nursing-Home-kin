@@ -5186,6 +5186,11 @@ button.pv-who small { color:#8B6E3E; text-decoration:underline; text-underline-o
 .th-cal-f button:disabled { color:#cbbfa9; }
 
 .th-cal { width:320px; }
+.th-cal.is-range { max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); overflow:auto; }
+.th-cal.is-range .th-cal-g button.in-range { background:#f6efe2; color:#694c22; }
+.th-cal.is-range .th-cal-g button.is-on:hover { background:#72562d; }
+.th-cal-f button.is-apply { background:#806133; color:white; border-radius:9px; padding:6px 18px; }
+.th-cal-f button.is-apply:disabled { opacity:.45; cursor:default; }
 .th-cal-h select:first-of-type { flex:1 1 auto; }
 .th-cal-h select:last-of-type { flex:0 0 84px; }
 
@@ -6040,7 +6045,7 @@ tr.rp-g th { position:sticky; left:0; background:#f7f3ec; text-align:left; font-
 .pa-dowteam .pa-day-pick .pick-btn { min-height:36px; padding:3px 8px 3px 10px; }
 .pa-dowteam .pa-day-pick .pick-t { font-size:13px; }
 /* เลือกดู Progress note ตามคอร์ส (หน้าทีมฟื้นฟูของผู้รับบริการ) */
-.ps-course { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; }
+.ps-course { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
 .ps-course > span { font-size:13px; color:#8A7350; }
 .ps-course .pick-btn { min-width:240px; max-width:100%; }
 @media (max-width:640px) { .ps-course .pick-btn { min-width:0; flex:1 1 100%; } }
