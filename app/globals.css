@@ -6856,7 +6856,21 @@ button.tw-pill:hover { border-color:#d3bb8c; background:#fff; }
 .pk-tip { margin:0; font-size:12.5px; text-align:center; color:#6b5430; }
 .pk-team .pc-wwrap { max-height:72dvh; overflow:auto; overscroll-behavior-x:contain; }
 .pk-team .pc-hours { position:sticky; left:0; z-index:4; background:#fff; } .pk-team .pc-corner { position:sticky; left:0; top:0; z-index:6; }
-.pk-team .pc-day .pc-dh, .pk-team .pc-week .pc-dh { position:sticky; top:0; z-index:5; } .pk-team .pc-sheet .pc-th, .pk-team .pc-sheet .pc-corner.is-2 { top:38px; }
+.pk-team .pc-week:not(.pc-sheet) .pc-dh { position:sticky; top:0; z-index:5; }
+.pc-sheet-frame { min-width:0; }
+.pc-sheet-head { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; background:#fff; }
+.pc-sheet-head .pc-head-scroll { border-radius:14px 14px 0 0; border-bottom:0; scrollbar-width:none; }
+.pc-head-scroll::-webkit-scrollbar { display:none; }
+.pc-sheet-frame > .pc-wwrap { border-radius:0 0 14px 14px; border-top:0; }
+@media screen {
+  .pc-sheet-head { position:sticky; top:64px; z-index:10; box-shadow:0 4px 6px -6px #65563a66; }
+  .pk-team .pc-sheet-frame .pc-wwrap { max-height:none; }
+  .pk-team .pc-sheet-head { top:57px; }
+  .ka-side ~ main .pk-team .pc-sheet-head { top:110px; }
+}
+@media screen and (max-width:767px) {
+  .pc-sheet-head { top:60px; gap:6px; }
+}
 .pc-th.is-me { background:#fbeed3; } .pc-th.is-me b { color:#6b4f1e; }
 
 /* ตารางทีมฟื้นฟูจาก Google Sheet (components/care/PhysioSheet) */

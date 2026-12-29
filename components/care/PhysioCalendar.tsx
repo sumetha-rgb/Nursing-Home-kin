@@ -157,7 +157,7 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     };
     /** ค้างชิดขอบ 0.4 วินาที: เลื่อนตารางซ้าย–ขวา (นักบำบัดหลายคน) และเลื่อนหน้าขึ้น–ลง (ผ่านขอบแวบเดียวไม่เลื่อน เวลาที่เล็งไว้ไม่เพี้ยน) */
     const edge = () => {
-      const r = wrap?.getBoundingClientRect(), dx = !r ? 0 : lx > Math.min(r.right, window.innerWidth) - 44 ? 10 : lx < Math.max(r.left, 0) + 44 ? -10 : 0, dy = ly > window.innerHeight - 36 ? 8 : ly < 80 ? -8 : 0;
+      const r = wrap?.getBoundingClientRect(), dx = !r ? 0 : lx > Math.min(r.right, window.innerWidth) - 44 ? 10 : lx < Math.max(r.left, 0) + 44 ? -10 : 0, dy = ly > window.innerHeight - 36 ? 8 : ly < (headRef.current?.getBoundingClientRect().bottom ?? 64) + 16 ? -8 : 0;
       if (!dx && !dy) { near = 0; return; }
       if (++near < 14) return;
       const l0 = wrap?.scrollLeft ?? 0, y0 = window.scrollY;
@@ -288,9 +288,17 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
   type Col = ReturnType<typeof staffCols>[number];
   /** ตารางสัปดาห์: วันที่ใช้ชีต (และทุกวันใน KinApp) ขึ้นเฉพาะคนที่มีงานวันนั้น จะได้ไม่ต้องเลื่อนผ่านคอลัมน์ว่าง · วันที่จัดในระบบเอง (วันนี้เป็นต้นไป) หัวหน้าเห็นทุกคนไว้วางนัด */
   const colsOn = (cols: Col[], dt: string) => (!compact && canAssign && dt >= today && !sheetOn(dt) ? cols.filter((c) => !isNick(c.id)) : cols.filter((c) => c.rows.some((x) => x.date === dt) || (d.blocks ?? []).some((b) => b.therapist_id === c.id && b.date === dt && b.s != null && !(st && b.pt))));
+  const headRef = useRef<HTMLDivElement>(null);
+  // Ignore mirrored scroll events so they don't interrupt a smooth day jump.
+  const mirrored = useRef<{ element: HTMLDivElement; left: number } | null>(null);
+  const syncScroll = (source: HTMLDivElement, target: HTMLDivElement | null) => {
+    if (!target || (mirrored.current?.element === source && mirrored.current.left === source.scrollLeft)) return;
+    target.scrollLeft = source.scrollLeft;
+    mirrored.current = { element: target, left: target.scrollLeft };
+  };
   const wrapRef = useRef<HTMLDivElement>(null);
   /** เลื่อนตารางไปที่วันนั้น (คอลัมน์แรกของวันชิดช่องเวลา) */
-  const goDay = (dt: string, smooth = true) => { const w = wrapRef.current, h = w?.querySelector<HTMLElement>(`[data-dayhead="${dt}"]`); if (w && h) w.scrollTo({ left: Math.max(0, w.scrollLeft + h.getBoundingClientRect().left - w.getBoundingClientRect().left - w.clientLeft - 52), behavior: smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" }); };
+  const goDay = (dt: string, smooth = true) => { const w = headRef.current, h = w?.querySelector<HTMLElement>(`[data-dayhead="${dt}"]`); if (w && h) w.scrollTo({ left: Math.max(0, w.scrollLeft + h.getBoundingClientRect().left - w.getBoundingClientRect().left - w.clientLeft - 52), behavior: smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" }); };
   const jumpRef = useRef<HTMLDivElement>(null);
   /** แถบวันของเดือนยาวกว่าจอ: เลื่อนให้วันที่เลือกอยู่กลางแถบ */
   const midChip = (dt: string) => { const j = jumpRef.current, b = j?.querySelector<HTMLElement>(`[data-chip="${dt}"]`); if (j && b) j.scrollLeft += b.getBoundingClientRect().left - j.getBoundingClientRect().left - (j.clientWidth - b.offsetWidth) / 2; };
@@ -358,6 +366,11 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
     );
   };
 
+  const summary = !compact && <div className="pc-lab">
+    <p className="pc-label">{label} · {list.length + loose.length} นัด{filtered ? " (กรองอยู่)" : ""}</p>
+    {csvBtn}
+  </div>;
+
   return (
     <div className="pcal">
       {compact && <div className="pc-top">
@@ -410,31 +423,40 @@ export default function PhysioCalendar({ d, cases, therapists, today, canAssign,
       {!compact && who.length > 1 && <div className="pc-chosen" aria-label="นักบำบัดที่เลือก">{[...therapists, ...nicks].filter((t) => who.includes(t.id)).map((t) => <button key={t.id} type="button" title="กดเพื่อเอาออก" aria-label={`เอา ${t.name} ออก`} onClick={() => setPicked(who.filter((x) => x !== t.id))}>{t.name}<Icon name="close" className="h-3 w-3" /></button>)}</div>}
       {d.hrFailed && <p className="pc-hrfail" role="status">ดึงวันหยุดจากตารางเวร KIN HR ไม่สำเร็จ · ตารางอาจไม่แสดงวันหยุด</p>}
       {canAssign && !!d.sheets?.some((s) => s.dates.some((x) => x >= from && x <= to)) && <p className="pc-sheetnote" role="note">ช่วงนี้ใช้ตารางจาก Google Sheet · ย้ายหรือเพิ่มนัดที่ชีต แล้วที่นี่เปลี่ยนตามใน 1–2 นาที{d.sheets.length === 1 && d.sheets[0].url && <> · <a href={d.sheets[0].url} target="_blank" rel="noreferrer">เปิดชีต</a></>}</p>}
-      {!compact && <div className="pc-lab">
-        <p className="pc-label">{label} · {list.length + loose.length} นัด{filtered ? " (กรองอยู่)" : ""}</p>
-        {csvBtn}
-      </div>}
-
+      {!grid7 && summary}
       {emptyWhy && <p className="pc-empty" role="status">ยังไม่มีนัดในช่วงนี้ · {emptyWhy}</p>}
       {compact && folks.length > 1 && <PhysioFolks list={folks} value={who} meId={meId} onChange={setPicked} />}
-      {grid7 && <div className={`pc-jump ${gridM ? "is-month" : ""}`} ref={jumpRef} role="group" aria-label="ไปที่วัน">{span.map((dt) => { const n = nDay(dt); return <button key={dt} type="button" data-chip={dt} className={`${dt === today ? "is-today" : ""} ${n ? "" : "is-none"}`} aria-label={`ไปที่ ${dayLabel(dt)} · ${n ? `${n} นัด` : "ไม่มีนัด"}`} onClick={() => goDay(dt)}><span>{DAY_TH[dowOf(dt)]}</span><b>{Number(dt.slice(8, 10))}</b><small>{n ? `${n} นัด` : "–"}</small></button>; })}</div>}
       {mode === "day" || grid7 ? (() => {
         // รายวัน = คอลัมน์ต่อนักบำบัดของวันนั้น · แบบชีต = 7 วัน แต่ละวันแยกคอลัมน์ตามคน (หัววันคลุมทุกคอลัมน์ของวัน)
         const days = mode === "day" ? [at] : span;
         const cols = staffCols(list.filter((x) => days.includes(x.date)));
         const by = new Map(days.map((dt) => [dt, mode === "day" ? cols : colsOn(cols, dt)] as const)), of = (dt: string) => by.get(dt)!;
         const W = 132, minW = 52 + days.reduce((s, dt) => s + Math.max(1, of(dt).length), 0) * W;
+        const gridClass = `pc-week pc-day ${grid7 ? "pc-sheet" : ""}`;
+        const gridStyle = { gridTemplateColumns: mode === "day" ? `52px repeat(${Math.max(1, cols.length)}, minmax(170px, 1fr))` : `52px ${days.map((dt) => (of(dt).length ? `repeat(${of(dt).length}, minmax(${W}px, 1fr))` : `${W}px`)).join(" ")}`, minWidth: mode === "day" ? 52 + Math.max(1, cols.length) * 170 : minW, ...(grid7 ? { "--pc-h": `${HOUR}px` } as React.CSSProperties : {}) };
+        const headings = (<>
+          {grid7 && <>
+            <span className="pc-corner" />
+            {span.map((dt) => <button key={dt} type="button" data-dayhead={dt} style={{ gridColumn: `span ${Math.max(1, of(dt).length)}` }} title="ดูวันนี้แบบรายวัน" onClick={() => { setAt(dt); setMode("day"); }} className={`pc-dh pc-sd is-link ${dt === today ? "is-today" : ""}`}><span><i>วัน{DAY_TH[dowOf(dt)]} {Number(dt.slice(8, 10))}{of(dt).length > 1 ? ` ${monthLabel(dt.slice(0, 7))}` : ""}</i><small>{nDay(dt) ? `${nDay(dt)} นัด` : of(dt).length ? "" : "ไม่มีนัด"}</small></span></button>)}
+          </>}
+          <span className={`pc-corner ${grid7 ? "is-2" : ""}`} />
+          {days.flatMap((dt) => (grid7 && !of(dt).length ? [<span key={`e${dt}`} className="pc-dh pc-th" />] : of(dt).map((c) => colHead(c, dt))))}
+        </>);
         return (
-          <div className="pc-wwrap" ref={wrapRef}>
-            <div className={`pc-week pc-day ${grid7 ? "pc-sheet" : ""}`} style={{ gridTemplateColumns: mode === "day" ? `52px repeat(${Math.max(1, cols.length)}, minmax(170px, 1fr))` : `52px ${days.map((dt) => (of(dt).length ? `repeat(${of(dt).length}, minmax(${W}px, 1fr))` : `${W}px`)).join(" ")}`, minWidth: mode === "day" ? 52 + Math.max(1, cols.length) * 170 : minW, ...(grid7 ? { "--pc-h": `${HOUR}px` } as React.CSSProperties : {}) }}>
-              {grid7 && <>
-                <span className="pc-corner" />
-                {span.map((dt) => <button key={dt} type="button" data-dayhead={dt} style={{ gridColumn: `span ${Math.max(1, of(dt).length)}` }} title="ดูวันนี้แบบรายวัน" onClick={() => { setAt(dt); setMode("day"); }} className={`pc-dh pc-sd is-link ${dt === today ? "is-today" : ""}`}><span><i>วัน{DAY_TH[dowOf(dt)]} {Number(dt.slice(8, 10))}{of(dt).length > 1 ? ` ${monthLabel(dt.slice(0, 7))}` : ""}</i><small>{nDay(dt) ? `${nDay(dt)} นัด` : of(dt).length ? "" : "ไม่มีนัด"}</small></span></button>)}
-              </>}
-              <span className={`pc-corner ${grid7 ? "is-2" : ""}`} />
-              {days.flatMap((dt) => (grid7 && !of(dt).length ? [<span key={`e${dt}`} className="pc-dh pc-th" />] : of(dt).map((c) => colHead(c, dt))))}
-              <div className="pc-hours" style={{ height: hours.length * HOUR }}>{hours.flatMap((h) => [0, 30].map((m) => <span key={`${h}:${m}`} className={m ? "is-half" : ""} style={{ top: (h - h0 + m / 60) * HOUR }}>{String(h).padStart(2, "0")}:{m ? "30" : "00"}</span>))}</div>
-              {days.flatMap((dt) => (grid7 && !of(dt).length ? [<div key={`n${dt}`} className={`pc-col is-dstart ${dt < today ? "is-past" : ""}`} style={{ height: hours.length * HOUR }} />] : of(dt).map((c, k) => colBody(c, dt, grid7 && k === 0))))}
+          <div className={grid7 ? "pc-sheet-frame" : "min-w-0"}>
+            {grid7 && <div className="pc-sheet-head">
+              {summary}
+              <div className={`pc-jump ${gridM ? "is-month" : ""}`} ref={jumpRef} role="group" aria-label="ไปที่วัน">{span.map((dt) => { const n = nDay(dt); return <button key={dt} type="button" data-chip={dt} className={`${dt === today ? "is-today" : ""} ${n ? "" : "is-none"}`} aria-label={`ไปที่ ${dayLabel(dt)} · ${n ? `${n} นัด` : "ไม่มีนัด"}`} onClick={() => goDay(dt)}><span>{DAY_TH[dowOf(dt)]}</span><b>{Number(dt.slice(8, 10))}</b><small>{n ? `${n} นัด` : "–"}</small></button>; })}</div>
+              <div className="pc-wwrap pc-head-scroll" ref={headRef} onScroll={e => syncScroll(e.currentTarget, wrapRef.current)}>
+                <div className={gridClass} style={gridStyle}>{headings}</div>
+              </div>
+            </div>}
+            <div className="pc-wwrap" ref={wrapRef} onScroll={e => syncScroll(e.currentTarget, headRef.current)}>
+              <div className={gridClass} style={gridStyle}>
+                {!grid7 && headings}
+                <div className="pc-hours" style={{ height: hours.length * HOUR }}>{hours.flatMap((h) => [0, 30].map((m) => <span key={`${h}:${m}`} className={m ? "is-half" : ""} style={{ top: (h - h0 + m / 60) * HOUR }}>{String(h).padStart(2, "0")}:{m ? "30" : "00"}</span>))}</div>
+                {days.flatMap((dt) => (grid7 && !of(dt).length ? [<div key={`n${dt}`} className={`pc-col is-dstart ${dt < today ? "is-past" : ""}`} style={{ height: hours.length * HOUR }} />] : of(dt).map((c, k) => colBody(c, dt, grid7 && k === 0))))}
+              </div>
             </div>
           </div>
         );
