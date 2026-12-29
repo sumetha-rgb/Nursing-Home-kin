@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import { useApp } from "@/lib/app";
-import { Drug, isLiquid, isUseDrug, MEALS, Pack, stockText } from "@/lib/pharmacy";
+import { doseSummary, mealDose, Drug, isLiquid, isUseDrug, MEALS, Pack, stockText } from "@/lib/pharmacy";
 import { refreshData } from "@/lib/store";
 
 /**
@@ -56,13 +56,13 @@ export function WithdrawBox({ drugs, who, onDone, reload = 0 }: { drugs: Drug[];
   const firstMeal = (x: Drug) => {
     const mine = MEALS.filter((m) => x.meals.includes(m)), now = mealNow();
     const open = mine.filter((m) => !mealRec(x, m).length);
-    if (!open.length) return [PRN];
+    if (!open.length) return x.mealPlan ? [] : [PRN];
     if (open.includes(now)) return [now];
     return [open.find((m) => MEALS.indexOf(m) > MEALS.indexOf(now)) ?? open[0]];
   };
   const perMeal = (x: Drug) => (isLiquid(x) ? x.dose || 0 : x.dose || 1);
   const stepOf = (x: Drug) => (isLiquid(x) ? (x.dose > 0 ? x.dose : 5) : 1);
-  const autoQty = (x: Drug, meals: string[]) => String(round2(perMeal(x) * Math.max(1, meals.filter((m) => m !== PRN).length || 1)) || "");
+  const autoQty = (x: Drug, meals: string[]) => x.mealPlan ? String(round2(meals.reduce((sum,m) => sum + mealDose(x,m), 0)) || "") : String(round2(perMeal(x) * Math.max(1, meals.filter((m) => m !== PRN).length || 1)) || "");
   const f = (x: Drug): Form => { const meals = firstMeal(x); return form[x.id] ?? { qty: autoQty(x, meals), meals, note: "", ok: false }; };
   const setF = (x: Drug, patch: Partial<Form>) => setForm((s) => ({ ...s, [x.id]: { ...(s[x.id] ?? f(x)), ...patch } }));
   const bump = (x: Drug, dir: 1 | -1) => setF(x, { qty: String(Math.max(0, round2((Number(f(x).qty) || 0) + dir * stepOf(x)))), qtyTouched: true });
@@ -70,7 +70,7 @@ export function WithdrawBox({ drugs, who, onDone, reload = 0 }: { drugs: Drug[];
     const cur = f(x);
     let meals = m === PRN ? (cur.meals.includes(PRN) ? [] : [PRN]) : cur.meals.includes(m) ? cur.meals.filter((y) => y !== m) : [...cur.meals.filter((y) => y !== PRN), m];
     meals = MEAL_OPTS.filter((y) => meals.includes(y));
-    setF(x, { meals, ...(cur.qtyTouched ? {} : { qty: autoQty(x, meals) }) });
+    setF(x, { meals, ...(cur.qtyTouched && !x.mealPlan ? {} : { qty: autoQty(x, meals), qtyTouched:false }) });
   };
 
   const go = (x: Drug) => {
@@ -108,7 +108,7 @@ export function WithdrawBox({ drugs, who, onDone, reload = 0 }: { drugs: Drug[];
       return (
         <li key={x.id} className={`overflow-hidden rounded-2xl border border-cream-300 bg-white ${x.hold ? "opacity-70" : ""}`}>
           <div className="flex items-start justify-between gap-3 px-4 pt-3">
-            <span className="min-w-0"><b className="block text-[15px] font-semibold text-gold-900">{x.name}{!isUseDrug(x) ? <span className="font-normal text-gold-600"> · ครั้งละ {fmt(x.dose)} {x.unit}</span> : ""}</b>
+            <span className="min-w-0"><b className="block text-[15px] font-semibold text-gold-900">{x.name}{!isUseDrug(x) ? <span className="font-normal text-gold-600"> · {doseSummary(x)}</span> : ""}</b>
               <small className="block text-xs text-gold-500">{[isUseDrug(x) ? (x.bulk ? "ใช้เมื่อจำเป็น · ยาขวด / ยาทา" : "ใช้เมื่อจำเป็น") : `กินตามมื้อ ${x.meals.join(", ")}`, /\D/.test(x.how ?? "") ? x.how : "", x.hold ? "งดชั่วคราว" : ""].filter(Boolean).join(" · ")}</small></span>
             <span className="shrink-0 text-right"><b className={`block text-lg leading-tight ${out ? "text-red-700" : "text-gold-900"}`}>{out ? "หมด" : `${fmt(x.stock)} ${x.unit}`}</b><small className="text-[11px] text-gold-500">{out ? "เติมยาก่อนเบิก" : isLiquid(x) && x.pack ? `≈ ${fmt(round2(x.stock / x.pack))} ขวด` : "คงเหลือ"}</small></span>
           </div>
@@ -129,7 +129,7 @@ export function WithdrawBox({ drugs, who, onDone, reload = 0 }: { drugs: Drug[];
               </div>
               <span className="text-sm text-gold-600">{x.unit}</span>
               <div className="flex flex-wrap gap-1" role="group" aria-label="มื้อ (เลือกได้หลายมื้อ)">
-                {MEAL_OPTS.map((m) => { const on = v.meals.includes(m), done = m !== PRN && !!given(x, m);
+                {(x.mealPlan ? x.meals : MEAL_OPTS).map((m) => { const on = v.meals.includes(m), done = m !== PRN && !!given(x, m);
                   return <button key={m} type="button" aria-pressed={on} disabled={out} onClick={() => toggleMeal(x, m)} title={done ? `มื้อ${m}ให้ไปแล้ววันนี้` : undefined}
                     className={`rounded-full border px-2.5 py-1 text-xs transition disabled:opacity-40 ${on ? "border-gold-800 bg-gold-800 font-medium text-white" : done ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-cream-300 bg-white text-gold-700 hover:border-gold-300"}`}>{m}{done && !on ? " ✓" : ""}</button>; })}
               </div>

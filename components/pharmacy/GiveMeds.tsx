@@ -134,7 +134,7 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
     try {
       const r = await fetch("/api/pharmstock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         op: "give", meal, checked: true,
-        items: given.map((d) => ({ medId: idOf(d), qty: d.dose || 1 })),
+        items: given.map((d) => ({ medId: idOf(d), qty: d.dose || 1, scheduledDose: d.mealPlan ? d.dose : undefined, scheduledTiming: d.timing })),
         skips: skips.map((d) => ({ medId: idOf(d), reason: form.why[idOf(d)] })),
       }) });
       const d = await r.json().catch(() => ({}));
@@ -186,7 +186,7 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
                   const p = pic1(d);
                   return <li key={d.id} className="flex items-center gap-2.5 py-1.5 text-sm">
                     {p.tile}
-                    <span className={`min-w-0 flex-1 ${k ? "text-amber-800" : "text-gold-800"}`}>{g ? "✓ " : k ? "✕ " : ""}{d.name}{d.stock < d.dose && !s.length ? <span className="ml-1 rounded bg-amber-100 px-1 text-[11px] text-amber-800">เหลือไม่พอ</span> : ""}
+                    <span className={`min-w-0 flex-1 ${k ? "text-amber-800" : "text-gold-800"}`}>{g ? "✓ " : k ? "✕ " : ""}{d.name}{d.mealPlan && <strong className="block text-emerald-800">{d.timing.split(" (")[0]}</strong>}{d.stock < d.dose && !s.length ? <span className="ml-1 rounded bg-amber-100 px-1 text-[11px] text-amber-800">เหลือไม่พอ</span> : ""}
                       {(g || k) && <small className="block text-[11px] text-gold-500">{k ? `ไม่ได้ให้: ${k.skip_reason} · ` : ""}{(g ?? k)!.at} · {(g ?? k)!.by}</small>}{p.note}</span>
                     <b className="shrink-0 tabular-nums text-gold-900">{d.dose} {d.unit}</b>
                   </li>;
@@ -207,7 +207,7 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
                       <label className="flex cursor-pointer items-center gap-3">
                         <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={on} onChange={(e) => setForm({ ...form, on: e.target.checked ? [...form.on, id] : form.on.filter((x) => x !== id) })} />
                         {p.tile}
-                        <span className="min-w-0 flex-1"><b className="block text-sm font-medium text-gold-900">{d.name}</b>
+                        <span className="min-w-0 flex-1"><b className="block text-sm font-medium text-gold-900">{d.name}</b>{d.mealPlan && <strong className="block text-sm text-emerald-800">{d.timing.split(" (")[0]} · {d.dose} {d.unit}</strong>}
                           <small className={`text-[11.5px] ${d.stock < d.dose ? "font-medium text-amber-800" : "text-gold-500"}`}>{d.stock < d.dose ? `เหลือ ${stockText(d)} · ไม่พอ` : `${d.how || ""}${d.how ? " · " : ""}เหลือ ${stockText(d)}`}</small>
                           {p.note}</span>
                         <b className="shrink-0 tabular-nums text-gold-900">{d.dose} {isLiquid(d) ? "ml" : d.unit}</b>

@@ -1,3 +1,4 @@
+import { validMealPlan } from "@/lib/pharmacy";
 import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql, validKey } from "@/lib/db";
@@ -572,6 +573,13 @@ export async function POST(req: NextRequest, { params }: { params: { key: string
         await sql`INSERT INTO app_seed (collection) VALUES (${key}) ON CONFLICT DO NOTHING`;
         const prev = await snapshot(s, body.items.map((x) => x.id));
         if (branch && [...prev.values()].some((r) => r.branch !== branch && !sharedOk(r.branch))) return forbidden("แก้ไขได้เฉพาะข้อมูลของสาขาตัวเอง (ข้อมูลส่วนกลางแก้ได้เฉพาะผู้บริหาร)");
+        if (key === "pharmacy-drugs") {
+          for (const item of body.items) {
+            const d = item.data as Record<string, unknown>;
+            if (prev.get(item.id)?.rec.meal_plan && d?.mealPlan === undefined) return bad("กรุณาโหลดแผนยาใหม่ก่อนแก้ไข", 409);
+            if (d?.mealPlan != null && (d.bulk || !validMealPlan(d.mealPlan, d.meals))) return bad("ตรวจสอบขนาดยาและวิธีให้ทุกมื้อ");
+          }
+        }
         if (key === "residents") { const dup = await duplicateResident(s, body.items); if (dup) return bad(dup, 409); }
         if (key === "residents") { const moved = await branchMoveDenied(s, body.items, prev); if (moved) return bad(moved, 409); }
         // งานประจำวัน / ซองยา: กันบันทึกทับข้อมูลที่เครื่องอื่นเพิ่งบันทึก (ดู guardDaily / guardPacks)

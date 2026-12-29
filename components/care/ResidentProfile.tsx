@@ -25,6 +25,7 @@ import { evaluateVitals, LEVEL_TH, levelOf, LIMITS, parseVitals, Vitals } from "
 import { isNoAllergy } from "@/lib/medicalLists";
 import { WAIT_CONTRACT_MSG, waitContract } from "@/lib/rooms";
 import { fetchVitalDue, INTAKE_SINCE, needOf, VITAL_DUE_EVENT } from "@/lib/vitalPlan";
+import { planText, type MealPlan } from "@/lib/pharmacy";
 import { mealByClock } from "@/components/pharmacy/GiveMeds";
 
 type Row = Record<string, unknown>;
@@ -435,7 +436,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
             <div className="space-y-5">
               <div><h4 className="profile-sub">รายการยาประจำตัว</h4>
                 <DataTable search={false} columns={["ชื่อยา", "ข้อบ่งใช้", "ขนาด", "มื้อ", "คงเหลือ", "สถานะ"]} empty="ไม่มีรายการยา"
-                  rows={p.meds.map((m) => [`${str(m.drug_name)}${m.source === "คลังศูนย์" ? " · [คลังศูนย์]" : " · [ญาตินำมา]"}`, str(m.indication), `${num(m.dose)} ${str(m.unit)}`, str(m.meals), `${num(m.stock)} ${str(m.unit)}`, m.on_hold ? "งดชั่วคราว" : str(m.status ?? "ปกติ")])} /></div>
+                  rows={p.meds.map((m) => [`${str(m.drug_name)}${m.source === "คลังศูนย์" ? " · [คลังศูนย์]" : " · [ญาตินำมา]"}`, str(m.indication), m.meal_plan ? "แยกตามมื้อ" : `${num(m.dose)} ${str(m.unit)}`, m.meal_plan ? planText(m.meal_plan as MealPlan, str(m.unit)) : str(m.meals), `${num(m.stock)} ${str(m.unit)}`, m.on_hold ? "งดชั่วคราว" : str(m.status ?? "ปกติ")])} /></div>
               <div><h4 className="profile-sub !mb-0.5">ประวัติการเบิกยา</h4>
                 <p className="mb-2 text-xs text-gold-500">เบิกยาจากตะกร้ายาของผู้รับบริการ (ให้ยาใน KinApp หรือเมนูเบิกยาใน KINmed) · เติมยา · เพิ่มยาใหม่ · เบิกจากคลังยากลาง · ใหม่สุดอยู่บน</p>
                 <DataTable search={false} columns={["วันเวลา", "ผ่านมา", "ชื่อยา", "รายการ", "จำนวน", "คงเหลือ", "ผู้ทำรายการ", "หมายเหตุ", "สถานะเงิน"]} empty="ยังไม่มีประวัติการเบิกยา" minor={[1, 7]}
@@ -493,7 +494,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
         const contact = adm.emergency_name ? `${adm.emergency_name}${adm.emergency_relation ? ` (${adm.emergency_relation})` : ""}${adm.emergency_phone ? ` ${adm.emergency_phone}` : ""}` : p.contracts[0] ? `${str(p.contracts[0].employer_name)}${p.contracts[0].employer_phone ? ` ${str(p.contracts[0].employer_phone)}` : ""}` : undefined;
         const admItems = ADMISSION_FIELDS.filter((f) => ["diagnosis", "allergy_drug", "mobility", "fall_risk", "diet_type", "diet_note", "devices"].includes(f.key) && adm[f.key]).map((f) => [f.label, adm[f.key]] as [string, string]);
         const lastText = last ? `${thDate(last.at)} · ${str(last.row.vital_signs)}${last.row.o2_sat ? ` · O₂ ${last.row.o2_sat}` : ""}${last.row.dtx && last.row.dtx !== "-" ? ` · DTX ${last.row.dtx}` : ""}` : undefined;
-        const meds = activeMeds.map((m) => `${str(m.drug_name)} ${num(m.dose)} ${str(m.unit)} · ${str(m.meals)}`);
+        const meds = activeMeds.map((m) => m.meal_plan ? str(m.drug_name) + " · " + planText(m.meal_plan as MealPlan, str(m.unit)) : `${str(m.drug_name)} ${num(m.dose)} ${str(m.unit)} · ${str(m.meals)}`);
         const hn = String((r as Record<string, unknown>).hn ?? "") || undefined;
         return <>
           <PrintModal open={doc === "profile"} title="สรุปประวัติการดูแล" onClose={() => setDoc(null)}>

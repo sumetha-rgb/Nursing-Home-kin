@@ -128,7 +128,7 @@ async function compute([tasks, health, billing, contracts, stock, rooms, roster,
     // เกณฑ์เดียวกับแอปจัดยา: เหลือไม่พอ 2 วัน (ยาขวด/ยาทาเหลือ 1) · ไม่นับยาที่งดหรือผู้ที่ย้ายออกแล้ว
     job(() => Promise.all([
       q(`SELECT count(*)::int AS n FROM resident_medications m WHERE NOT m.on_hold
-        AND coalesce(m.stock, 0) <= CASE WHEN m.is_bulk THEN 1 ELSE coalesce(m.dose, 0) * cardinality(m.meals) * 2 END
+        AND coalesce(m.stock, 0) <= CASE WHEN m.is_bulk THEN 1 WHEN m.meal_plan IS NOT NULL THEN (SELECT sum((value->>'dose')::numeric) FROM jsonb_each(m.meal_plan)) * 2 ELSE coalesce(m.dose, 0) * cardinality(m.meals) * 2 END
         AND NOT EXISTS (SELECT 1 FROM residents r WHERE r.full_name = m.resident_name AND r.branch_name = m.branch_name AND r.status LIKE 'ย้ายออก%') ${w("m.branch_name")}`),
       q(`SELECT count(*)::int AS n FROM supply_items WHERE stock <= 5 ${w("branch_name")}`),
       q(`SELECT count(*)::int AS n FROM (SELECT 1 FROM stock_lots l JOIN stock_drugs d ON d.id = l.drug_id WHERE true ${w("l.branch_name")}

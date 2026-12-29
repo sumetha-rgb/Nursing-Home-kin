@@ -81,7 +81,7 @@ async function profile(me: SessionUser, id: string) {
   const [health, daily, meds, packs, appts, tasks, handovers, alerts, contracts, plans, stockMeds, care, medMoves, withdrawals, opd] = await Promise.all([
     q(`SELECT id, recorded_at::text AS at, vital_signs, o2_sat, dtx, weight_height, note, recorded_by FROM health_logs WHERE ${MINE} ORDER BY recorded_at DESC NULLS LAST LIMIT 90`),
     q(`SELECT id, work_date::text AS work_date, scheduled_time::text AS time, end_time::text AS end_time, submitted_time::text AS sent, done_by, task_name, assignee, shift, status, vital_signs FROM daily_tasks WHERE ${MINE} ORDER BY work_date DESC, scheduled_time DESC LIMIT 40`),
-    q(`SELECT id, drug_name, indication, dose, unit, timing, meals, stock, on_hold, status, warnings, needs_fridge, source FROM resident_medications WHERE ${MINE} ORDER BY on_hold, drug_name`),
+    q(`SELECT id, drug_name, indication, dose, unit, timing, meals, meal_plan, stock, on_hold, status, warnings, needs_fridge, source FROM resident_medications WHERE ${MINE} ORDER BY on_hold, drug_name`),
     q(`SELECT id, pack_date::text AS date, meal, items, qa_status, given, given_by, given_at::text AS given_at, packed_by, checked_by FROM medication_packs WHERE ${MINE} ORDER BY pack_date DESC, created_at DESC LIMIT 40`),
     q(`SELECT id, appt_date::text AS date, appt_time::text AS time, purpose, caregiver FROM appointments WHERE ${MINE} ORDER BY appt_date DESC NULLS LAST LIMIT 20`),
     q(`SELECT id, work_date::text AS date, category, task_name, performed_by, status, submitted_at::text AS time FROM task_logs WHERE ${MINE} ORDER BY work_date DESC NULLS LAST LIMIT 20`),

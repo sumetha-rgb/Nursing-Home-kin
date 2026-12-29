@@ -1,7 +1,9 @@
 /** ข้อมูลยาและซองยา ใช้ร่วมกันระหว่างแอปจัดยา (/pharmacy) และ KinApp (/staff) */
 
 /* ---------- ชนิดข้อมูล ---------- */
+export type MealPlan = Record<string, { dose: number; timing: string }>;
 export type Drug = {
+  mealPlan?: MealPlan | null;
   id: number; who: string; name: string; use: string; how: string; store: string; form: string;
   bulk: boolean; dose: number; timing: string; meals: string[]; days: string[]; warn: string[];
   stock: number; unit: string; fridge: boolean; hold: boolean; status: string;
@@ -72,11 +74,29 @@ export const thai = (s: string) => new Date(s + "T00:00:00").toLocaleDateString(
 export const dayOf = (s: string) => DAYS[(new Date(s + "T00:00:00").getDay() + 6) % 7];
 /** ยาที่ต้องจัดลงซองในมื้อนั้นของวันนั้น (ไม่รวมยาขวด และยาที่งดชั่วคราว) */
 export const drugsFor = (drugs: Drug[], who: string, meal: string, date: string) =>
-  drugs.filter((x) => x.who === who && !x.bulk && !x.hold && x.status === "ปกติ" && x.meals.includes(meal) && (!x.days.length || x.days.includes(dayOf(date))));
+  drugs.filter((x) => x.who === who && !x.bulk && !x.hold && x.status === "ปกติ" && x.meals.includes(meal) && (!x.days.length || x.days.includes(dayOf(date)))).map(x => x.mealPlan ? { ...x, dose: mealDose(x,meal), timing: x.mealPlan[meal]?.timing ?? "" } : x);
 
 
 /** วันเวลาปัจจุบันแบบที่บันทึกในระบบ: วว/ดด/ปปปป HH:MM (พ.ศ.) */
 export const nowTh = (x = new Date()) => `${String(x.getDate()).padStart(2, "0")}/${String(x.getMonth() + 1).padStart(2, "0")}/${x.getFullYear() + 543} ${String(x.getHours()).padStart(2, "0")}:${String(x.getMinutes()).padStart(2, "0")}`;
 
 /** จำนวนวันที่ยาเหลือพอใช้ (ยาเม็ดที่จัดลงซอง) · ไม่รู้ขนาดยา/มื้อ = null */
-export const daysLeft = (x: Drug) => (x.bulk || !x.dose || !x.meals.length ? null : Math.floor(x.stock / (x.dose * x.meals.length)));
+export function validMealPlan(plan: unknown, meals: unknown): plan is MealPlan {
+  if (!plan || typeof plan !== "object" || Array.isArray(plan) || !Array.isArray(meals) || !meals.length ||
+      new Set(meals).size !== meals.length || Object.keys(plan).length !== meals.length) return false;
+  return meals.every(m => {
+    const slot = (plan as MealPlan)[m];
+    return MEALS.includes(m) && slot && Number.isFinite(slot.dose) && slot.dose > 0 && slot.dose < 1000000 &&
+      Number(slot.dose.toFixed(2)) === slot.dose && TIMINGS.includes(slot.timing);
+  });
+}
+
+export const mealDose = (x: Drug, meal: string) => x.mealPlan ? x.mealPlan[meal]?.dose ?? 0 : x.dose;
+export const dailyDose = (x: Drug) => x.bulk ? 0 : x.meals.reduce((sum,m) => sum + Math.round(mealDose(x,m)*100),0)/100;
+export const daysLeft = (x: Drug) => {
+  const total = dailyDose(x);
+  return total ? Math.floor(Math.round(x.stock*100) / Math.round(total*100)) : null;
+};
+export const planText = (plan: MealPlan, unit: string) => MEALS.filter(m => plan[m]).map(m =>
+  [m, plan[m].dose + " " + unit, plan[m].timing.split(" (")[0]].join(" ")).join(" · ");
+export const doseSummary = (x: Drug) => x.mealPlan ? planText(x.mealPlan,x.unit) : x.meals.join(", ") + " · ครั้งละ " + x.dose + " " + x.unit;

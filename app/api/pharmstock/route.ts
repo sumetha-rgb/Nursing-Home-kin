@@ -1,3 +1,4 @@
+import { validMealPlan, type MealPlan } from "@/lib/pharmacy";
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
@@ -257,6 +258,7 @@ export async function POST(req: NextRequest) {
         if (b.medId && !refill) return bad("ไม่พบยานี้ในตะกร้าของผู้ป่วย", 404);
         const basket = !refill && b.basket && typeof b.basket === "object" ? (b.basket as Record<string, unknown>) : null;
         const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").map((x) => x.slice(0, 60)).slice(0, 20) : []);
+        if (basket?.mealPlan != null && (basket.bulk || !validMealPlan(basket.mealPlan, basket.meals))) return bad("ตรวจสอบแผนยารายมื้อ");
         if (basket && !basket.bulk && !list(basket.meals).length) return bad("กรุณาเลือกมื้อยาอย่างน้อย 1 มื้อ");
         // ตัดล็อตที่หมดอายุก่อนก่อน (FEFO) · ตัดทีละล็อตแบบมีเงื่อนไข กันสองเครื่องเบิกพร้อมกันจนติดลบ
         const lots = (await sql`SELECT id, qty::float FROM stock_lots WHERE branch_name = ${r.branch_name} AND drug_id = ${d.id} AND qty > 0 ORDER BY expiry NULLS LAST, created_at`) as { id: string; qty: number }[];
@@ -279,9 +281,9 @@ export async function POST(req: NextRequest) {
         } else if (basket) {
           medId = String(Date.now());
           const bulk = basket.bulk === true;
-          await sql`INSERT INTO resident_medications (id, resident_id, resident_name, branch_name, drug_name, indication, directions, storage, dosage_form, is_bulk, dose, timing, meals, schedule_days, warnings, stock, received_total, unit, needs_fridge, status, source, stock_drug_id)
+          await sql`INSERT INTO resident_medications (id, resident_id, resident_name, branch_name, drug_name, indication, directions, storage, dosage_form, is_bulk, dose, meal_plan, timing, meals, schedule_days, warnings, stock, received_total, unit, needs_fridge, status, source, stock_drug_id)
             VALUES (${medId}, ${r.id}, ${r.full_name}, ${r.branch_name}, ${d.name}, ${text(basket.use, 200) || null}, ${text(basket.how, 300) || null}, ${basket.fridge === true ? "ตู้เย็น" : text(basket.store, 60) || null},
-              ${text(basket.form, 60) || d.form || null}, ${bulk}, ${num(basket.dose) > 0 ? num(basket.dose) : 1}, ${text(basket.timing, 60) || null}, ${bulk ? [] : list(basket.meals)}, ${list(basket.days)}, ${list(basket.warn)},
+              ${text(basket.form, 60) || d.form || null}, ${bulk}, ${num(basket.dose) > 0 ? num(basket.dose) : 1}, ${basket.mealPlan ? JSON.stringify(basket.mealPlan) : null}::jsonb, ${text(basket.timing, 60) || null}, ${bulk ? [] : list(basket.meals)}, ${list(basket.days)}, ${list(basket.warn)},
               ${qty}, ${qty}, ${d.unit}, ${basket.fridge === true}, 'ปกติ', 'คลังศูนย์', ${d.id})`;
         }
         const note = text(b.note, 300) || null;
@@ -329,10 +331,16 @@ export async function POST(req: NextRequest) {
         if (items.some((x) => !(x.qty > 0))) return bad("จำนวนยาไม่ถูกต้อง");
         if (skips.some((x) => !x.reason)) return bad("กรุณาเลือกเหตุผลของยาที่ไม่ได้ให้");
         const ids = [...items.map((x) => x.id), ...skips.map((x) => x.id)];
-        const meds = (await sql`SELECT id, resident_id, resident_name, branch_name, drug_name, unit, coalesce(stock, 0)::float AS stock FROM resident_medications WHERE id = ANY(${ids})`) as
-          { id: string; resident_id: string | null; resident_name: string; branch_name: string | null; drug_name: string; unit: string | null; stock: number }[];
+        const meds = (await sql`SELECT meal_plan, id, resident_id, resident_name, branch_name, drug_name, unit, coalesce(stock, 0)::float AS stock FROM resident_medications WHERE id = ANY(${ids})`) as
+          { id: string; resident_id: string | null; resident_name: string; branch_name: string | null; drug_name: string; unit: string | null; stock: number; meal_plan: MealPlan | null }[];
         const byId = new Map(meds.map((m) => [m.id, m]));
         if (ids.some((id) => !byId.has(id))) return bad("ไม่พบยาบางรายการในตะกร้าของผู้ป่วย", 404);
+        for (const item of rows(b.items)) {
+          const plan = byId.get(String(item.medId))?.meal_plan;
+          const slot = plan?.[meal];
+          if ((plan || item.scheduledDose != null) && (!slot || slot.dose !== item.scheduledDose || slot.timing !== item.scheduledTiming))
+            return bad("แผนยารายมื้อเปลี่ยนไป กรุณาโหลดใหม่และตรวจสอบก่อนบันทึก", 409);
+        }
         if (new Set(meds.map((m) => m.resident_name)).size > 1) return bad("ยาต้องเป็นของผู้ป่วยคนเดียวกัน");
         const m0 = meds[0];
         if (me.role !== "Global Admin" && m0.branch_name && m0.branch_name !== me.branch) return forbidden("ให้ยาได้เฉพาะผู้รับบริการในสาขาของคุณ");

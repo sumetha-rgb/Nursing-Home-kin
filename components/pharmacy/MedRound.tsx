@@ -143,7 +143,7 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
     setBusy(true);
     try {
       await post({ op: "give", meal, checked: true,
-        items: live.filter(isOn).map((d) => ({ medId: String(d.id), qty: qtyOf(d) })),
+        items: live.filter(isOn).map((d) => ({ medId: String(d.id), qty: qtyOf(d), scheduledDose: d.mealPlan ? d.dose : undefined, scheduledTiming: d.timing })),
         skips: live.filter((d) => !isOn(d)).map((d) => ({ medId: String(d.id), reason: form.why[d.id] })) });
       review.clear();
       const nx = nextDue(curName);
@@ -245,7 +245,7 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
               if (recs.length) return (
                 <div key={d.id} className="mr-rx is-done">
                   <span className={g ? "text-emerald-700" : "text-amber-700"} aria-hidden>{g ? "✓" : "✕"}</span>
-                  <div className="min-w-0"><b className="block text-[14.5px] text-gold-900">{d.name}</b><small className="text-xs text-gold-500">{d.how || `ครั้งละ ${fmt(d.dose)} ${d.unit}`}</small></div>
+                  <div className="min-w-0"><b className="block text-[14.5px] text-gold-900">{d.name}</b>{d.mealPlan && <strong className="block text-sm text-emerald-800">{d.timing.split(" (")[0]} · {d.dose} {d.unit}</strong>}<small className="text-xs text-gold-500">{d.mealPlan ? (d.how && "ฉลาก · " + d.how) : d.how || `ครั้งละ ${fmt(d.dose)} ${d.unit}`}</small></div>
                   <b className="hidden tabular-nums text-gold-800 sm:block">{g ? `${fmt(g.qty)} ${unitOf(d)}` : "–"}</b>
                   <small className={g ? "font-semibold text-emerald-700" : "font-semibold text-amber-800"}>{g ? <><span className="sm:hidden">{fmt(g.qty)} {unitOf(d)} · </span>ให้แล้ว {g.at} · {g.by ?? "-"}</> : `ไม่ได้ให้ · ${k!.skip_reason} · ${k!.by ?? "-"}`}</small>
                 </div>);
@@ -254,8 +254,8 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
                 <div key={d.id} className={`mr-rx ${on ? "" : "is-off"}`}>
                   <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={on} disabled={!isToday} aria-label={`ให้ ${d.name}`}
                     onChange={(e) => setForm((s) => ({ ...s, off: { ...s.off, [d.id]: !e.target.checked } }))} />
-                  <div className="min-w-0"><b className="block text-[14.5px] text-gold-900">{d.name}</b>
-                    <small className="block text-xs text-gold-500">{d.how || `ครั้งละ ${fmt(d.dose)} ${d.unit}`}</small></div>
+                  <div className="min-w-0"><b className="block text-[14.5px] text-gold-900">{d.name}</b>{d.mealPlan && <strong className="block text-sm text-emerald-800">{d.timing.split(" (")[0]} · {d.dose} {d.unit}</strong>}
+                    <small className="block text-xs text-gold-500">{d.mealPlan ? (d.how && "ฉลาก · " + d.how) : d.how || `ครั้งละ ${fmt(d.dose)} ${d.unit}`}</small></div>
                   <div className="mr-step"><button type="button" aria-label="ลด" disabled={!isToday || !on} onClick={() => setForm((s) => ({ ...s, qty: { ...s.qty, [d.id]: Math.max(stepOf(d), round2(qn - stepOf(d))) } }))}>−</button>
                     <span>{fmt(qn)} {unitOf(d)}</span>
                     <button type="button" aria-label="เพิ่ม" disabled={!isToday || !on} onClick={() => setForm((s) => ({ ...s, qty: { ...s.qty, [d.id]: round2(qn + stepOf(d)) } }))}>+</button></div>

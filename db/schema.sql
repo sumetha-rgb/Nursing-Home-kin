@@ -338,6 +338,7 @@ ALTER TABLE appointments ADD COLUMN IF NOT EXISTS branch_name text;
 ALTER TABLE health_logs ADD COLUMN IF NOT EXISTS branch_name text;
 ALTER TABLE caregiver_tasks ADD COLUMN IF NOT EXISTS branch_name text;
 ALTER TABLE shift_handovers ADD COLUMN IF NOT EXISTS branch_name text;
+ALTER TABLE resident_medications ADD COLUMN IF NOT EXISTS meal_plan jsonb;
 ALTER TABLE resident_medications ADD COLUMN IF NOT EXISTS branch_name text;
 ALTER TABLE medication_packs ADD COLUMN IF NOT EXISTS branch_name text;
 ALTER TABLE medication_rounds ADD COLUMN IF NOT EXISTS branch_name text;

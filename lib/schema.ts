@@ -13,7 +13,7 @@ import { readOnlyRole, type Role } from "./roles";
 import { ALL_PERMS, can, Perm } from "./perms";
 import { OPT_GROUPS, OPT_WRITE, OptGroup } from "./optionLists";
 
-export type ColType = "text" | "int" | "num" | "money" | "bool" | "list" | "date" | "date_th" | "ts_th" | "ts_bkk" | "time";
+export type ColType = "text" | "int" | "num" | "money" | "bool" | "json" | "list" | "date" | "date_th" | "ts_th" | "ts_bkk" | "time";
 /** ro: server เป็นคนใส่ค่า (เช่น HN เลขที่เอกสาร) หน้าเว็บอ่านได้อย่างเดียว */
 export type Col = { col: string; t: ColType; field?: string; ro?: boolean };
 /**
@@ -78,7 +78,7 @@ const SPECS: Record<string, Omit<Spec, "scope">> = {
     cols: [
       c("resident_name", "text", "who"), c("drug_name", "text", "name"), c("indication", "text", "use"), c("directions", "text", "how"),
       c("storage", "text", "store"), c("dosage_form", "text", "form"), c("is_bulk", "bool", "bulk"), c("dose", "num", "dose"),
-      c("timing", "text", "timing"), c("meals", "list", "meals"), c("schedule_days", "list", "days"), c("warnings", "list", "warn"),
+      c("meal_plan", "json", "mealPlan"), c("timing", "text", "timing"), c("meals", "list", "meals"), c("schedule_days", "list", "days"), c("warnings", "list", "warn"),
       c("stock", "num", "stock"), c("unit", "text", "unit"), c("needs_fridge", "bool", "fridge"), c("on_hold", "bool", "hold"), c("status", "text", "status"), c("pack_size", "num", "pack"), c("received_total", "num", "received"),
       ro("source", "src"), ro("stock_drug_id", "sdid"),
     ],
@@ -198,6 +198,7 @@ const toThaiDate = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split("
 
 export function toDb(t: ColType, v: unknown): unknown {
   if (t === "bool") return !!v;
+  if (t === "json") return v == null ? null : JSON.stringify(v);
   if (t === "list") return Array.isArray(v) ? v.map(String) : [];
   if (t === "text") return v === undefined || v === null ? null : String(v);
   if (blank(v)) return null;
@@ -215,6 +216,7 @@ export function toDb(t: ColType, v: unknown): unknown {
 /** ค่าจากฐานข้อมูล (date/time/timestamp ถูก cast เป็น text ใน SELECT) → ค่าที่หน้าเว็บใช้ */
 export function fromDb(t: ColType, v: unknown, kind: Spec["kind"]): unknown {
   if (t === "bool") return !!v;
+  if (t === "json") return v ?? null;
   if (t === "list") return Array.isArray(v) ? v : [];
   if (v === null || v === undefined) return kind === "rows" ? (t === "text" ? "" : "-") : undefined;
   const s = String(v);

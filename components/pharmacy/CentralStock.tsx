@@ -5,7 +5,8 @@ import { useApp } from "@/lib/app";
 import { useResidents } from "@/lib/care";
 import { useBranchNames } from "@/lib/branches";
 import { money } from "@/lib/billing";
-import { MEALS } from "@/lib/pharmacy";
+import MealDoseEditor, { scheduleError } from "./MealDoseEditor";
+import { type MealPlan, TIMINGS } from "@/lib/pharmacy";
 import { refreshData } from "@/lib/store";
 import { useAutoRefresh } from "@/lib/autoRefresh";
 import { DataTable, Field, Modal, PageHeader, Section, Select, StatFilter, DateField } from "../ui";
@@ -46,7 +47,7 @@ export default function CentralStock() {
   const [item, setItem] = useState<{ id?: string; name: string; unit: string; form: string; price: string; min: string; note: string } | null>(null);
   const [recv, setRecv] = useState<{ drug: SDrug; qty: string; lot: string; expiry: string; cost: string } | null>(null);
   const [adj, setAdj] = useState<{ drug: SDrug; lot: Lot; qty: string; reason: string; note: string } | null>(null);
-  const [issue, setIssue] = useState<{ drug: SDrug; resident: string; qty: string; note: string; basket: boolean; dose: string; meals: string[] } | null>(null);
+  const [issue, setIssue] = useState<{ drug: SDrug; resident: string; qty: string; note: string; basket: boolean; timing: string; mealPlan: MealPlan | null; dose: string; meals: string[] } | null>(null);
   const [hist, setHist] = useState<{ drug: SDrug; moves: Move[] | null } | null>(null);
   const [busy, setBusy] = useState(false);
   /** รูปยาในคลัง (รูปเดียวใช้ทุกสาขา · ขึ้นหน้าชื่อยาในหน้าให้ยา) · ใครก็เพิ่มได้ถ้ายังไม่มี เปลี่ยนได้เฉพาะผู้จัดการ */
@@ -125,7 +126,7 @@ export default function CentralStock() {
           render={(i, c, v) => c === 0 && view[i] ? <span className="flex items-center gap-2.5"><MedThumb src={tOf(view[i].d)} name={v}
             onOpen={() => setPhotoView({ kind: "stock", id: view[i].d.id, title: `รูปยาในคลังกลาง · ${v}` })} /><span className="min-w-0">{v}</span></span> : undefined}
           actions={[
-            { label: "เบิกให้ผู้ป่วย", tone: "primary", hidden: (i) => !view[i].qty, onClick: (i) => { if (!needBranch()) setIssue({ drug: view[i].d, resident: "", qty: "1", note: "", basket: false, dose: "1", meals: ["เช้า"] }); } },
+            { label: "เบิกให้ผู้ป่วย", tone: "primary", hidden: (i) => !view[i].qty, onClick: (i) => { if (!needBranch()) setIssue({ drug: view[i].d, resident: "", qty: "1", note: "", basket: false, timing: TIMINGS[0], mealPlan: null, dose: "1", meals: ["เช้า"] }); } },
             { label: "รับเข้า", tone: "primary", hidden: (i) => !data?.manager || view[i].qty > 0, onClick: (i) => { if (!needBranch()) setRecv({ drug: view[i].d, qty: "", lot: "", expiry: "", cost: "" }); } },
             { label: "รับเข้า", more: true, hidden: (i) => !data?.manager || !view[i].qty, onClick: (i) => { if (!needBranch()) setRecv({ drug: view[i].d, qty: "", lot: "", expiry: "", cost: "" }); } },
             { label: "ปรับ / ตรวจนับ", more: true, hidden: (i) => !data?.manager || !view[i].lots.length, onClick: (i) => { if (!needBranch()) setAdj({ drug: view[i].d, lot: view[i].lots[0], qty: String(view[i].lots[0].qty), reason: data?.reasons[0] ?? "", note: "" }); } },
@@ -174,8 +175,8 @@ export default function CentralStock() {
 
       <Modal open={!!issue} title={issue ? `เบิกให้ผู้ป่วย · ${issue.drug.name}` : ""} onClose={() => setIssue(null)}
         footer={<><button className="btn-soft" onClick={() => setIssue(null)}>ยกเลิก</button><button className="btn-primary" disabled={busy} onClick={() => issue && (!issue.resident ? toast("กรุณาเลือกผู้รับบริการ")
-          : issue.basket && !issue.meals.length ? toast("กรุณาเลือกมื้อยาอย่างน้อย 1 มื้อ")
-          : run({ op: "issue", drugId: issue.drug.id, qty: Number(issue.qty), residentId: issue.resident, note: issue.note, ...(issue.basket ? { basket: { dose: Number(issue.dose) || 1, meals: issue.meals } } : {}) },
+          : issue.basket && scheduleError({...issue,bulk:false},Number(issue.dose)) ? toast(scheduleError({...issue,bulk:false},Number(issue.dose)))
+          : run({ op: "issue", drugId: issue.drug.id, qty: Number(issue.qty), residentId: issue.resident, note: issue.note, ...(issue.basket ? { basket: { mealPlan: issue.mealPlan, timing: issue.timing, dose: Number(issue.dose) || 1, meals: issue.meals } } : {}) },
             `เบิกยาแล้ว · ${issue.drug.name} ${issue.qty} ${issue.drug.unit} · ${residents.find((r) => r.id === issue.resident)?.full_name ?? ""}${issue.basket ? " · เข้าตะกร้ายาผู้ป่วย" : ""}${issue.drug.price !== null ? " · ขึ้นรอเรียกเก็บที่การเงิน" : ""}`,
             () => { if (issue.basket) refreshData("pharmacy-drugs"); setIssue(null); }))}>ยืนยันเบิก</button></>}>
         {issue && <div className="space-y-4">
@@ -187,11 +188,7 @@ export default function CentralStock() {
             <span><b className="font-medium">ใส่เข้าตะกร้ายาผู้ป่วย</b><span className="block text-gold-600">ยาที่ต้องให้ประจำ จะขึ้นในรายการให้ยาของแต่ละมื้อ · ไม่ติ๊ก = ให้ครั้งคราว เช่น ยาแก้ไข้</span></span>
           </label>
           {issue.basket && <div className="rounded-2xl border border-cream-300 p-4">
-            <Field label={`กินครั้งละ (${issue.drug.unit})`}><input type="number" min="0.5" step="0.5" value={issue.dose} onChange={(e) => setIssue({ ...issue, dose: e.target.value })} /></Field>
-            <p className="label mt-4">มื้อยา</p>
-            <div className="flex flex-wrap gap-2">{MEALS.map((m) => { const on = issue.meals.includes(m); return (
-              <button key={m} type="button" aria-pressed={on} onClick={() => setIssue({ ...issue, meals: on ? issue.meals.filter((x) => x !== m) : [...issue.meals, m] })}
-                className={`rounded-xl border px-3.5 py-2 text-sm transition ${on ? "border-gold-600 bg-gold-100 font-medium text-gold-800" : "border-cream-300 bg-white text-gold-600"}`}>{m}</button>); })}</div>
+            <MealDoseEditor value={issue} dose={issue.dose} stock={Number(issue.qty)} unit={issue.drug.unit} change={(schedule,dose)=>setIssue({...issue,...schedule,dose})} />
           </div>}
           <Field label="หมายเหตุ"><input value={issue.note} onChange={(e) => setIssue({ ...issue, note: e.target.value })} placeholder="เช่น ไข้ 38.2 °C ให้ตามคำสั่งแพทย์" /></Field>
           <p className="text-xs text-gold-600">{issue.drug.price !== null ? `ราคา ${money(issue.drug.price)} บาท/${issue.drug.unit} · ขึ้นเป็นรายการยังไม่เรียกเก็บ ให้แคชเชียร์ดึงเข้าใบแจ้งหนี้` : "ยานี้ยังไม่ได้ตั้งราคา จะไม่ขึ้นที่การเงิน"} · ระบบตัดล็อตที่หมดอายุก่อนก่อน</p>
