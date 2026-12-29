@@ -1,4 +1,5 @@
 "use client";
+import { MedicationWarning, useWarningReview } from "./MedicationWarning";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import { useApp } from "@/lib/app";
@@ -106,7 +107,8 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
   const shown = showDone ? [...pending, ...who.filter((w) => !pending.includes(w))] : pending;
 
   /** all = เริ่มแบบให้ครบทุกรายการ · false = เริ่มแบบไม่ได้ให้ (เลือกเหตุผลทีละรายการ) */
-  const start = (w: string, all = true) => { setOpen(w); setForm({ on: all ? listOf(w, meal).map(idOf) : [], why: {}, ok: false, photo: "" }); };
+  const review = useWarningReview(open ?? "", date, meal);
+  const start = (w: string, all = true) => { review.clear(); setOpen(w); setForm({ on: all ? listOf(w, meal).map(idOf) : [], why: {}, ok: false, photo: "" }); };
   const takePhoto = async (w: string, raw: string) => {
     if (!raw) return setForm((f) => ({ ...f, photo: "" }));
     const at = new Date().toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" });
@@ -124,6 +126,7 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
   const save = async (w: string) => {
     const list = listOf(w, meal);
     const given = list.filter((d) => form.on.includes(idOf(d))), skips = list.filter((d) => !form.on.includes(idOf(d)));
+    if (given.some(review.pending)) return toast("กรุณาอ่านและรับทราบคำเตือนพิเศษก่อนบันทึก");
     if (!form.ok) return toast("กรุณาติ๊ก ตรวจชื่อผู้ป่วยและยาแล้ว");
     if (skips.some((d) => !form.why[idOf(d)])) return toast("เลือกเหตุผลของยาที่ไม่ได้ให้ก่อนบันทึก");
     if (given.length && !form.photo) return toast("กรุณาถ่ายรูปตอนให้ยาก่อนบันทึก");
@@ -165,6 +168,7 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
         <ul className="space-y-2.5">{shown.map((w) => {
           const st = statusOf(w, meal), isOpen = open === w, n = st.list.length;
           // นับเฉพาะยาที่อยู่ในรายการตอนนี้ (ยาที่ถูกพักระหว่างกรอกไม่นับ)
+          const pendingWarnings = st.list.filter(d => form.on.includes(idOf(d)) && review.pending(d)).length;
           const onN = isOpen ? st.list.filter((d) => form.on.includes(idOf(d))).length : 0, allOn = onN === n;
           return (
             <li key={w} className={`overflow-hidden rounded-2xl border ${st.done ? "border-emerald-200 bg-emerald-50/60" : isOpen ? "border-gold-600 bg-white shadow-soft" : "border-cream-300 bg-white"}`}>
@@ -205,15 +209,17 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
                         {p.tile}
                         <span className="min-w-0 flex-1"><b className="block text-sm font-medium text-gold-900">{d.name}</b>
                           <small className={`text-[11.5px] ${d.stock < d.dose ? "font-medium text-amber-800" : "text-gold-500"}`}>{d.stock < d.dose ? `เหลือ ${stockText(d)} · ไม่พอ` : `${d.how || ""}${d.how ? " · " : ""}เหลือ ${stockText(d)}`}</small>
-                          {d.warn.length > 0 && <small className="block text-[11.5px] text-red-700">คำเตือน: {d.warn.join(" · ")}</small>}{p.note}</span>
+                          {p.note}</span>
                         <b className="shrink-0 tabular-nums text-gold-900">{d.dose} {isLiquid(d) ? "ml" : d.unit}</b>
                       </label>
+                      <MedicationWarning drug={d} review={review} required={on} />
                       {!on && <select className="mt-2 w-full" aria-label={`เหตุผลที่ไม่ได้ให้ ${d.name}`} value={form.why[id] ?? ""} onChange={(e) => setForm({ ...form, why: { ...form.why, [id]: e.target.value } })}>
                         <option value="">ไม่ได้ให้เพราะ…</option>{SKIP_REASONS.map((r) => <option key={r}>{r}</option>)}</select>}
                     </li>;
                   })}</ul>
                   <label className="flex cursor-pointer items-center gap-3 rounded-xl bg-cream-50 px-3 py-2 text-sm text-gold-800">
                     <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={form.ok} onChange={(e) => setForm({ ...form, ok: e.target.checked })} /> ตรวจชื่อผู้ป่วยและยาแล้ว</label>
+                  {pendingWarnings > 0 && <p role="status" className="text-sm font-semibold text-red-800">กรุณารับทราบคำเตือนอีก {pendingWarnings} รายการก่อนบันทึก</p>}
                   {onN > 0 && <PhotoPicker value={form.photo} onChange={(raw) => takePhoto(w, raw)} label="ถ่ายรูปตอนให้ยา" hint="ให้เห็นหน้าผู้ป่วยและยา/ซองยามื้อนี้ · ระบบประทับชื่อ มื้อ และเวลาให้" />}
                 </div>
               )}
@@ -221,7 +227,7 @@ export default function GiveMeds({ drugs, people, stockLink = false }: { drugs: 
               <div className="flex gap-2 p-3.5">
                 {st.done ? null : isOpen ? <>
                   <button type="button" className="btn-soft !py-2" onClick={() => setOpen(null)}>ยกเลิก</button>
-                  <button type="button" className="btn-primary flex-1 !py-2" disabled={busy || !form.ok || (onN > 0 && !form.photo) || st.list.some((d) => !form.on.includes(idOf(d)) && !form.why[idOf(d)])} onClick={() => save(w)}>
+                  <button type="button" className="btn-primary flex-1 !py-2" disabled={busy || pendingWarnings > 0 || !form.ok || (onN > 0 && !form.photo) || st.list.some((d) => !form.on.includes(idOf(d)) && !form.why[idOf(d)])} onClick={() => save(w)}>
                     {busy ? "กำลังบันทึก…" : allOn ? `บันทึกการให้ยา ${n} รายการ` : `บันทึก · ให้ยา ${onN} · ไม่ได้ให้ ${n - onN}`}</button>
                 </> : <>
                   <button type="button" className="btn-primary flex-1 !py-2.5" onClick={() => start(w)}><Icon name="pill" className="h-4 w-4" /> ให้ครบ {n} รายการ</button>

@@ -1,4 +1,5 @@
 "use client";
+import { MedicationWarning, useWarningReview } from "./MedicationWarning";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import { Avatar } from "../Avatar";
@@ -129,10 +130,13 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
   const qtyOf = (d: Drug) => form.qty[d.id] ?? doseOf(d);
   const onN = live.filter(isOn).length, offN = live.length - onN;
   const short = live.filter((d) => isOn(d) && qtyOf(d) > d.stock);
+  const review = useWarningReview(curName, date, meal);
+  const pendingWarnings = live.filter(d => isOn(d) && review.pending(d)).length;
   const missingWhy = live.some((d) => !isOn(d) && !form.why[d.id]);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     if (!isToday) return toast("บันทึกการให้ยาได้เฉพาะวันนี้");
+    if (pendingWarnings) return toast("กรุณารับทราบคำเตือนพิเศษก่อนบันทึก");
     if (!form.ok) return toast("กรุณาติ๊ก ตรวจชื่อผู้ป่วยและยาแล้ว");
     if (missingWhy) return toast("เลือกเหตุผลของยาที่ไม่ได้ให้ก่อนบันทึก");
     if (short.length) return toast(`ยาไม่พอ: ${short.map((d) => `${d.name} เหลือ ${stockText(d)}`).join(", ")}`);
@@ -141,6 +145,7 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
       await post({ op: "give", meal, checked: true,
         items: live.filter(isOn).map((d) => ({ medId: String(d.id), qty: qtyOf(d) })),
         skips: live.filter((d) => !isOn(d)).map((d) => ({ medId: String(d.id), reason: form.why[d.id] })) });
+      review.clear();
       const nx = nextDue(curName);
       toast(`บันทึกแล้ว · ${curName} มื้อ${meal} · ให้ ${onN}${offN ? ` · ไม่ได้ให้ ${offN}` : ""} รายการ${nx ? ` · ไปคนถัดไป ${nx.name}` : ""} · ผิดพลาดยกเลิกได้ที่ประวัติวันนี้`);
       bump();
@@ -158,6 +163,7 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
   useEffect(() => { setHist([]); loadHist(); }, [loadHist, tick]);
   const prnToday = (d: Drug) => hist.filter((h) => h.med_id === String(d.id) && h.ts.startsWith(date) && !h.void_reason && !h.skip_reason);
   const withdrawPrn = (d: Drug) => {
+    if (review.pending(d)) return toast("กรุณารับทราบคำเตือนพิเศษก่อนเบิก");
     const v = prnOf(d);
     if (!(v.qty > 0)) return toast("กรุณาระบุจำนวน");
     if (v.qty > d.stock) return toast(`เบิกเกินคงเหลือ · ${d.name} เหลือ ${stockText(d)}`);
@@ -165,7 +171,7 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
     confirm({ title: before.length ? "วันนี้เบิกยานี้ไปแล้ว · ยืนยันอีกครั้ง" : "ยืนยันเบิกยา", danger: before.length > 0, okLabel: "เบิก",
       message: `${before.length ? `⚠ วันนี้เบิก ${d.name} ไปแล้ว ${before.length} ครั้ง (${before.map((h) => h.ts.slice(11, 16)).join(" / ")}) · ตรวจว่าไม่ใช่การให้ยาซ้ำ\n\n` : ""}เบิก ${d.name} ${fmt(v.qty)} ${d.unit} ให้ ${curName} · ${PRN} · คงเหลือ ${fmt(d.stock)} → ${fmt(round2(d.stock - v.qty))} ${d.unit}`,
       onOk: async () => {
-        try { await post({ op: "withdraw", medId: String(d.id), qty: v.qty, meal: PRN, note: v.note }); toast(`เบิกแล้ว · ${d.name} ${fmt(v.qty)} ${d.unit}`); setPrn((s) => { const c = { ...s }; delete c[d.id]; return c; }); bump(); }
+        try { await post({ op: "withdraw", medId: String(d.id), qty: v.qty, meal: PRN, note: v.note }); review.toggle(d, false); toast(`เบิกแล้ว · ${d.name} ${fmt(v.qty)} ${d.unit}`); setPrn((s) => { const c = { ...s }; delete c[d.id]; return c; }); bump(); }
         catch (e) { toast((e as Error).message); }
       } });
   };
@@ -249,12 +255,13 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
                   <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={on} disabled={!isToday} aria-label={`ให้ ${d.name}`}
                     onChange={(e) => setForm((s) => ({ ...s, off: { ...s.off, [d.id]: !e.target.checked } }))} />
                   <div className="min-w-0"><b className="block text-[14.5px] text-gold-900">{d.name}</b>
-                    <small className="block text-xs text-gold-500">{[d.how, d.warn.length ? `คำเตือน: ${d.warn.join(" · ")}` : ""].filter(Boolean).join(" · ") || `ครั้งละ ${fmt(d.dose)} ${d.unit}`}</small></div>
+                    <small className="block text-xs text-gold-500">{d.how || `ครั้งละ ${fmt(d.dose)} ${d.unit}`}</small></div>
                   <div className="mr-step"><button type="button" aria-label="ลด" disabled={!isToday || !on} onClick={() => setForm((s) => ({ ...s, qty: { ...s.qty, [d.id]: Math.max(stepOf(d), round2(qn - stepOf(d))) } }))}>−</button>
                     <span>{fmt(qn)} {unitOf(d)}</span>
                     <button type="button" aria-label="เพิ่ม" disabled={!isToday || !on} onClick={() => setForm((s) => ({ ...s, qty: { ...s.qty, [d.id]: round2(qn + stepOf(d)) } }))}>+</button></div>
                   <div className={`text-xs leading-tight ${over ? "font-semibold text-red-700" : dl !== null && dl <= 3 ? "text-amber-800" : "text-emerald-700"}`}>
                     <b className="block text-[13px] text-gold-900">{stockText(d)}</b>{over ? "ไม่พอมื้อนี้" : dl !== null ? `พออีก ${dl} วัน${dl <= 3 ? " · ใกล้หมด" : ""}` : "คงเหลือ"}</div>
+                  <MedicationWarning drug={d} review={review} required={isToday && on} />
                   {!on && <div className="mr-why">ไม่ได้ให้เพราะ {SKIP_REASONS.map((r) => <button key={r} type="button" aria-pressed={form.why[d.id] === r}
                     onClick={() => setForm((s) => ({ ...s, why: { ...s.why, [d.id]: r } }))}>{r}</button>)}</div>}
                 </div>);
@@ -264,7 +271,8 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
                 <label className="flex cursor-pointer items-center gap-2.5 text-sm font-semibold text-gold-900">
                   <input type="checkbox" className="!h-5 !w-5 !min-h-0 accent-emerald-700" checked={form.ok} onChange={(e) => setForm((s) => ({ ...s, ok: e.target.checked }))} />
                   <span>ตรวจชื่อผู้ป่วยและยาแล้ว<small className="block text-[11.5px] font-normal text-gold-500">5R: ถูกคน ถูกยา ถูกขนาด ถูกเวลา ถูกวิธี</small></span></label>
-                <button type="button" className="btn-primary ml-auto !px-5" disabled={busy || !form.ok || missingWhy || short.length > 0} onClick={save}>
+                {pendingWarnings > 0 && <span role="status" className="text-sm font-semibold text-red-800">รอรับทราบคำเตือนอีก {pendingWarnings} รายการ</span>}
+                <button type="button" className="btn-primary ml-auto !px-5" disabled={busy || pendingWarnings > 0 || !form.ok || missingWhy || short.length > 0} onClick={save}>
                   {busy ? "กำลังบันทึก…" : offN ? `บันทึก · ให้ ${onN} · ไม่ได้ให้ ${offN}` : `บันทึกการให้ยา ${onN} รายการ`}</button>
               </div>
             )}
@@ -283,7 +291,8 @@ export default function MedRound({ drugs, people, who, setWho, allergy, me, canV
                     <button type="button" aria-label="เพิ่ม" disabled={!isToday} onClick={() => setPrn((s) => ({ ...s, [d.id]: { ...v, qty: round2(v.qty + stepOf(d)) } }))}>+</button></div>
                   <input className="!min-h-0 !py-1.5 text-sm" placeholder="หมายเหตุ เช่น ไข้ 38.2" aria-label={`หมายเหตุ ${d.name}`} value={v.note} disabled={!isToday} onChange={(e) => setPrn((s) => ({ ...s, [d.id]: { ...v, note: e.target.value } }))} />
                   <div className={`text-xs leading-tight ${over ? "font-semibold text-red-700" : "text-gold-500"}`}><b className="block text-[13px] text-gold-900">{stockText(d)}</b>{over ? "ไม่พอ" : "คงเหลือ"}</div>
-                  <button type="button" className="btn-soft !min-h-[36px] !px-4 !py-1.5" disabled={!isToday || over || d.stock <= 0} onClick={() => withdrawPrn(d)}>เบิก</button>
+                  <button type="button" className="btn-soft !min-h-[36px] !px-4 !py-1.5" disabled={!isToday || over || d.stock <= 0 || review.pending(d)} onClick={() => withdrawPrn(d)}>เบิก</button>
+                  <MedicationWarning drug={d} review={review} required={isToday} />
                 </div>);
             })}
           </div>

@@ -699,7 +699,17 @@ function QA({ packs, setPacks, drugs, setDrugs, go, me, onRedo }: { packs: Pack[
 }
 
 /* ---------- รับยาเข้าคลัง ---------- */
-const blankForm = () => ({ who: "", name: "", use: "", how: "", store: STORES[0], form: FORMS[0], bulk: false, dose: "1", timing: TIMINGS[1], meals: ["เช้า"] as string[], days: [] as string[], warn: [] as string[], stock: "", unit: "เม็ด", fridge: false, hold: false, photo: "", bottles: "1", size: "", src: "own" as "own" | "central", sdrug: "", sqty: "" });
+function withWarning(warnings: string[], draft: string) {
+  const text = draft.trim();
+  return text && !warnings.includes(text) ? [...warnings, text] : warnings;
+}
+function DrugWarning({ drug }: { drug: Drug }) {
+  if (!drug.warn.length) return null;
+  return <small className="mt-1 block whitespace-normal break-words rounded-lg bg-red-50 px-2 py-1 text-xs font-semibold text-red-800">
+    คำเตือน / ข้อควรระวัง · {drug.warn.join(" · ")}
+  </small>;
+}
+const blankForm = () => ({ tag: "", who: "", name: "", use: "", how: "", store: STORES[0], form: FORMS[0], bulk: false, dose: "1", timing: TIMINGS[1], meals: ["เช้า"] as string[], days: [] as string[], warn: [] as string[], stock: "", unit: "เม็ด", fridge: false, hold: false, photo: "", bottles: "1", size: "", src: "own" as "own" | "central", sdrug: "", sqty: "" });
 const CENTRAL = "คลังศูนย์";
 type CDrug = { id: string; name: string; unit: string; form: string | null; price: number | null; have: number };
 const postStock = async (body: object) => {
@@ -717,7 +727,6 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
   const RESIDENTS = useNames();
   const { toast, confirm } = useApp();
   const [f, setF] = useState(blankForm);
-  const [tag, setTag] = useState("");
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<Drug | null>(null);
   const [label, setLabel] = useState<Drug | null>(null);
@@ -733,7 +742,7 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
     const old = drugs.find((x) => x.id === edit.id);
     if (!old) return setEdit(null);
     const { doseText: _d, tag: _t, ...rest } = edit; // eslint-disable-line @typescript-eslint/no-unused-vars
-    const next: Drug = { ...rest, name: edit.name.trim(), dose: dose > 0 ? dose : old.dose, store: edit.fridge ? "ตู้เย็น" : edit.store === "ตู้เย็น" ? STORES[0] : edit.store };
+    const next: Drug = { ...rest, warn: withWarning(edit.warn, edit.tag), name: edit.name.trim(), dose: dose > 0 ? dose : old.dose, store: edit.fridge ? "ตู้เย็น" : edit.store === "ตู้เย็น" ? STORES[0] : edit.store };
     setDrugs(drugs.map((x) => (x.id === edit.id ? next : x)));
     const changed = [isUseDrug(old) !== isUseDrug(next) ? (isUseDrug(next) ? "เปลี่ยนเป็นใช้เมื่อจำเป็น" : "เปลี่ยนเป็นกินตามมื้อ") : "", old.dose !== next.dose ? `ครั้งละ ${old.dose} → ${next.dose} ${next.unit}` : "", old.meals.join(",") !== next.meals.join(",") ? `มื้อ ${next.meals.join(", ") || "-"}` : "", old.hold !== next.hold ? (next.hold ? "งดยาชั่วคราว" : "ยกเลิกงดยา") : ""].filter(Boolean);
     toast(`แก้ไขยาแล้ว · ${next.name} · ${next.who}${changed.length ? ` · ${changed.join(" · ")}` : ""} · ซองที่จัดหลังจากนี้ใช้ข้อมูลใหม่`);
@@ -780,7 +789,7 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
     if (!f.bulk && !f.meals.length) return toast("กรุณาเลือกมื้อยาอย่างน้อย 1 มื้อ");
     setBusy(true);
     try {
-      const r = await postStock({ op: "issue", drugId: cd.id, qty, residentName: f.who, basket: { use: f.use, how: f.how, store: f.store, bulk: f.bulk, dose: Number(f.dose) || 1, timing: f.timing, meals: f.meals, days: f.days, warn: f.warn, fridge: f.fridge } });
+      const r = await postStock({ op: "issue", drugId: cd.id, qty, residentName: f.who, basket: { use: f.use, how: f.how, store: f.store, bulk: f.bulk, dose: Number(f.dose) || 1, timing: f.timing, meals: f.meals, days: f.days, warn: withWarning(f.warn, f.tag), fridge: f.fridge } });
       refreshData("pharmacy-drugs");
       setF({ ...blankForm(), who: f.who }); setOpen(false);
       toast(`เบิกจากคลังกลางเข้าตะกร้าแล้ว · ${cd.name} ${qty} ${cd.unit} · ${f.who} · คลังเหลือ ${r.left} ${r.unit}${r.priced ? " · ขึ้นค่ายารอเรียกเก็บที่การเงิน" : ""}`);
@@ -813,7 +822,7 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
     const stock = liquid ? size * bottles : Number(f.stock);
     if (!stock) return toast("กรุณากรอกจำนวนที่รับมา");
     const id = Date.now();
-    setDrugs([{ id, who: f.who, name: f.name.trim(), use: f.use, how: f.how, store: f.fridge ? "ตู้เย็น" : f.store, form: f.form, bulk: f.bulk, dose: Number(f.dose) || 1, timing: f.timing, meals: f.meals, days: f.days, warn: f.warn,
+    setDrugs([{ id, who: f.who, name: f.name.trim(), use: f.use, how: f.how, store: f.fridge ? "ตู้เย็น" : f.store, form: f.form, bulk: f.bulk, dose: Number(f.dose) || 1, timing: f.timing, meals: f.meals, days: f.days, warn: withWarning(f.warn, f.tag),
       stock, received: stock, unit: liquid ? "ml" : f.unit || "เม็ด", fridge: f.fridge, hold: f.hold, status: "ปกติ", ...(liquid ? { pack: size } : {}) }, ...drugs]);
     saveMedPhoto("label", id, f.photo, toast);
     setF({ ...blankForm(), who: f.who }); setOpen(false); toast(`เพิ่มยาแล้ว · ${f.name.trim()} · ${f.who} · ${f.bulk ? "ใช้เมื่อจำเป็น · เบิกที่เมนูเบิกยา" : "กินตามมื้อ · ขึ้นในรายการให้ยาของแต่ละมื้อ"}`);
@@ -854,7 +863,8 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
                     <div key={x.id} role="button" tabIndex={0} aria-label={`รายละเอียด ${x.name}`} onClick={() => setView(x)} onKeyDown={(e) => { if (e.key === "Enter") setView(x); }}
                       className={`flex items-center gap-2 border-t border-cream-200 px-3 py-2 ${low ? "bg-red-50/70" : x.hold ? "bg-cream-50 opacity-70" : ""}`}>
                       <span className="min-w-0 flex-1"><b className="block text-sm font-medium text-gold-900">{x.name}</b>
-                        <small className="block text-xs text-gold-500">{isUseDrug(x) ? `ใช้เมื่อจำเป็น${x.bulk ? " · ยาขวด / ยาทา" : ""}` : `${x.meals.join(" ")} · ครั้งละ ${x.dose} ${x.unit}`}{x.hold ? " · งดชั่วคราว" : ""}</small></span>
+                        <small className="block text-xs text-gold-500">{isUseDrug(x) ? `ใช้เมื่อจำเป็น${x.bulk ? " · ยาขวด / ยาทา" : ""}` : `${x.meals.join(" ")} · ครั้งละ ${x.dose} ${x.unit}`}{x.hold ? " · งดชั่วคราว" : ""}</small>
+                        <DrugWarning drug={x} /></span>
                       <span className="shrink-0 text-right text-xs leading-tight"><b className="block text-[13px] text-gold-900">{stockText(x)}</b><span className={low ? "font-semibold text-red-700" : "text-emerald-700"}>{low ? "ใกล้หมด" : dl !== null ? `พอ ${dl} วัน` : "คงเหลือ"}</span></span>
                       <button type="button" className={`${refillable ? "btn-primary" : "btn-soft"} !min-h-[30px] shrink-0 !px-2.5 !py-1 text-xs`}
                         onClick={(e) => { e.stopPropagation(); if (refillable) setRefill({ x, qty: "" }); else setEdit({ ...x, doseText: String(x.dose), tag: "" }); }}>{refillable ? "เติม" : "แก้ไข"}</button>
@@ -868,6 +878,7 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
         <div className="hidden sm:block"><DataTable
           columns={["ผู้สูงอายุ", "ชื่อยา", "วิธีทาน", "วิธีให้ยา / มื้อ", "คงเหลือ", "สถานะ"]}
           rows={shown.map((x) => [x.who, `${x.name} · [${x.src === CENTRAL ? CENTRAL : "ญาตินำมา"}]`, x.how || "-", isUseDrug(x) ? `ใช้เมื่อจำเป็น${x.bulk ? " · ยาขวด / ยาทา" : ""}` : `กินตามมื้อ · ${x.meals.join(", ")} · ครั้งละ ${x.dose} ${x.unit}`, stockText(x), x.hold ? "งดยาชั่วคราว" : x.status])}
+          render={(i, col, value) => col === 1 ? <>{value}<DrugWarning drug={shown[i]} /></> : undefined}
           onRow={(i) => setView(shown[i])} rowLabel="กดเพื่อดูรายละเอียดยา"
           // ปุ่มหลัก 1 ปุ่มต่อแถว: ยาคลังกลางที่ใกล้หมด = เติม · นอกนั้น = แก้ไข · ที่เหลืออยู่ในเมนู ⋯
           actions={[
@@ -927,8 +938,8 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
           <div>
             <p className="label">คำเตือน / ข้อควรระวังจากฉลากยา (ถ้ามี)</p>
             <div className="mb-2 flex flex-wrap gap-2">{f.warn.length ? f.warn.map((w) => <button type="button" key={w} onClick={() => toggle("warn", w)} className="rounded-full bg-red-50 px-3 py-1 text-xs text-red-700">{w} ×</button>) : <span className="text-sm text-gold-500">ยังไม่มีคำเตือน</span>}</div>
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (tag.trim() && !f.warn.includes(tag.trim())) setF({ ...f, warn: [...f.warn, tag.trim()] }); setTag(""); }}>
-              <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="พิมพ์คำเตือนใหม่แล้วกด Enter..." /><button className="btn-soft shrink-0">เพิ่ม</button>
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setF({ ...f, warn: withWarning(f.warn, f.tag), tag: "" }); }}>
+              <input value={f.tag} onChange={(e) => setF({ ...f, tag: e.target.value })} placeholder="พิมพ์คำเตือน กดเพิ่มเพื่อเขียนอีกข้อ" /><button className="btn-soft shrink-0">เพิ่ม</button>
             </form>
             <div className="mt-2 flex flex-wrap gap-2">{WARN_SUGGEST.filter((w) => !f.warn.includes(w)).map((w) => <button type="button" key={w} onClick={() => toggle("warn", w)} className="rounded-full border border-cream-300 px-3 py-1 text-xs text-gold-600">+ {w}</button>)}</div>
           </div>
@@ -997,9 +1008,10 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
           )}
           <div>
             <p className="label">คำเตือน / ข้อควรระวัง</p>
+            <p className="mb-2 text-sm text-gold-700">แสดงในรายการยาและหน้าให้ยา ข้อความนี้ไม่มีผลต่อขนาดยาหรือมื้อที่ตั้งไว้</p>
             <div className="mb-2 flex flex-wrap gap-2">{edit.warn.length ? edit.warn.map((w) => <button type="button" key={w} onClick={() => toggleEdit("warn", w)} className="rounded-full bg-red-50 px-3 py-1 text-xs text-red-700">{w} ×</button>) : <span className="text-sm text-gold-500">ไม่มีคำเตือน</span>}</div>
-            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const t = edit.tag.trim(); setEdit({ ...edit, tag: "", warn: t && !edit.warn.includes(t) ? [...edit.warn, t] : edit.warn }); }}>
-              <input value={edit.tag} onChange={(e) => setEdit({ ...edit, tag: e.target.value })} placeholder="พิมพ์คำเตือนใหม่แล้วกด Enter..." /><button className="btn-soft shrink-0">เพิ่ม</button>
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setEdit({ ...edit, tag: "", warn: withWarning(edit.warn, edit.tag) }); }}>
+              <input value={edit.tag} onChange={(e) => setEdit({ ...edit, tag: e.target.value })} placeholder="พิมพ์คำเตือน กดเพิ่มเพื่อเขียนอีกข้อ" /><button className="btn-soft shrink-0">เพิ่ม</button>
             </form>
           </div>
           <div className="flex flex-wrap gap-2">
