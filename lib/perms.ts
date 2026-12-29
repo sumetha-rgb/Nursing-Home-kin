@@ -6,7 +6,7 @@
 import type { ViewId } from "./nav";
 import type { Role } from "./roles";
 
-export type Perm = ViewId | "rooms.manage" | "rooms.move" | "contracts.delete" | "invoices.void" | "tasks.review" | "vitals.plan" | "notes.nurse" | "physio.record" | "physio.assign" | "app.staff" | "app.pharmacy" | "app.account";
+export type Perm = ViewId | "staff.approve" | "rooms.manage" | "rooms.move" | "contracts.delete" | "invoices.void" | "tasks.review" | "vitals.plan" | "notes.nurse" | "physio.record" | "physio.assign" | "app.staff" | "app.pharmacy" | "app.account";
 type Item = { id: Perm; label: string; hint?: string };
 
 export const PERM_GROUPS: { title: string; items: Item[] }[] = [
@@ -31,6 +31,7 @@ export const PERM_GROUPS: { title: string; items: Item[] }[] = [
     { id: "official-docs", label: "เอกสารและระเบียบ" }, { id: "tutorials", label: "วิดีโอสอนใช้งาน" }, { id: "audit", label: "บันทึกการใช้งานระบบ" },
   ] },
   { title: "สิทธิ์การทำงาน", items: [
+    { id: "staff.approve", label: "อนุมัติพนักงาน", hint: "อนุมัติผู้สมัครในสาขาตามตำแหน่งที่สมัคร ยกเว้นหัวหน้าพยาบาลและผู้ดูแลระบบ" },
     { id: "rooms.move", label: "จัดคนเข้าห้อง / ย้ายห้อง", hint: "ห้องเต็มย้ายเข้าไม่ได้" },
     { id: "rooms.manage", label: "สร้าง/แก้/ลบห้อง และกำหนดจำนวนผู้ป่วยต่อห้อง" },
     { id: "tasks.review", label: "ตรวจงาน ให้ดาว และตั้งงานประจำ" },
@@ -62,15 +63,15 @@ export const ROLE_PERMS: Record<Role, Perm[]> = {
   // ผู้จัดการสาขา: ทุกเมนูของสาขา ยกเว้นแอปบัญชี (บัญชีเป็นระดับบริษัท · ติ๊กให้รายคนได้)
   "Branch Admin": ALL_PERMS.filter((p) => p !== "app.account"),
   // หัวหน้าพยาบาล: งานดูแล + เสียงจากครอบครัว · KPI/รีวิวพนักงาน · ภาพรวมและรายงาน (เห็นเฉพาะตัวชี้วัดงานดูแล ไม่เห็นตัวเลขเงิน เพราะไม่มีสิทธิ์ billing)
-  "Head Nurse": [...CARE, "physio", "feedbacks", "kpi", "reviews", "dashboard", "rooms.move", "rooms.manage", "tasks.review", "vitals.plan", "notes.nurse", ...TOOLS, "app.staff", "app.pharmacy"],
+  "Head Nurse": [...CARE, "staff.approve", "physio", "feedbacks", "kpi", "reviews", "dashboard", "rooms.move", "rooms.manage", "tasks.review", "vitals.plan", "notes.nurse", ...TOOLS, "app.staff", "app.pharmacy"],
   // แคชเชียร์ = ฝ่ายขาย: ขายคอร์สกายภาพและจ่ายเคสให้นักกายภาพ (ร่วมกับผู้จัดการสาขา)
   Cashier: ["contracts", "billing", "rooms", "contracts.delete", "prices", "physio", "physio.assign"],
   // การเงิน/บัญชี: เห็นทุกสาขา ดูและส่งออกอย่างเดียว (lib/roles readOnlyRole)
   Finance: ["billing", "dashboard", "prices", "app.account"],
   // พยาบาล: KinApp ห้องยา ตั้งรอบวัดสัญญาณชีพรายคน และเขียนบันทึกพยาบาล (เอาออกรายคนได้)
   Nurse: ["app.staff", "app.pharmacy", "vitals.plan", "notes.nurse"],
-  // ผู้ช่วยพยาบาล: เหมือนพยาบาล (ให้ยาได้) แต่บันทึกพยาบาลดูได้อย่างเดียว · ติ๊ก เขียนบันทึกพยาบาล ให้รายคนได้
-  "Nurse Aide": ["app.staff", "app.pharmacy", "vitals.plan"],
+  // ผู้ช่วยพยาบาล: ให้ยาใน KinApp ได้ ไม่มีสิทธิ์เข้าห้องยาโดยเริ่มต้น
+  "Nurse Aide": ["app.staff", "vitals.plan"],
   Physio: ["app.staff", "physio.record"],
   // ผู้ช่วยนักกายภาพบำบัด: เหมือนนักกายภาพทุกอย่าง (บันทึกติดป้าย PT · 21 ธ.ค. 2569)
   "Physio Aide": ["app.staff", "physio.record"],
@@ -130,4 +131,4 @@ export const canWait = (u: { role: Role; perms?: string[] } | null | undefined) 
 export const NURSE_NOTE_KINDS = ["nurse", "problem"];
 /** เปิดระบบจัดการได้ = มีเมนูอย่างน้อย 1 เมนู */
 export const MENU_PERMS = PERM_GROUPS.slice(0, 3).flatMap((g) => g.items.map((i) => i.id));
-export const hasConsole = (u: { role: Role; perms?: string[] } | null | undefined) => MENU_PERMS.some((p) => can(u, p));
+export const hasConsole = (u: { role: Role; perms?: string[] } | null | undefined) => can(u, "staff.approve") || MENU_PERMS.some((p) => can(u, p));

@@ -7,9 +7,10 @@ import Login from "@/components/Login";
 import AppSwitcher from "@/components/AppSwitcher";
 import PasswordDialog from "@/components/PasswordDialog";
 import { useSession, SessionUser } from "@/lib/session";
-import { isTherapist, rehabOnly, ROLE_INFO, type Role } from "@/lib/roles";
+import { isTherapist, rehabOnly, ROLE_INFO } from "@/lib/roles";
 import { apptIso, upcomingAppts } from "@/lib/appointments";
 import CashierOnly from "@/components/CashierOnly";
+import StaffApprovals from "@/components/StaffApprovals";
 import { can, canNurseNote } from "@/lib/perms";
 import Icon from "@/components/Icon";
 import { Avatar, AvatarEdit } from "@/components/Avatar";
@@ -18,6 +19,7 @@ import { ResidentPicker } from "@/components/SearchSelect";
 import { AppProvider, useApp } from "@/lib/app";
 import { downloadCsv, SYNC_ERROR_EVENT, useCrud, useRecords } from "@/lib/store";
 import { useResidents } from "@/lib/care";
+import { HANDOVER_TYPES as TYPES } from "@/lib/clinic";
 import { isOpd, waitContract } from "@/lib/rooms";
 import { useAutoRefresh, usePoll } from "@/lib/autoRefresh";
 import { HEALTH } from "@/lib/mock";
@@ -65,7 +67,6 @@ const HANDOVER0 = [
   { id: 1, type: "เฝ้าระวังอาการ", who: "คุณมาลี ศรีสุข", text: "แขนขวาอ่อนแรงมากขึ้นเล็กน้อย ให้ตรวจซ้ำทุก 4 ชม.", by: "พยาบาล วิภา", at: "เมื่อวาน 19:10" },
   { id: 2, type: "ญาติฝากแจ้ง", who: "คุณสุดา วงศ์สวัสดิ์", text: "ลูกสาวจะมาเยี่ยมบ่ายนี้ ฝากเตรียมเสื้อผ้าชุดใหม่", by: "พนักงาน ลัดดา", at: "วันนี้ 06:40" },
 ];
-const TYPES = ["เฝ้าระวังอาการ", "คำสั่งแพทย์", "ญาติฝากแจ้ง", "งานค้าง/ทั่วไป"];
 
 type Tab = "tasks" | "meds" | "residents" | "roster" | "perf" | "ptoday" | "pweek" | "pcases";
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -218,33 +219,9 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   /** ชั่วโมงเริ่มกะเช้าของสาขา (ตั้งที่หน้าตารางเวร · ไม่ได้ตั้ง = 7) */
   const shStart = useShiftCfg(user.branch);
   const workDay = workDayOf(now, shStart);
-  const { rows: drows, ids: dids, update: updDaily, add: addDaily } = useCrud(`daily-${workDay}`, []);
+  const { rows: drows, ids: dids, update: updDaily, addMany: addDaily } = useCrud(`daily-${workDay}`, []);
   /** มอบหมายงานจากหน้ารายคน (หัวหน้าพยาบาล / มีสิทธิ์มอบหมายและตรวจงาน) · ใช้หน้าต่างเดียวกับระบบจัดการ ใส่ชื่อคนไข้ให้แล้ว */
   const canAssign = can(user, "tasks");
-  /** คนสมัครใหม่รออนุมัติ (หัวหน้าพยาบาล / ผู้มีสิทธิ์เมนูทีม) · อนุมัติตามตำแหน่งที่เลือกตอนสมัคร · หัวหน้าพยาบาลอนุมัติได้เฉพาะทีมพยาบาล (canApprove จาก server) */
-  const canApproveNurse = user.role === "Head Nurse" || can(user, "staff");
-  const [signups, setSignups] = useState<{ id: string; name: string; email: string | null; role: string; canApprove: boolean; days: number }[]>([]);
-  const [askApprove, setAskApprove] = useState<string | null>(null);
-  const [signupAll, setSignupAll] = useState(false);
-  /** พับการ์ดคนสมัคร (จำในเครื่องเป็นรายชื่อที่เห็นแล้ว · มีคนสมัครใหม่เพิ่ม = เปิดเองอีกครั้ง) */
-  const SU_HIDE = "kin-su-hidden";
-  const [suHidden, setSuHidden] = useState<string[]>([]);
-  useEffect(() => { try { setSuHidden(JSON.parse(localStorage.getItem(SU_HIDE) || "[]")); } catch { /* ไม่จำก็ได้ */ } }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const suFolded = signups.length > 0 && signups.every((p) => suHidden.includes(p.id));
-  const foldSignups = (fold: boolean) => { const v = fold ? signups.map((p) => p.id) : []; setSuHidden(v); try { localStorage.setItem(SU_HIDE, JSON.stringify(v)); } catch { /* ไม่จำก็ได้ */ } };
-  const [approving, setApproving] = useState(false);
-  const loadSignups = () => { if (canApproveNurse) fetch("/api/users?op=signups", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setSignups(d.items ?? [])).catch(() => {}); };
-  const roleTh = (r: string) => ROLE_INFO[r as Role]?.th ?? r;
-  const approveNurse = async (p: { id: string; name: string; role: string }) => {
-    setApproving(true);
-    try {
-      const r = await fetch("/api/users", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "approve_nurse", id: p.id }) });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) { toast(d.error || "อนุมัติไม่สำเร็จ"); setAskApprove(null); loadSignups(); return; }
-      toast(`อนุมัติ ${p.name} เป็น${roleTh(p.role)}แล้ว · เข้าสู่ระบบได้ทันที`);
-      setAskApprove(null); loadSignups();
-    } finally { setApproving(false); }
-  };
   const { rows: masterRows } = useCrud("master", MASTER_TASKS);
   const [assignFor, setAssignFor] = useState<{ name: string; room: string } | null>(null);
   /** มอบหมายงานจากหน้างานวันนี้: เลือกห้อง/หลายคนพร้อมกัน (ไม่ล็อกคนไข้) */
@@ -341,6 +318,13 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
 
   const close = () => { setModal(null); setPhoto(""); setNote(""); setShareFam(true); setCur(null); setProxyFor(null); setProxyReason(PROXY_REASONS[0]); };
   const open = (m: NonNullable<typeof modal>, i: string | number | null = null) => { setCur(i); setPhoto(""); setNote(""); setModal(m); };
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("open") !== "handover") return;
+    setModal("handover");
+    url.searchParams.delete("open");
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
   // งานของฉัน = งานที่ระบุชื่อฉัน หรืองานที่ไม่ระบุคนในกะที่ฉันเข้าเวร (จากตารางเวร)
   // ดึงเวรใหม่เป็นระยะ (พร้อม feed) และเมื่อกลับมาที่แอป · เปลี่ยนเวร 07:00/19:00 ระหว่างเปิดแอปค้างไว้ก็ถูกต้อง
   type ShiftRef = { date: string; shift: string } | null;
@@ -491,9 +475,6 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
   const loadIntake = () => { if (physio) return; fetchIntake().then(setIntake).catch(() => {}); };
   useEffect(() => { loadIntake(); window.addEventListener(INTAKE_EVENT, loadIntake); return () => window.removeEventListener(INTAKE_EVENT, loadIntake); }, []);
   useAutoRefresh(loadIntake);
-  useAutoRefresh(loadSignups, 60_000);
-  useEffect(() => { const f = () => loadSignups(); window.addEventListener("focus", f); return () => window.removeEventListener("focus", f); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { loadSignups(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // นักบำบัด: ไม่เห็นงานของพยาบาล (ถึงรอบวัด · ยาค้าง · รอแรกรับ) · เห็นเฉพาะงานกายภาพและงานส่วนกลางที่มอบหมายให้
   const needBy: Record<string, ReturnType<typeof needOf>> = physio ? {} : Object.fromEntries(vdue.map((r) => [r.name, needOf(r)]).filter(([, n]) => (n as unknown[]).length));
   const dueCount = Object.keys(needBy).length, overCount = Object.values(needBy).filter((n) => n.some((x) => x.due.cls === "over")).length;
@@ -751,33 +732,7 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
               <Icon name="plus" /><span><b>มอบหมายงาน</b><small>สั่งงานให้คนไข้หลายคน หรือทั้งห้อง พร้อมกัน</small></span><Icon name="chevron" className="-rotate-90" />
             </button>}
 
-            {/* สมัครใหม่รออนุมัติ: อนุมัติตามตำแหน่งที่สมัครได้ทันที (หัวหน้าพยาบาล = ทีมพยาบาล · ตำแหน่งอื่น / ไม่อนุมัติ = ผู้จัดการสาขาในระบบจัดการ) */}
-            {canApproveNurse && signups.length > 0 && <section className="kn-su" aria-label="คนสมัครเข้าทีม รออนุมัติ">
-              <button type="button" className="kn-su-h" aria-expanded={!suFolded} onClick={() => foldSignups(!suFolded)}>
-                <span className="kn-su-ic" aria-hidden><Icon name="id" className="h-[18px] w-[18px]" /></span>
-                <span className="kn-su-ht"><b>คนสมัครเข้าทีม <span className="kn-su-n">{signups.length}</span></b><small>{suFolded ? "พับไว้ · กดเพื่อดูและอนุมัติ" : "รออนุมัติ · ตามตำแหน่งที่เลือกตอนสมัคร"}</small></span>
-                <span className="kn-su-fold">{suFolded ? "แสดง" : "ซ่อน"}<Icon name="chevron" className={`h-4 w-4 ${suFolded ? "" : "rotate-180"}`} /></span>
-              </button>
-              {!suFolded && <>
-              {(signupAll ? signups : signups.slice(0, 3)).map((p) => { const ask = askApprove === p.id; const ini = p.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join(""); return (
-                <div key={p.id} className={`kn-su-row ${ask ? "is-ask" : ""}`}>
-                  <div className="kn-su-p">
-                    <span className="kn-su-av" aria-hidden>{ini}</span>
-                    <span className="kn-su-who"><b>{p.name}</b><small>{p.days ? `สมัครเมื่อ ${p.days} วันก่อน` : "สมัครวันนี้"}{p.days >= 2 && <em> · รอนาน</em>}</small><small className="kn-su-mail">{roleTh(p.role)} · {p.email ?? "-"}</small></span>
-                    {!ask && (p.canApprove ? <button type="button" className="kn-su-ok" onClick={() => setAskApprove(p.id)}>อนุมัติ</button> : <small className="flex-none text-xs font-semibold text-amber-800">รอผู้จัดการสาขา</small>)}
-                  </div>
-                  {ask && <div className="kn-su-ask">
-                    <p>เข้าทีมเป็น <span className="kn-su-role"><Icon name="check" className="h-3.5 w-3.5" />{roleTh(p.role)}</span> {user.branch.startsWith("สาขา") ? user.branch : `สาขา${user.branch}`}</p>
-                    <div className="kn-su-btns">
-                      <button type="button" className="kn-su-no" disabled={approving} onClick={() => setAskApprove(null)}>ยกเลิก</button>
-                      <button type="button" className="kn-su-yes" disabled={approving} onClick={() => approveNurse(p)}>{approving ? "กำลังอนุมัติ…" : "ยืนยันอนุมัติ"}</button>
-                    </div>
-                  </div>}
-                </div>); })}
-              {signups.length > 3 && <button type="button" className="kn-su-more" onClick={() => setSignupAll(!signupAll)}>{signupAll ? "ย่อ" : `ดูอีก ${signups.length - 3} คน`}</button>}
-              <p className="kn-su-note">ไม่อนุมัติ เปลี่ยนตำแหน่ง หรือตำแหน่งนอกทีมพยาบาล · ผู้จัดการสาขาทำในระบบจัดการ</p>
-              </>}
-            </section>}
+            {(can(user, "staff.approve") || can(user, "staff")) && <StaffApprovals user={user} />}
 
             <p className="kn-h"><span>ต้องทำตอนนี้{urgentN ? ` · ${urgentN} เรื่อง` : ""}</span></p>
             {urgentN === 0 && <p className="kn-clear"><Icon name="check" className="h-4 w-4" />ไม่มีเรื่องด่วนตอนนี้</p>}
@@ -1280,10 +1235,10 @@ function App({ user, onLogout }: { user: SessionUser; onLogout: () => void }) {
         date={workDay} dateText="วันนี้" people={assignFor ? [assignFor] : RESIDENTS.map((r) => ({ name: r.name, room: String(r.room ?? "-") }))} cfg={shStart}
         popular={[...drows.reduce((m, r) => m.set(r[1], (m.get(r[1]) ?? 0) + 1), new Map<string, number>()).entries()].sort((a, b) => b[1] - a[1]).map(([k]) => k)}
         master={effectiveTasks(masterRows.map((r) => ({ r })), user.branch).map((x) => x.r)}
-        onCreate={(p: AssignPlan) => {
-          // งานเดียวกัน กะเดียวกัน เวลาเดียวกัน มีอยู่แล้ว = ข้าม
-          if (drows.some((r) => r[0] === p.who && r[1] === p.name && r[4] === p.sh && String(r[3] ?? "").slice(0, 5) === p.s)) return false;
-          addDaily([p.who, p.name, p.owner || "-", p.s, p.sh, "รอทำ", p.ins || "-", "-", "-", "-", "-", "", p.e]); return true;
+        onCreate={(plans: AssignPlan[]) => {
+          const fresh = plans.filter(p => !drows.some(r => r[0] === p.who && r[1] === p.name && r[4] === p.sh && String(r[3] ?? "").slice(0, 5) === p.s));
+          if (fresh.length) addDaily(fresh.map(p => [p.who, p.name, p.owner || "-", p.s, p.sh, "รอทำ", p.ins || "-", "-", "-", "-", "-", "", p.e]));
+          return fresh.length;
         }}
         onRoutines={async (items: RoutineItem[]) => {
           const r = await fetch("/api/care", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "routines_add", items, skipDate: workDay }) });

@@ -1,8 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "@/lib/app";
 import { useSession } from "@/lib/session";
-import { dueAll, DueCls, fetchVitalDue, presetLabel, saveVitalPlan, thShort, VITAL_DUE_EVENT, VITAL_PRESETS, VitalDueRow, VitalKey, PresetKey } from "@/lib/vitalPlan";
+import { notifyVitalDue, dueAll, DueCls, fetchVitalDue, presetLabel, saveVitalPlan, thShort, VITAL_DUE_EVENT, VITAL_PRESETS, VitalDueRow, VitalKey, PresetKey } from "@/lib/vitalPlan";
 
 /** ป้ายสถานะรอบการวัด (ใช้ร่วมกับฟอร์มสัญญาณชีพและ KinApp) */
 export const DUE_TONE: Record<DueCls, string> = {
@@ -21,25 +21,34 @@ export function DueBadge({ cls, text }: { cls: DueCls; text: string }) {
  *  ตั้งครั้งแรกได้ในแบบประเมินแรกรับ (components/care/Clinical) · ยังไม่มีใครตั้ง = แถบให้ยืนยันค่าเริ่มต้น
  *  ระบบนับจากครั้งล่าสุดที่บันทึกจริง → ฟอร์มสัญญาณชีพขึ้นป้ายถึงรอบ และ KinApp มีรายการถึงรอบวัด
  */
-export default function VitalPlanCard({ residentId }: { residentId: string }) {
+export default function VitalPlanCard({ residentId, children }: { residentId: string; children?: (row: VitalDueRow, busy: boolean) => React.ReactNode }) {
   const { toast } = useApp();
   const { user } = useSession();
   const [row, setRow] = useState<VitalDueRow | null>(null);
   const [canEdit, setCanEdit] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<VitalKey | null>(null);
+  const revision = useRef(0);
   const load = useCallback(() => {
-    fetchVitalDue({ id: residentId }).then((d) => { setRow(d.items[0] ?? null); setCanEdit(d.canEdit); setErr(d.items[0] ? "" : "ไม่พบผู้รับบริการคนนี้ อาจย้ายออกแล้ว"); }).catch((e) => setErr((e as Error).message));
+    const request = ++revision.current;
+    fetchVitalDue({ id: residentId }).then((d) => {
+      if (request !== revision.current) return;
+      setRow(d.items[0] ?? null); setCanEdit(d.canEdit);
+      setErr(d.items[0] ? "" : "ไม่พบผู้รับบริการคนนี้ อาจย้ายออกแล้ว");
+    }).catch((e) => { if (request === revision.current) setErr((e as Error).message); });
   }, [residentId]);
   useEffect(() => { load(); window.addEventListener(VITAL_DUE_EVENT, load); return () => window.removeEventListener(VITAL_DUE_EVENT, load); }, [load]);
 
   const pick = async (k: VitalKey, p: PresetKey) => {
     if (!row || row.plan[k] === p) return;
-    const prev = row;
     const next = { ...row, plan: { ...row.plan, [k]: p }, custom: true };
-    setRow(next); setBusy(k);
-    try { await saveVitalPlan(row.id, next.plan); toast(`ตั้งรอบแล้ว · ${VITAL_LABEL[k]}: ${presetLabel(p)}`); }
-    catch (e) { setRow(prev); toast((e as Error).message); }
+    setBusy(k);
+    try {
+      await saveVitalPlan(row.id, next.plan);
+      revision.current++;
+      setRow({ ...next, by: user?.name ?? row.by });
+      notifyVitalDue(); toast(`ตั้งรอบแล้ว · ${VITAL_LABEL[k]}: ${presetLabel(p)}`);
+    } catch (e) { toast((e as Error).message); }
     finally { setBusy(null); }
   };
 
@@ -47,16 +56,23 @@ export default function VitalPlanCard({ residentId }: { residentId: string }) {
   const confirmDefault = async () => {
     if (!row) return;
     setConfirming(true);
-    try { await saveVitalPlan(row.id, row.plan); setRow({ ...row, custom: true, by: user?.name ?? row.by }); toast("ยืนยันรอบการวัดแล้ว"); }
+    try {
+      await saveVitalPlan(row.id, row.plan);
+      revision.current++;
+      setRow({ ...row, custom: true, by: user?.name ?? row.by });
+      notifyVitalDue(); toast("ยืนยันรอบการวัดแล้ว");
+    }
     catch (e) { toast((e as Error).message); }
     finally { setConfirming(false); }
   };
 
-  if (err) return <p className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-600">{err}</p>;
+  const warning = err && <p role="alert" className="rounded-xl bg-cream-50 px-4 py-3 text-sm text-gold-600">{err} <button type="button" className="btn-soft" onClick={load}>ลองใหม่</button></p>;
+  if (err && !row) return warning;
   if (!row) return <p className="py-4 text-center text-sm text-gold-500">กำลังโหลดรอบการวัด…</p>;
   const items = dueAll(row);
   return (
-    <section className="profile-box">
+    <><section className="profile-box">
+      {warning}
       <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
         <h4 className="!mb-0">รอบการวัด</h4>
         <span className="text-xs text-gold-500">{row.custom ? `ตั้งโดย ${row.by ?? "-"}` : "ใช้ค่าเริ่มต้น"} · นับจากครั้งล่าสุดที่บันทึกจริง</span>
@@ -64,7 +80,7 @@ export default function VitalPlanCard({ residentId }: { residentId: string }) {
       {/* ยังไม่มีใครตั้งรอบ: ยืนยันค่าเริ่มต้นได้ในปุ่มเดียว (บันทึกเป็นรอบของคนนี้ พร้อมชื่อคนยืนยัน) */}
       {canEdit && !row.custom && <div className="my-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 ring-1 ring-amber-200">
         <span>ยังไม่มีใครตั้งรอบให้คนนี้ · ตรวจรอบด้านล่างแล้วกดยืนยัน หรือกดเลือกรอบใหม่</span>
-        <button type="button" className="btn-primary !px-3 !py-1 text-xs" disabled={confirming} onClick={confirmDefault}>{confirming ? "กำลังบันทึก…" : "ใช้รอบนี้"}</button>
+        <button type="button" className="btn-primary !px-3 !py-1 text-xs" disabled={confirming || !!busy} onClick={confirmDefault}>{confirming ? "กำลังบันทึก…" : "ใช้รอบนี้"}</button>
       </div>}
       {!canEdit && <p className="mb-1 text-xs text-gold-500">บัญชีนี้ดูรอบได้อย่างเดียว (ขอสิทธิ์ ตั้งรอบวัดสัญญาณชีพรายคน จากหัวหน้าพยาบาล) · บันทึกสัญญาณชีพแล้วระบบนับรอบใหม่ให้เอง</p>}
       <ul className="divide-y divide-cream-200">
@@ -74,7 +90,7 @@ export default function VitalPlanCard({ residentId }: { residentId: string }) {
             {canEdit ? (
               <div className="flex flex-wrap gap-1.5" role="group" aria-label={`รอบการวัด ${it.label}`}>
                 {VITAL_PRESETS.map((p) => (
-                  <button key={p.k} type="button" aria-pressed={it.preset === p.k} disabled={busy === it.k} onClick={() => pick(it.k, p.k)}
+                  <button key={p.k} type="button" aria-pressed={it.preset === p.k} disabled={!!busy || confirming} onClick={() => pick(it.k, p.k)}
                     className={`rounded-full border px-2.5 py-1 text-xs transition ${it.preset === p.k ? "border-gold-700 bg-gold-700 font-medium text-white" : "border-cream-300 bg-white text-gold-700 hover:border-gold-300"}`}>{p.label}</button>
                 ))}
               </div>
@@ -87,6 +103,7 @@ export default function VitalPlanCard({ residentId }: { residentId: string }) {
         ))}
       </ul>
     </section>
+    {children?.(row, !!busy || confirming)}</>
   );
 }
 const VITAL_LABEL: Record<VitalKey, string> = { vs: "สัญญาณชีพ", o2: "ออกซิเจนในเลือด", dtx: "น้ำตาลในเลือด (DTX)", wt: "น้ำหนัก", ht: "ส่วนสูง" };

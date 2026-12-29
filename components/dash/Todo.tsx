@@ -147,7 +147,7 @@ export function buildTodos(d: HomeData, user: SessionUser | null | undefined): T
     const s = d.signups, oldest = s.reduce((m, x) => Math.max(m, x.days), 0);
     c.push({ key: "signup", short: "สมัครใหม่รออนุมัติ", title: "สมัครใหม่รออนุมัติ", n: s.length, unit: "คน", warn: true,
       brief: s.length ? `${namesOf(s.map((x) => x.name))}${oldest >= 2 ? ` · รอนานสุด ${oldest} วัน` : ""}` : undefined, hot: oldest >= 2,
-      detail: s.length ? `${s.slice(0, 3).map((x) => `${x.name} (สาขา${x.branch})`).join(", ")}${s.length > 3 ? ` และอีก ${s.length - 3} คน` : ""} · ตรวจว่าเป็นพนักงานจริง แล้วกดอนุมัติพร้อมเลือกตำแหน่ง` : "ไม่มีคนสมัครรออนุมัติ",
+      detail: s.length ? `${s.slice(0, 3).map((x) => `${x.name} (สาขา${x.branch})`).join(", ")}${s.length > 3 ? ` และอีก ${s.length - 3} คน` : ""} · ตรวจชื่อและตำแหน่งที่สมัครก่อนยืนยันอนุมัติ` : "ไม่มีคนสมัครรออนุมัติ",
       cta: "ไปอนุมัติ", view: "staff", open: () => wantStaffFilter("รออนุมัติ") });
   }
   if (d.noRoom) { const nr = d.noRoom.map((x) => x.name); c.push({ key: "room", short: "รอจัดห้อง", title: "ผู้รับบริการที่ยังไม่มีห้อง", brief: namesOf(nr), n: nr.length, unit: "คน", detail: nr.length ? `${namesOf(nr, 4)} · จัดห้องและเตียงให้ (คนที่จองห้องไว้แล้วอยู่ในเรื่องรอชำระมัดจำ)` : "ทุกคนมีห้องแล้ว", cta: "ไปที่ห้องพักและเตียง", view: "rooms" }); }

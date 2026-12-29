@@ -55,7 +55,7 @@ const TH_DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const isoToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
-function calendarDate(iso: string) {
+export function calendarDate(iso: string) {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return m ? `${m[3]}/${m[2]}/${Number(m[1]) + 543}` : "";
 }

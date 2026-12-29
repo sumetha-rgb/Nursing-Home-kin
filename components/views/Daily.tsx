@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import { MASTER_TASKS } from "@/lib/mock";
 import { refreshData, SYNC_ERROR_EVENT, useCrud } from "@/lib/store";
+import PickList from "../PickList";
 import TurningBoard from "../care/TurningBoard";
 import { useSession } from "@/lib/session";
 import { can } from "@/lib/perms";
@@ -85,7 +86,7 @@ export function DailyTasks() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
   // งานแยกตามวันที่ · วันที่ยังไม่มีงานจะว่าง (ไม่ใส่ข้อมูลตัวอย่างให้เอง) สร้างจากคลังงานหรือคัดลอกจากวันก่อน
-  const { rows, ids, add, update, remove } = useCrud(`daily-${date}`, []);
+  const { rows, ids, add, addMany, update, remove } = useCrud(`daily-${date}`, []);
   const { rows: master } = useCrud("master", MASTER_TASKS);
   const { residents } = useResidents();
   const { toast, confirm } = useApp();
@@ -147,7 +148,15 @@ export function DailyTasks() {
     return d.getTime();
   };
   const phase = (r: string[]): Phase => (r[5] === "ตรวจแล้ว" ? "done" : r[5] === "เสร็จแล้ว" ? "review" : (deadline(r) ?? Infinity) < now ? "late" : "todo");
-  const base = rows.map((r, k) => ({ r, k })).filter(({ r }) => (shift === "ทั้งหมด" || r[4] === shift) && (kind === "ทั้งหมด" || kindOf(r) === kind));
+  const [person, setPerson] = useState("");
+  const [nurse, setNurse] = useState("");
+  useEffect(() => { setPerson(""); setNurse(""); }, [date]);
+  const unique = (values: string[]) => [...new Set(values.filter(v => v && v !== "-"))].sort((a,b) => a.localeCompare(b,"th"));
+  const patients = unique(rows.map(r => r[0]));
+  const nurses = unique(rows.flatMap(r => [r[2], r[10]]));
+  const filteredPeople = rows.map((r,k) => ({ r,k })).filter(({r}) =>
+    (!person || r[0] === person) && (!nurse || r[2] === nurse || r[10] === nurse));
+  const base = filteredPeople.filter(({ r }) => (shift === "ทั้งหมด" || r[4] === shift) && (kind === "ทั้งหมด" || kindOf(r) === kind));
   const statCount = (k: Phase | "") => base.filter(({ r }) => !k || phase(r) === k).length;
   const isProxy = (r: string[]) => String(r[9] ?? "").startsWith("ทำแทน");
   const proxyLabel = (r: string[]) => String(r[9] ?? "").split(" · ").slice(0, 2).join(" · ");
@@ -155,7 +164,7 @@ export function DailyTasks() {
   const shown = base.filter(({ r }) => (!stat || phase(r) === stat) && (!proxyOnly || isProxy(r)))
     // มอบหมายล่าสุดอยู่บนสุด (งานที่ยังไม่บันทึกขึ้นระบบ = เพิ่งมอบหมาย) · มอบหมายพร้อมกันเรียงตามเวลางาน
     .sort((a, b) => stamp(b.r).localeCompare(stamp(a.r)) || String(a.r[3]).localeCompare(String(b.r[3])));
-  const count = (s: string) => rows.filter((r) => s === "ทั้งหมด" || r[4] === s).length;
+  const count = (s: string) => filteredPeople.filter(({r}) => s === "ทั้งหมด" || r[4] === s).length;
   const cur = i !== null ? rows[i] : null;
   // รูปหลักฐานโหลดแยกตอนเปิดตรวจงาน (ไม่รวมในรายการงานเพื่อให้หน้าโหลดเร็ว)
   const [shot, setShot] = useState<{ photo: string | null; at: string | null; share?: boolean; stars?: number | null; note?: string | null } | null>(null);
@@ -172,7 +181,11 @@ export function DailyTasks() {
   /** มีงานนี้อยู่แล้ว (ผู้รับบริการ + งาน + กะ · ระบุเวลา = ต้องตรงเวลาเริ่มด้วย งานเดียวกันหลายเวลาในกะเดียวได้) */
   const exists = (who: string, task: string, sh: string, time?: string) => rows.some((r) => r[0] === who && r[1] === task && r[4] === sh && (!time || String(r[3] ?? "").slice(0, 5) === time));
   /** มอบหมายงาน (หน้าต่างแบบใหม่ AssignDialog) · คืน false = มีงานนี้เวลานี้อยู่แล้ว */
-  const createTask = (p: AssignPlan) => { if (exists(p.who, p.name, p.sh, p.s)) return false; add(blankRow(p.who, p.name, p.s, p.sh, p.ins, p.owner || "-", p.e)); return true; };
+  const createTask = (plans: AssignPlan[]) => {
+    const fresh = plans.filter(p => !exists(p.who, p.name, p.sh, p.s));
+    if (fresh.length) addMany(fresh.map(p => blankRow(p.who, p.name, p.s, p.sh, p.ins, p.owner || "-", p.e)));
+    return fresh.length;
+  };
   const addRoutines = async (items: RoutineItem[]) => {
     // skipDate: วันนี้หน้าจอมอบหมายให้แล้ว · วันอื่นที่ระบบสร้างงานไปแล้ว (ถึง 14 วันข้างหน้า) server ใส่งานประจำใหม่ให้เอง
     const r = await fetch("/api/care", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "routines_add", items, skipDate: date }) });
@@ -256,6 +269,13 @@ export function DailyTasks() {
 
       <Section>
         {/* ตัวกรองแถวเดียว: สถานะ (พร้อมจำนวน) · กะ · ค้นหา */}
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <PickList className="min-w-0 flex-1 basis-56" title="ผู้รับบริการ" aria-label="กรองผู้รับบริการ" value={person} onChange={setPerson}
+            options={[{value:"", title:"ผู้รับบริการทุกคน"}, ...patients.map(v => ({value:v,title:v}))]} />
+          <PickList className="min-w-0 flex-1 basis-56" title="พยาบาล / ผู้ทำงาน" aria-label="กรองพยาบาล" value={nurse} onChange={setNurse}
+            options={[{value:"", title:"พยาบาล / ผู้ทำงานทุกคน"}, ...nurses.map(v => ({value:v,title:v}))]} />
+          {(person || nurse) && <button type="button" className="btn-soft" onClick={() => { setPerson(""); setNurse(""); }}>ล้างตัวกรองคน</button>}
+        </div>
         <div className="tl-filter">
           <div className="stat-filter" role="radiogroup" aria-label="กรองตามสถานะ">
             {STAT_FILTERS.map((f) => (
@@ -295,7 +315,7 @@ export function DailyTasks() {
                         <button type="button" className="tl-main" onClick={() => openTask(k)}>
                           <time>{timeText(r)}</time>
                           <span className="tl-t"><b>{r[1]}{routine(r) && <span title="งานประจำ"><Icon name="refresh" className="ml-1.5 inline h-3 w-3 text-gold-400" /></span>}</b>
-                            <small>{r[0]} · {owner(r)}{isProxy(r) && <span className="proxy-badge ml-1.5" title={proxyLabel(r)}>ทำแทน</span>}</small>
+                            <small>{r[0]} · {r[10] && r[10] !== "-" && r[2] && r[2] !== "-" && r[2] !== r[10] && "มอบหมาย " + r[2] + " · "}{owner(r)}{isProxy(r) && <span className="proxy-badge ml-1.5" title={proxyLabel(r)}>ทำแทน</span>}</small>
                             {nd && p !== "done" && p !== "review" && <small className={`tl-nudge ${nd.reply ? "is-bad" : ""}`}>{nd.reply ? `ทำไม่ได้: ${nd.reply} · ${nd.replyBy} ${nd.replyAt}` : `ตามแล้ว ${nd.at}${nd.seenAt ? ` · ${nd.seenBy} เปิดดู ${nd.seenAt}` : " · ยังไม่เปิดดู"}`}</small>}
                           </span>
                           <em className={`tl-st is-${p}`}>{p === "late" ? lateText(r) : PHASE_TEXT[p]}</em>

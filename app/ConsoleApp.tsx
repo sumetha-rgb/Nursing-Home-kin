@@ -10,6 +10,7 @@ import { useSession } from "@/lib/session";
 import { can, canWait, hasConsole, residentsLite } from "@/lib/perms";
 import CashierOnly from "@/components/CashierOnly";
 import { Skeleton } from "@/components/ui";
+import StaffApprovals from "@/components/StaffApprovals";
 import { wantStaffFilter } from "@/lib/staffIntent";
 import { EXPORT_SOURCES, NAV, ViewId } from "@/lib/nav";
 import { canSalesTax, canSettings } from "@/lib/settingsAccess";
@@ -95,7 +96,7 @@ const VIEWS: Record<ViewId, ComponentType> = {
 };
 
 const viewsOf = (user: NonNullable<ReturnType<typeof useSession>["user"]>): ViewId[] =>
-  NAV.flatMap((n) => (n.kind === "view" && (n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : n.id === "wait_contracts" ? canWait(user) : n.id === "residents" ? can(user, "residents") || residentsLite(user) : can(user, n.id)) ? [n.id] : []));
+  NAV.flatMap((n) => (n.kind === "view" && (n.id === "staff" ? can(user, "staff") || can(user, "staff.approve") : n.id === "exports" ? EXPORT_SOURCES.some((p) => can(user, p)) : n.id === "settings" ? canSettings(user) : n.id === "sales_tax" || n.id === "revenue" || n.id === "deposits" ? canSalesTax(user) : n.id === "wait_contracts" ? canWait(user) : n.id === "residents" ? can(user, "residents") || residentsLite(user) : can(user, n.id)) ? [n.id] : []));
 
 function Splash() {
   return <main><Skeleton page /></main>;
@@ -134,7 +135,7 @@ export default function Home() {
   return (
     <AppProvider go={go}>
       <Shell view={shown} views={views} onView={go} user={user} onLogout={logout} onChangePassword={() => setPw(true)}>
-        <View />
+        {shown === "staff" && !can(user, "staff") ? <StaffApprovals user={user} standalone /> : <View />}
       </Shell>
       <PasswordDialog open={pw} onClose={() => setPw(false)} />
       <CsvCompanyAsk />

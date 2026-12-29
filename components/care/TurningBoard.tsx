@@ -25,11 +25,20 @@ export default function TurningBoard({ rows, phase, routineTasks, isToday, canSe
   /** เวลาเริ่มกะเช้าของแต่ละสาขา (งานพลิกตัวแต่ละเวลาอยู่กะไหน) */
   const starts = useShiftCfgs();
   const [risk, setRisk] = useState<TurnRisk[] | null>(null);
+  const [hideUnset, setHideUnset] = useState(false);
+  useEffect(() => { try { setHideUnset(localStorage.getItem("kin-hide-unset-turns") === "1"); } catch {} }, []);
   const [busy, setBusy] = useState("");
   const load = useCallback(() => { fetch("/api/care?op=turning_risk", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setRisk(d.items ?? [])).catch(() => setRisk([])); }, []);
   useEffect(load, [load]);
   if (!risk?.length) return null;
   const hasRoutine = (who: string) => routineTasks.some((t) => t.resident_name === who && t.task_name.startsWith("พลิกตัว "));
+  const configured = (p: TurnRisk) => hasRoutine(p.name) || rows.some(r => r[0] === p.name && r[1].startsWith("พลิกตัว "));
+  const visible = hideUnset ? risk.filter(configured) : risk;
+  const toggle = <button type="button" className="btn-soft" onClick={() => {
+    setHideUnset(!hideUnset);
+    try { localStorage.setItem("kin-hide-unset-turns", hideUnset ? "0" : "1"); } catch {}
+  }}>{hideUnset ? "แสดงตารางพลิกตัวที่ยังไม่ตั้ง" : "ซ่อนรายการที่ยังไม่ตั้ง"}</button>;
+  if (!visible.length) return <div className="mb-3">{toggle}</div>;
   const nowH = new Date().getHours();
   const curSlot = TURN_HOURS[Math.floor(nowH / 2)];
   const setup = (p: TurnRisk) => confirm({
@@ -47,9 +56,9 @@ export default function TurningBoard({ rows, phase, routineTasks, isToday, canSe
     },
   });
   return (
-    <Section title="ตารางพลิกตัวทุก 2 ชั่วโมง" sub="คนที่เสี่ยงแผลกดทับ (ติดเตียง หรือ Braden ต่ำกว่า 13 จากแบบประเมินเดิม) · เขียว = ทำแล้ว · แดง = เลยเวลา ยังไม่ได้ทำ · กรอบทอง = รอบตอนนี้">
+    <Section actions={risk.some(p => !configured(p)) ? toggle : undefined} title="ตารางพลิกตัวทุก 2 ชั่วโมง" sub="คนที่เสี่ยงแผลกดทับ (ติดเตียง หรือ Braden ต่ำกว่า 13 จากแบบประเมินเดิม) · เขียว = ทำแล้ว · แดง = เลยเวลา ยังไม่ได้ทำ · กรอบทอง = รอบตอนนี้">
       <ul className="turn-list">
-        {risk.map((p) => {
+        {visible.map((p) => {
           const mine = rows.filter((r) => r[0] === p.name && r[1].startsWith("พลิกตัว "));
           const set = hasRoutine(p.name);
           return (

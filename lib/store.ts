@@ -263,6 +263,19 @@ function useEntry<T>(key: string, initial: () => Item<T>[]) {
 }
 
 /** ตารางแบบแถวข้อความ (string[][]) ใช้กับหน้าระบบจัดการ */
+/** เพิ่มงานครั้งเดียวของวันที่ไม่ได้เปิดอยู่ ผ่านคิวเดียวกับการมอบหมายในหน้ารายวัน */
+export async function addDatedTasks(date: string, rows: string[][]) {
+  const key = "daily-" + date;
+  const current = await call(key);
+  const existing = current.items.map(item => item.data as string[]);
+  const fresh = rows.filter(row => !existing.some(r => r[0] === row[0] && r[1] === row[1] && r[4] === row[4] && r[3]?.slice(0,5) === row[3]));
+  if (fresh.length) {
+    const result = await sync(key, { op: "upsert", items: fresh.map(data => ({id:newId(),data})) });
+    if (!result.ok) throw new Error(result.error);
+  }
+  return fresh.length;
+}
+
 export function useCrud(key: string, initial: string[][]) {
   const { items, loaded, error } = useEntry<string[]>(key, () => initial.map((data) => ({ id: newId(), data })));
   const rows = items.map((x) => x.data);

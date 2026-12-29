@@ -1,3 +1,9 @@
+export const HANDOVER_TYPES = ["เฝ้าระวังอาการ", "คำสั่งแพทย์", "ญาติฝากแจ้ง", "งานค้าง/ทั่วไป"];
+export type Procedure = {
+  id: string; name: string; at: string; author: string;
+  data: { qty: number; price: number; unit: string; code: string };
+};
+
 /** งานพยาบาลและกายภาพ: แบบฟอร์มประเมินแรกรับ ชนิดบันทึก และตัวช่วยเรียก /api/clinic (ใช้ได้ทั้งหน้าเว็บและ server) */
 
 /** aide = บันทึกผู้ช่วยพยาบาล (โน้ตรายเวร แบบเดียวกับ Nurse Note · title = เวร) */

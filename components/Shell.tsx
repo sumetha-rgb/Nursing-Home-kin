@@ -20,7 +20,8 @@ type Props={view:ViewId;views:ViewId[];onView:(v:ViewId)=>void;user:SessionUser;
 const GROUPS=[{id:4,label:"บริหาร",en:"MANAGEMENT"},{id:0,label:"งานดูแล",en:"CARE"},{id:1,label:"ขายและการเงิน",en:"SALES & FINANCE"},{id:3,label:"ทีมงาน",en:"PEOPLE"},{id:2,label:"เครื่องมือและระบบ",en:"TOOLS"}];
 export default function Shell({view,views,onView,user,onLogout,onChangePassword,children}:Props) {
   /** เมนูที่บัญชีนี้มีสิทธิ์ (ลิงก์แอปทีมดูแลแสดงเมื่อใช้ KinApp ได้) */
-  const nav=NAV.filter(n=>n.kind==="view"?views.includes(n.id):can(user,n.perm));
+  const nav=NAV.filter(n=>n.kind==="view"?views.includes(n.id):can(user,n.perm))
+    .map(n=>n.kind==="view"&&n.id==="staff"&&!can(user,"staff")?{...n,label:"อนุมัติพนักงาน"}:n);
   // รูปโปรไฟล์: กดรูปมุมขวาบน หรือเมนูบัญชีมุมซ้ายล่าง → เปลี่ยนรูป
   const [photoOpen,setPhotoOpen]=useState(false);
   const { toast }=useApp();
@@ -40,7 +41,7 @@ export default function Shell({view,views,onView,user,onLogout,onChangePassword,
   const [command,setCommand]=useState(false);
   const [query,setQuery]=useState("");
   const searchRef=useRef<HTMLInputElement>(null);
-  const current=NAV.find(n=>n.kind==="view"&&n.id===view);
+  const current=nav.find(n=>n.kind==="view"&&n.id===view);
   const group=GROUPS.find(g=>g.id===current?.group);
   // คนสมัครรออนุมัติ (ตัวเลขแดงที่เมนูทีมและสิทธิ์การใช้งาน) · ดึงตอนเปิด ทุก 2 นาทีที่หน้าจอเปิดอยู่ ตอนกลับมาที่หน้าต่าง และหลังอนุมัติ
   const [pendingN,setPendingN]=useState(0);

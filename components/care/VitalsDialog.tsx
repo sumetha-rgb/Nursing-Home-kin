@@ -45,9 +45,9 @@ type AiRead = { readable: boolean; device: string; bp_sys: number | null; bp_dia
  * ประเมินค่าทันทีขณะกรอก · บันทึกแล้ว server สร้างแจ้งเตือนให้พยาบาลเองถ้าค่าเกินเกณฑ์
  * onSave ได้แถวตามคอลัมน์ของบันทึกสุขภาพ (ชุดข้อมูล "health")
  */
-export default function VitalsDialog({ open, residents, resident, recorder, onClose, onSave }: {
+export default function VitalsDialog({ open, residents, resident, recorder, onClose, onSave, inlinePlan, planBusy }: {
   open: boolean; residents: string[]; resident?: string; recorder: string;
-  onClose: () => void; onSave: (row: string[]) => void;
+  onClose: () => void; onSave: (row: string[]) => string | void | Promise<void>; inlinePlan?: VitalDueRow; planBusy?: boolean;
 }) {
   const { toast } = useApp();
   const [who, setWho] = useState("");
@@ -81,14 +81,15 @@ export default function VitalsDialog({ open, residents, resident, recorder, onCl
     finally { setReading(false); }
   };
   // รอบการวัดของผู้ป่วยที่เลือก: ช่องที่ถึงรอบไฮไลต์ · ยังไม่ถึงรอบหรี่ลง (ยังกรอกได้) · โหลดไม่ได้ = ฟอร์มแบบเดิม
-  const [plan, setPlan] = useState<VitalDueRow | null>(null);
+  const [loadedPlan, setPlan] = useState<VitalDueRow | null>(null);
   useEffect(() => {
     setPlan(null);
-    if (!open || !who) return;
+    if (!open || !who || inlinePlan) return;
     let live = true;
     fetchVitalDue({ name: who }).then((d) => live && setPlan(d.items[0] ?? null)).catch(() => {});
     return () => { live = false; };
-  }, [open, who]);
+  }, [open, who, inlinePlan]);
+  const plan = inlinePlan ?? loadedPlan;
   const dueItems = useMemo(() => (plan ? dueAll(plan) : []), [plan]);
   const dueOfField = (k: string) => dueItems.find((x) => x.fields.includes(k));
   const need = dueItems.filter((x) => x.due.cls === "due" || x.due.cls === "over");
@@ -99,27 +100,32 @@ export default function VitalsDialog({ open, residents, resident, recorder, onCl
   const filled = Object.entries(f).some(([k, v]) => k !== "note" && v.trim());
 
   const [saved, setSaved] = useState(false);
-  const save = () => {
-    if (saved) return;
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    if (saved || saving || reading || planBusy) return;
     if (!who) return toast("กรุณาเลือกผู้รับบริการ");
     if (!filled) return toast("กรุณากรอกสัญญาณชีพอย่างน้อย 1 ช่อง");
     if (f.bp && !/^\d{2,3}\s*\/\s*\d{2,3}$/.test(f.bp.trim())) return toast("กรุณากรอกความดันเป็นตัวบน/ตัวล่าง เช่น 120/80");
-    const bad = (["pr", "rr", "bt", "o2", "dtx", "weight", "height"] as const).find((k) => f[k].trim() && Number.isNaN(Number(f[k])));
+    const bad = (["pr", "rr", "bt", "o2", "dtx", "weight", "height"] as const).find((k) => f[k].trim() && !Number.isFinite(Number(f[k])));
     if (bad) return toast(`กรุณากรอก${FIELDS.find((x) => x.k === bad)!.label.split(" (")[0]}เป็นตัวเลข`);
     if (odd.length && !doubt) { setDoubt(true); return; }
     const wh = [f.weight && `${f.weight} กก.`, f.height && `${f.height} ซม.`].filter(Boolean).join(" / ");
-    onSave([nowTh(), who, vitalText({ bp: f.bp.replace(/\s/g, ""), pr: f.pr, rr: f.rr, bt: f.bt }) || "-", f.o2 ? `${f.o2}%` : "-", f.dtx || "-", wh || "-", "-", f.note.trim() || "-", recorder]);
+    setSaving(true);
+    try {
+      await onSave([nowTh(), who, vitalText({ bp: f.bp.replace(/\s/g, ""), pr: f.pr, rr: f.rr, bt: f.bt }) || "-", f.o2 ? `${f.o2}%` : "-", f.dtx || "-", wh || "-", "-", f.note.trim() || "-", recorder]);
+    } catch (e) { toast((e as Error).message); return; }
+    finally { setSaving(false); }
+    if (inlinePlan) { if (level === "normal") toast("บันทึกสัญญาณชีพแล้ว"); setF(BLANK); setDoubt(false); setAi(null); }
     notifyVitalDue(); // หน้าที่แสดงรอบการวัด (KinApp ถึงรอบวัด · การ์ดรอบการวัด) ดึงใหม่หลังบันทึกขึ้น server
     // ปุ่มเป็นสีเขียว "บันทึกแล้ว" สั้น ๆ แล้วปิด · ค่าผิดปกติยังมีแจ้งเตือนบอกว่าแจ้งพยาบาลแล้ว
     setSaved(true);
-    setTimeout(() => { setSaved(false); onClose(); if (level !== "normal") toast(`บันทึกแล้ว · ค่า${LEVEL_TH[level]} ระบบแจ้งเตือนพยาบาลแล้ว`); }, SAVED_MS);
+    setTimeout(() => { setSaved(false); if (!inlinePlan) onClose(); if (level !== "normal") toast(`บันทึกแล้ว · ค่า${LEVEL_TH[level]} ระบบแจ้งเตือนพยาบาลแล้ว`); }, SAVED_MS);
   };
 
-  return (
-    <Modal open={open} title="บันทึกสัญญาณชีพ" onClose={onClose}
-      footer={<><button className="btn-soft" onClick={onClose}>ยกเลิก</button><SaveButton state={saved ? "ok" : null} className={level === "critical" ? "btn-danger" : "btn-primary"} onClick={save}>{doubt && odd.length ? "ยืนยันค่าที่กรอก" : level === "normal" ? "บันทึก" : "บันทึกและแจ้งพยาบาล"}</SaveButton></>}>
-      <div className="space-y-4">
-        <Field label="ผู้รับบริการ" required><ResidentPicker names={residents} value={who} onChange={setWho} /></Field>
+  const submit = <SaveButton disabled={planBusy || reading} state={saving ? "busy" : saved ? "ok" : null} className={level === "critical" ? "btn-danger" : "btn-primary"} onClick={save}>{doubt && odd.length ? "ยืนยันค่าที่กรอก" : level === "normal" ? "บันทึก" : "บันทึกและแจ้งพยาบาล"}</SaveButton>;
+  const fields = (
+      <fieldset disabled={saving} className="min-w-0 space-y-4">
+        {!inlinePlan && <Field label="ผู้รับบริการ" required><ResidentPicker names={residents} value={who} onChange={setWho} /></Field>}
         {aiOn && <div className="vitals-ai">
           <p className="vitals-ai-h">{reading ? "กำลังอ่านค่าจากรูป…" : "อ่านค่าจากรูปหน้าจอเครื่องวัด · กรอกให้อัตโนมัติ"}</p>
           {/* ถ่ายรูป = เปิดกล้องหลังทันที (มือถือ) · เลือกรูป = รูปที่ถ่ายไว้แล้วในเครื่อง */}
@@ -136,7 +142,7 @@ export default function VitalsDialog({ open, residents, resident, recorder, onCl
             : need.length ? <>วันนี้ต้องวัด <b>{need.map((x) => `${x.label}${x.due.cls === "over" ? ` (${x.due.text})` : ""}`).join(" · ")}</b> · ช่องอื่นยังไม่ถึงรอบ เว้นว่างได้</>
             : "ยังไม่มีรายการที่ถึงรอบ · กรอกเฉพาะค่าที่วัด วัดนอกรอบก็นับเป็นรอบใหม่"}</p>}
         <div className="grid grid-cols-2 gap-3">
-          {FIELDS.map((x) => {
+          {FIELDS.filter(x => !inlinePlan || dueOfField(x.k)?.due.cls !== "off" || f[x.k]).map((x) => {
             const d = dueOfField(x.k), first = d && d.fields[0] === x.k;
             const ring = d?.due.cls === "over" ? "!border-red-400 !ring-2 !ring-red-100" : d?.due.cls === "due" ? "!border-amber-400 !ring-2 !ring-amber-100" : "";
             const dim = d && (d.due.cls === "rest" || d.due.cls === "off") && !f[x.k] ? "opacity-60" : "";
@@ -163,7 +169,15 @@ export default function VitalsDialog({ open, residents, resident, recorder, onCl
             {level !== "normal" && <p className="mt-1.5 text-xs opacity-80">บันทึกแล้วระบบจะแจ้งเตือนพยาบาลในสาขาทันที ควรวัดซ้ำและรายงานพยาบาลด้วยตัวเอง</p>}
           </div>
         )}
-      </div>
-    </Modal>
+      </fieldset>
   );
+  if (inlinePlan) return (
+    <section className="profile-box space-y-3">
+      <h4>บันทึกสัญญาณชีพ</h4>
+      {dueItems.some(x => x.due.cls !== "off") ? <>{fields}<div className="flex justify-end">{submit}</div></>
+        : <p className="text-sm text-gold-600">ไม่ได้ตั้งรอบวัดไว้ เลือกรอบด้านบนเพื่อเปิดช่องบันทึก</p>}
+    </section>
+  );
+  return <Modal open={open} title="บันทึกสัญญาณชีพ" onClose={onClose}
+    footer={<><button className="btn-soft" onClick={onClose}>ยกเลิก</button>{submit}</>}>{fields}</Modal>;
 }

@@ -473,6 +473,7 @@ export async function POST(req: NextRequest) {
     let added = 0;
     const logs = [];
     const made: { resident_id: string; resident_name: string; branch_name: string; task_name: string; instruction: string; shift: string; sched_time: string; end_time: string | null; days: number[] | null }[] = [];
+    const inserts = [];
     for (const it of items) {
       const r = res.find((x) => x.full_name === it.resident && (!scoped(me) || x.branch_name === me.branch));
       if (!r || !it.task || !it.shift || !/^\d{2}:\d{2}/.test(it.time ?? "")) continue;
@@ -481,8 +482,8 @@ export async function POST(req: NextRequest) {
       const end = /^\d{2}:\d{2}/.test(it.end ?? "") ? it.end!.slice(0, 5) : null;
       const dset = [...new Set((Array.isArray(it.days) ? it.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 1 && d <= 7))].sort();
       const days = dset.length && dset.length < 7 ? dset : null;
-      await sql`INSERT INTO care_routines (id, resident_id, resident_name, branch_name, task_name, instruction, shift, sched_time, created_by, end_time, days)
-                VALUES (${id}, ${r.id}, ${r.full_name}, ${r.branch_name}, ${it.task}, ${it.ins ?? "-"}, ${it.shift}, ${it.time.slice(0, 5)}, ${me.name}, ${end}, ${days ? days.join(",") : null})`;
+      inserts.push(sql`INSERT INTO care_routines (id, resident_id, resident_name, branch_name, task_name, instruction, shift, sched_time, created_by, end_time, days)
+                VALUES (${id}, ${r.id}, ${r.full_name}, ${r.branch_name}, ${it.task}, ${it.ins ?? "-"}, ${it.shift}, ${it.time.slice(0, 5)}, ${me.name}, ${end}, ${days ? days.join(",") : null})`);
       have.push({ resident_id: r.id, task_name: it.task, shift: it.shift, sched_time: it.time.slice(0, 5) });
       made.push({ resident_id: r.id, resident_name: r.full_name, branch_name: r.branch_name, task_name: it.task, instruction: it.ins ?? "-", shift: it.shift, sched_time: it.time.slice(0, 5), end_time: end, days });
       logs.push({ area: "routines", action: "create", recordId: id, summary: `${r.full_name} · ${it.task} · ${it.shift} ${it.time.slice(0, 5)}${end ? `–${end}` : ""}${days ? ` · วัน ${days.join(",")}` : " · ทุกวัน"}`, branch: r.branch_name });
@@ -504,7 +505,7 @@ export async function POST(req: NextRequest) {
         SELECT ${crypto.randomUUID()}, ${top - i}::float8, ${d}::date, ${r.branch_name}, ${r.resident_id}, ${r.resident_name}, ${r.task_name}, '-', ${r.sched_time}::time, ${r.shift}, 'รอทำ', ${r.instruction}, ${r.end_time}::time
         WHERE NOT EXISTS (SELECT 1 FROM daily_tasks WHERE work_date = ${d}::date AND branch_name IS NOT DISTINCT FROM ${r.branch_name}
           AND (resident_id = ${r.resident_id} OR resident_name = ${r.resident_name}) AND task_name = ${r.task_name} AND shift = ${r.shift} AND scheduled_time = ${r.sched_time}::time)`));
-      if (q.length) await sql.transaction(q);
+      await sql.transaction([...inserts, ...q]);
     }
     await audit(req, me, logs);
     return NextResponse.json({ ok: true, added });

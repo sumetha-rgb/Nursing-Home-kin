@@ -854,14 +854,23 @@ function Supplies({ id, c, reload }: P) {
   const [items, setItems] = useState<SupplyItem[]>([]);
   const [pick, setPick] = useState({ item: "", qty: "1" });
   const loadItems = useCallback(() => { call<{ items: SupplyItem[] }>("/api/clinic?op=supplies").then((d) => setItems(d.items)).catch(() => {}); }, []);
-  useEffect(loadItems, [loadItems]);
+  useEffect(() => {
+    loadItems();
+    window.addEventListener("focus", loadItems);
+    return () => window.removeEventListener("focus", loadItems);
+  }, [loadItems]);
   const it = items.find((x) => x.id === pick.item);
   const unbilled = c.supplies.filter((s) => !s.invoice_id);
   return (
     <div className="space-y-5">
       <OwnSupplies id={id} branchItems={items.map((x) => x.name)} />
       <section className="space-y-3">
-        <h4 className="profile-sub">เบิกจากคลังของสาขา (คิดเงิน)</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="profile-sub">เบิกจากคลังของสาขา (คิดเงิน)</h4>
+          {manage && can(user, "app.pharmacy") && <a className="btn-soft print-hide" href="/pharmacy?page=supplies&open=add" target="_blank" rel="noopener noreferrer" title="เปิดฟอร์มเพิ่มเวชภัณฑ์ในแท็บใหม่">
+            <Icon name="plus" className="h-4 w-4" />เพิ่มสินค้าในคลัง
+          </a>}
+        </div>
         <div className="grid gap-2 sm:grid-cols-[1fr_100px_auto]">
           <SearchSelect value={pick.item} onChange={(v) => setPick({ ...pick, item: v })} ariaLabel="เวชภัณฑ์" placeholder="พิมพ์ค้นหา เช่น ผ้าอ้อม"
             items={items.map((x) => ({ value: x.id, label: x.name, sub: `${money(x.price)} บาท / ${x.unit}`, disabled: x.stock < 1,

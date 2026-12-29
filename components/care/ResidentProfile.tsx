@@ -6,6 +6,10 @@ import { useApp } from "@/lib/app";
 import { DataTable, Field, Modal, StatusBadge } from "@/components/ui";
 import ClinicalPanel, { ClinicalTab, useClinic } from "./Clinical";
 import WoundLog from "./WoundLog";
+import ResidentProcedures from "./ResidentProcedures";
+import VitalsDialog from "./VitalsDialog";
+import { newId, refreshData } from "@/lib/store";
+import { readOnlyRole } from "@/lib/roles";
 import VitalPlanCard from "./VitalPlanCard";
 import { PrintModal, ProfileDoc, ReferralDoc } from "@/components/print/Docs";
 import { MedPhotoModal } from "@/components/pharmacy/MedPhotos";
@@ -13,10 +17,10 @@ import { useBranchInfo } from "@/components/views/billingShared";
 import { useSession } from "@/lib/session";
 import ResidentBilling from "./ResidentBilling";
 import { can, canNurseNote, seesCare } from "@/lib/perms";
-import { ADMISSION_FIELDS, admPartInfo, nurDone, RECORD_KINDS, RECORDS, type RecordKind } from "@/lib/clinic";
+import { call, clinic, HANDOVER_TYPES, ADMISSION_FIELDS, admPartInfo, nurDone, RECORD_KINDS, RECORDS, type RecordKind } from "@/lib/clinic";
 import ResidentRecords from "./ResidentRecords";
 import WeekSummary from "./WeekSummary";
-import { fetchProfile, Profile, thDate, thWhen } from "@/lib/care";
+import { notifyVitalsSaved, fetchProfile, Profile, thDate, thWhen } from "@/lib/care";
 import { evaluateVitals, LEVEL_TH, levelOf, LIMITS, parseVitals, Vitals } from "@/lib/vitals";
 import { isNoAllergy } from "@/lib/medicalLists";
 import { WAIT_CONTRACT_MSG, waitContract } from "@/lib/rooms";
@@ -71,7 +75,7 @@ const limitLines = (k: keyof Vitals) => {
 const RECORD_TAB: Record<string, RecordKind> = Object.fromEntries(RECORD_KINDS.map((k) => [RECORDS[k].tab, k]));
 /** สรุปรายสัปดาห์จาก AI (พยาบาล + ทีมฟื้นฟู) */
 const WEEK_TAB = "สรุปรายสัปดาห์ (AI)";
-const TABS = ["งานวันนี้", "ภาพรวม", "แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "ทีมฟื้นฟู", "เวชภัณฑ์", "งานดูแล", "นัดหมาย", "สมุดส่งเวร", ...Object.keys(RECORD_TAB), WEEK_TAB, "ค่าใช้จ่าย"];
+const TABS = ["งานวันนี้", "ภาพรวม", "แรกรับ/ประเมิน", "บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "แผล", "สัญญาณชีพ", "ยาและการให้ยา", "ทีมฟื้นฟู", "เวชภัณฑ์", "งานดูแล", "นัดหมาย", "สมุดส่งเวร", ...Object.keys(RECORD_TAB), WEEK_TAB, "หัตถการ", "ค่าใช้จ่าย"];
 /** หัวข้อแบ่ง 4 หมวดตามงาน (9 ธ.ค. 2569): หน้าคอม = การ์ดหมวดด้านบน + หัวข้อย่อยของหมวดที่เลือก · มือถือ = ช่องในแผ่น "ทั้งหมด" */
 type TabGroup = { label: string; icon: string; hint: string; tabs: string[]; money?: boolean };
 /** แท็บแรกรับ */
@@ -80,7 +84,7 @@ const TAB_GROUPS: TabGroup[] = [
   { label: "วันนี้", icon: "check", hint: "งาน การส่งเวร นัดหมาย", tabs: ["งานวันนี้", "ภาพรวม", "สมุดส่งเวร", "นัดหมาย", "งานดูแล"] },
   // แรกรับ/ประเมิน = หัวข้อย่อยแรกของหมวด · กดหมวดแล้วเปิดหน้าผลตรวจ (TMSE) ไม่เข้าแรกรับเอง (17 ธ.ค. 2569)
   { label: "ประวัติและผลตรวจ", icon: "files", hint: "แรกรับ TMSE แลป X-ray ADL", tabs: ["แรกรับ/ประเมิน", ...Object.keys(RECORD_TAB)] },
-  { label: "บันทึกการดูแล", icon: "doc", hint: "พยาบาล ยา สัญญาณชีพ สรุปรายสัปดาห์", tabs: ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "สัญญาณชีพ", "ยาและการให้ยา", "แผล", "ทีมฟื้นฟู", "เวชภัณฑ์", WEEK_TAB] },
+  { label: "บันทึกการดูแล", icon: "doc", hint: "พยาบาล ยา สัญญาณชีพ สรุปรายสัปดาห์", tabs: ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล", "สัญญาณชีพ", "ยาและการให้ยา", "แผล", "ทีมฟื้นฟู", "เวชภัณฑ์", WEEK_TAB, "หัตถการ"] },
   { label: "การเงิน", icon: "receipt", hint: "ค่าใช้จ่ายและใบแจ้งหนี้", tabs: ["ค่าใช้จ่าย"], money: true },
 ];
 /** มือถือ: 5 หัวข้อหลักบนแถบ (งานวันนี้ขึ้นก่อน) [แท็บ, ชื่อสั้น, ไอคอน] · ที่เหลืออยู่ในแผ่น "อื่น ๆ" */
@@ -89,7 +93,7 @@ const MOBILE_MAIN: [string, string, string][] = [["งานวันนี้",
 const NOTE_TABS = ["บันทึกพยาบาล", "บันทึกผู้ช่วยพยาบาล"];
 const TAB_ICON: Record<string, string> = { "งานวันนี้": "check", "ภาพรวม": "heart", "สมุดส่งเวร": "book", "นัดหมาย": "calendar", "งานดูแล": "list", "แรกรับ/ประเมิน": "files",
   [RECORDS.tmse.tab]: "brain", [RECORDS.lab.tab]: "flask", [RECORDS.xray.tab]: "xray", [RECORDS.adl.tab]: "walk", "บันทึกพยาบาล": "doc", "บันทึกผู้ช่วยพยาบาล": "user", "สัญญาณชีพ": "pulse", "ยาและการให้ยา": "pill",
-  "แผล": "bandage", "ทีมฟื้นฟู": "walk", "เวชภัณฑ์": "box", [WEEK_TAB]: "star", "ค่าใช้จ่าย": "receipt" };
+  "แผล": "bandage", "ทีมฟื้นฟู": "walk", "เวชภัณฑ์": "box", [WEEK_TAB]: "star", "หัตถการ": "list", "ค่าใช้จ่าย": "receipt" };
 const CLINICAL: Record<string, ClinicalTab> = { "แรกรับ/ประเมิน": "admission", "บันทึกพยาบาล": "nursing", "บันทึกผู้ช่วยพยาบาล": "aide", "ทีมฟื้นฟู": "physio", "เวชภัณฑ์": "supplies" };
 
 /** ประวัติรายบุคคล: กดชื่อผู้รับบริการแล้วเห็นทุกอย่างในหน้าเดียว (พิมพ์เป็นเอกสารได้) */
@@ -117,19 +121,28 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
   useEffect(() => {
     if (!id) return;
     setP(null); setErr(""); setTab(lite ? (initialTab === "ค่าใช้จ่าย" ? initialTab : "ทีมฟื้นฟู") : startAdmission ? "แรกรับ/ประเมิน" : initialTab && TABS.includes(initialTab) ? initialTab : TABS[0]); setAutoAdm(!!startAdmission);
-    fetchProfile(id).then(setP).catch((e) => setErr((e as Error).message));
+    let live = true;
+    fetchProfile(id).then(data => { if (live) setP(data); }).catch(e => { if (live) setErr(e.message); });
+    return () => { live = false; };
   }, [id]);
 
+  const reloadProfile = (rid: string) => {
+    fetchProfile(rid).then(data => setP(prev => prev?.resident.id === rid ? data : prev))
+      .catch(() => toast("บันทึกแล้ว แต่โหลดประวัติใหม่ไม่สำเร็จ กรุณาเปิดประวัติอีกครั้ง"));
+  };
+  const writable = !readOnlyRole(user?.role);
+  const canHandover = writable && (can(user, "app.staff") || can(user, "residents"));
+  const canVitals = canHandover || (writable && can(user, "health_logs"));
   /** บันทึกสุขภาพ + สัญญาณชีพจากงานประจำวัน เรียงเก่า→ใหม่ */
   const vitals = useMemo(() => {
     if (!p) return [];
     const h = p.health.map((r) => ({ at: String(r.at ?? ""), v: parseVitals(r.vital_signs as string, r.o2_sat as string, r.dtx as string), row: r, src: "บันทึกสุขภาพ" }));
     const d = p.daily.filter((r) => r.vital_signs && r.vital_signs !== "-").map((r) => ({ at: `${r.work_date} ${String(r.time ?? "00:00").slice(0, 5)}`, v: parseVitals(r.vital_signs as string), row: r, src: "งานประจำวัน" }));
-    return [...h, ...d].filter((x) => Object.keys(x.v).length).sort((a, b) => a.at.localeCompare(b.at));
+    return [...h, ...d].filter((x) => Object.keys(x.v).length || (x.row.weight_height && x.row.weight_height !== "-")).sort((a, b) => a.at.localeCompare(b.at));
   }, [p]);
-  const recent = vitals.slice(-30);
+  const recent = vitals.filter(x => Object.keys(x.v).length).slice(-30);
   const series = (k: keyof Vitals, label: string, color: string): Series => ({ label, color, points: recent.filter((x) => x.v[k] !== undefined).map((x) => ({ x: thDate(x.at), y: x.v[k]! })) });
-  const last = vitals[vitals.length - 1];
+  const last = [...vitals].reverse().find(x => Object.keys(x.v).length > 0);
   const lastFlags = last ? evaluateVitals(last.v) : [];
   const r = p?.resident;
   const openAlerts = (p?.alerts ?? []).filter((a) => a.status === "open");
@@ -295,10 +308,16 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
                 <Icon name={TAB_ICON[t] ?? "doc"} className="h-4 w-4" />{t}{countOf(t) > 0 && <i className="pf-n">{countOf(t)}</i>}</button>))}</div>}
           </nav>
 
+          {!lite && curGroup.tabs.includes("งานวันนี้") && <div className="print-hide mb-4 flex flex-wrap gap-2" role="group" aria-label="ทางลัดบันทึกการดูแล">
+            {NOTE_TABS.map(t => <button key={t} type="button" className="btn-soft flex-auto sm:flex-none" onClick={() => setTab(t)}>
+              <Icon name={TAB_ICON[t]} className="h-4 w-4" />{t}<Icon name="arrow" className="h-4 w-4" />
+            </button>)}
+          </div>}
           {NOTE_TABS.includes(tab) && <div className="pf-notesw print-hide md:hidden" role="group" aria-label="เลือกบันทึก">{NOTE_TABS.map((t) => (
             <button key={t} type="button" aria-pressed={tab === t} className={tab === t ? "is-on" : ""} onClick={() => setTab(t)}>{t}</button>))}</div>}
           {tab === "แผล" && id && <WoundLog residentId={id} />}
           {RECORD_TAB[tab] && id && !lite && <ResidentRecords residentId={id} kind={RECORD_TAB[tab]} />}
+          {tab === "หัตถการ" && !lite && <ResidentProcedures key={r.id} residentId={r.id} branch={r.branch_name} canAdd={writable && canNurseNote(user)} />}
           {tab === WEEK_TAB && id && !lite && <WeekSummary residentId={id} />}
           {tab === "ค่าใช้จ่าย" && canMoney && <ResidentBilling name={r.full_name} hn={r.hn as string | null | undefined} />}
           {tab === "งานวันนี้" && (
@@ -385,9 +404,18 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
 
           {tab === "สัญญาณชีพ" && (
             <div className="space-y-4">
-              {id && <VitalPlanCard residentId={id} />}
+              <VitalPlanCard key={r.id} residentId={r.id}>
+                {(plan, busy) => canVitals && plan.custom && user && (
+                  <VitalsDialog open resident={r.full_name} residents={[r.full_name]} recorder={user.name} inlinePlan={plan} planBusy={busy}
+                    onClose={() => {}} onSave={async row => {
+                      await call("/api/data/health", { op: "upsert", residentId: r.id, items: [{ id: newId(), data: row }] });
+                      refreshData("health"); notifyVitalsSaved(); reloadProfile(r.id);
+                    }} />
+                )}
+              </VitalPlanCard>
               {!vitals.length && <p className="rounded-xl bg-cream-50 px-4 py-6 text-center text-sm text-gold-500">ยังไม่มีบันทึกสัญญาณชีพ</p>}
               {vitals.length > 0 && <>
+                {recent.length > 0 && <>
                 <p className="text-xs text-gold-500">แสดง {recent.length} ครั้งล่าสุด · เส้นประสีแดง = เกณฑ์ผิดปกติ</p>
                 <div className="grid gap-4 lg:grid-cols-2">
                   <MiniChart title="ความดันโลหิต" unit="mmHg" series={[series("sys", "ตัวบน", "#8b6e3e"), series("dia", "ตัวล่าง", "#c9a96a")].filter((s) => s.points.length)} lines={[{ y: 180, label: "ตัวบน ≥180", tone: "critical" }, { y: 90, label: "ตัวบน <90", tone: "critical" }]} />
@@ -396,8 +424,9 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
                   <MiniChart title="อุณหภูมิ" unit="°C" series={[series("bt", "BT", "#b4643a")].filter((s) => s.points.length)} lines={limitLines("bt")} />
                   <MiniChart title="น้ำตาลปลายนิ้ว" unit="mg/dL" series={[series("dtx", "DTX", "#6b5a9a")].filter((s) => s.points.length)} lines={limitLines("dtx")} />
                 </div>
-                <DataTable search={false} badgeCols={[4]} columns={["วันเวลา", "สัญญาณชีพ", "O2 Sat", "DTX", "ผลประเมิน", "ผู้บันทึก"]}
-                  rows={[...vitals].reverse().map((x) => [thDate(x.at), str(x.row.vital_signs), str(x.row.o2_sat), str(x.row.dtx), LEVEL_TH[levelOf(evaluateVitals(x.v))], str(x.row.recorded_by ?? x.row.assignee)])} />
+                </>}
+                <DataTable search={false} badgeCols={[5]} columns={["วันเวลา", "สัญญาณชีพ", "O2 Sat", "DTX", "น้ำหนัก / ส่วนสูง", "ผลประเมิน", "หมายเหตุ", "ผู้บันทึก"]}
+                  rows={[...vitals].reverse().map((x) => [thDate(x.at), str(x.row.vital_signs), str(x.row.o2_sat), str(x.row.dtx), str(x.row.weight_height), Object.keys(x.v).length ? LEVEL_TH[levelOf(evaluateVitals(x.v))] : "-", str(x.row.note), str(x.row.recorded_by ?? x.row.assignee)])} />
               </>}
             </div>
           )}
@@ -446,6 +475,7 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
           {CLINICAL[tab] && id && <ClinicalPanel id={id} tab={CLINICAL[tab]} c={c} reload={reload} name={r.full_name} autoEdit={autoAdm && tab === "แรกรับ/ประเมิน"} onAutoDone={() => setAutoAdm(false)} onAide={() => setTab(NOTE_TABS[1])}
             needIntake={!!c && !nurDone(c.admission) && created >= INTAKE_SINCE && String(r.status ?? "").startsWith("เข้าอยู่")} onIntake={startAdm} />}
 
+          {tab === "สมุดส่งเวร" && canHandover && <HandoverEntry key={r.id} residentId={r.id} onSaved={() => reloadProfile(r.id)} />}
           {tab === "สมุดส่งเวร" && (
             <DataTable search={false} columns={["หัวข้อ", "รายละเอียด", "ผู้เขียน", "เวลา"]} empty="ไม่มีบันทึกส่งเวร"
               rows={p.handovers.map((h) => [str(h.topic_type), str(h.detail), str(h.written_by), str(h.written_at)])} />
@@ -486,4 +516,33 @@ export default function ResidentProfile({ id, onClose, initialTab, startAdmissio
     <MedPhotoModal open={!!packPic} title={packPic?.title ?? ""} items={packPic ? [{ kind: "pack", id: packPic.id, title: "รูปซองยาที่จัดเสร็จ" }] : []} onClose={() => setPackPic(null)} />
     </>
   );
+}
+
+function HandoverEntry({ residentId, onSaved }: { residentId: string; onSaved: () => void }) {
+  const { toast } = useApp();
+  const [open, setOpen] = useState(false);
+  const [topic, setTopic] = useState(HANDOVER_TYPES[0]);
+  const [detail, setDetail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!detail.trim() || busy) return;
+    setBusy(true);
+    try {
+      await clinic({ op: "handover_add", residentId, topic, detail });
+      setDetail(""); setOpen(false); refreshData("staff-handover"); onSaved();
+      toast("บันทึกส่งเวรแล้ว");
+    } catch (e) { toast((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  if (!open) return <button type="button" className="btn-primary" onClick={() => setOpen(true)}>+ เขียนส่งเวรใหม่</button>;
+  return <fieldset className="profile-box space-y-3" disabled={busy}>
+    <Field label="ประเภทเรื่องที่ส่ง"><select value={topic} onChange={e => setTopic(e.target.value)}>
+      {HANDOVER_TYPES.map(t => <option key={t}>{t}</option>)}
+    </select></Field>
+    <Field label="รายละเอียดส่งเวร" required><textarea rows={4} maxLength={4000} value={detail} onChange={e => setDetail(e.target.value)} /></Field>
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" className="btn-soft" onClick={() => { setOpen(false); setDetail(""); }}>ยกเลิก</button>
+      <button type="button" className="btn-primary" disabled={busy || !detail.trim()} onClick={save}>{busy ? "กำลังบันทึก…" : "บันทึกส่งเวร"}</button>
+    </div>
+  </fieldset>;
 }

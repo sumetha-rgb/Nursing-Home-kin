@@ -19,6 +19,7 @@ type Item = { id: string; branch_name: string; name: string; unit: string; price
 type Form = { id?: string; branch: string; name: string; unit: string; price: string; stock: string; add: string };
 
 const LOW = 5;
+const newSupply = (branch: string): Form => ({ branch, name: "", unit: "ชิ้น", price: "", stock: "", add: "" });
 const UNITS = ["ชิ้น", "ห่อ", "แพ็ก", "กล่อง", "ขวด", "คู่"];
 
 export default function SupplyStock() {
@@ -41,6 +42,15 @@ export default function SupplyStock() {
   useAutoRefresh(load);
 
   const multi = branchNames.length > 1;
+  const defaultBranch = branch || (multi ? "" : branchNames[0] ?? "");
+  useEffect(() => {
+    if (!manage || !branchNames.length) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("page") !== "supplies" || url.searchParams.get("open") !== "add") return;
+    setForm(newSupply(defaultBranch));
+    url.searchParams.delete("open");
+    window.history.replaceState(window.history.state, "", url);
+  }, [manage, branchNames.length, defaultBranch]);
   const shown = useMemo(() => (items ?? []).filter((x) => !branch || x.branch_name === branch), [items, branch]);
   /** ตัวกรอง: "" ทั้งหมด · low เหลือน้อย · out หมดแล้ว */
   const [sf, setSf] = useState("");
@@ -75,7 +85,7 @@ export default function SupplyStock() {
       <PageHeader title="คลังเวชภัณฑ์" sub="ของใช้ที่คิดเงินผู้ป่วย แยกตามสาขา"
         actions={<>
           {multi && <div className="min-w-44"><Select options={branchNames} placeholder="รวมทุกสาขา" value={branch} onChange={setBranch} /></div>}
-          {manage && <button className="btn-primary" onClick={() => setForm({ branch: branch || (multi ? "" : branchNames[0] ?? ""), name: "", unit: "ชิ้น", price: "", stock: "", add: "" })}><Icon name="plus" className="h-4 w-4" /> เพิ่มเวชภัณฑ์</button>}
+          {manage && <button className="btn-primary" onClick={() => setForm(newSupply(defaultBranch))}><Icon name="plus" className="h-4 w-4" /> เพิ่มเวชภัณฑ์</button>}
         </>} />
       {err && <p role="alert" className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{err}</p>}
       <Section title={branch ? `คงเหลือของสาขา${branch}` : multi ? "คงเหลือทุกสาขา" : "คงเหลือในคลัง"}>

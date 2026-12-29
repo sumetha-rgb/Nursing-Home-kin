@@ -4,6 +4,8 @@ import { loadFile, saveFile } from "@/lib/files";
 import { sql } from "@/lib/db";
 import { currentUser, forbidden, unauthorized } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { HANDOVER_TYPES } from "@/lib/clinic";
+import { readOnlyRole } from "@/lib/roles";
 import { can, canAdmission, canNurseNote, NURSE_NOTE_KINDS } from "@/lib/perms";
 import { opdOf, pickCare } from "@/lib/opdServer";
 import { attention } from "@/lib/attention";
@@ -414,6 +416,14 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ items: physioMeta(me) ? (items as Record<string, unknown>[]).map(stripPhysio) : items, course: { name: c.name, total: c.total, used: c.used, branch: c.branch_name, resident: c.resident_name },
           ...(q.get("resident") && !physioMeta(me) ? { care: await careOf((c as { resident_id?: string | null }).resident_id) } : {}) });
       }
+      case "procedures": {
+        if (!canRead(me)) return forbidden();
+        const o = await residentOf(me, q.get("resident") ?? "");
+        if (!o.r) return o.res;
+        const items = await sql(`SELECT id, title AS name, author, data, ${TH_AT("created_at")} AS at
+          FROM resident_records WHERE resident_id = $1 AND kind = 'procedure' ORDER BY created_at DESC`, [o.r.id]);
+        return NextResponse.json({ items });
+      }
       case "records": {
         // ผลตรวจรายบุคคลชนิดเดียว (ไม่ส่งรูป · n = จำนวนรูป เปิดทีละรูปที่ record_photo)
         if (!canRead(me)) return forbidden();
@@ -596,6 +606,36 @@ export async function POST(req: NextRequest) {
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   try {
     switch (b.op) {
+      case "handover_add": {
+        if (readOnlyRole(me.role) || !(can(me, "app.staff") || can(me, "residents"))) return forbidden();
+        const o = await residentOf(me, String(b.residentId ?? ""));
+        if (!o.r) return o.res;
+        const topic = String(b.topic ?? ""), detail = String(b.detail ?? "").trim();
+        if (!HANDOVER_TYPES.includes(topic) || !detail || detail.length > 4000) return bad("ตรวจสอบหัวข้อและรายละเอียดส่งเวร");
+        const id = randomUUID(), r = o.r;
+        await sql(`INSERT INTO shift_handovers (id, resident_id, resident_name, branch_name, topic_type, detail, written_by, written_at, sort_order)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,${TH_AT("now()")},$8)`, [id, r.id, r.full_name, r.branch_name, topic, detail, me.name, Date.now()]);
+        await audit(req, me, [{ area: "staff-handover", action: "create", recordId: id, branch: r.branch_name, summary: `ส่งเวร · ${topic} · ${r.full_name}` }]);
+        return NextResponse.json({ ok: true, id });
+      }
+      case "procedure_add": {
+        if (!canRead(me) || !canNurseNote(me) || readOnlyRole(me.role)) return forbidden();
+        const o = await residentOf(me, String(b.residentId ?? ""));
+        if (!o.r) return o.res;
+        const { qty, price } = b;
+        const name = typeof b.name === "string" ? b.name.trim() : "";
+        const unit = String(b.unit ?? "ครั้ง").trim(), code = String(b.code ?? "");
+        if (!name || name.length > 250 || !unit || unit.length > 60 || code.length > 40) return bad("ตรวจสอบชื่อและหน่วยหัตถการ");
+        if (typeof qty !== "number" || !Number.isSafeInteger(qty) || qty < 1 ||
+            typeof price !== "number" || price < 0 || Math.round(price * 100) / 100 !== price ||
+            !Number.isSafeInteger(qty * Math.round(price * 100))) return bad("ตรวจสอบจำนวนและราคาต่อหน่วย");
+        const id = randomUUID(), r = o.r;
+        await sql(`INSERT INTO resident_records (id, resident_id, resident_name, branch_name, kind, rec_date, title, author, data)
+          VALUES ($1,$2,$3,$4,'procedure',${BKK_TODAY},$5,$6,$7::jsonb)`,
+          [id, r.id, r.full_name, r.branch_name, name, me.name, JSON.stringify({ qty, price, unit, code })]);
+        await audit(req, me, [{ area: "records", action: "create", recordId: id, branch: r.branch_name, summary: `บันทึกหัตถการ ${name} × ${qty} · ${r.full_name}` }]);
+        return NextResponse.json({ ok: true, id });
+      }
       case "record_add": {
         // ผลตรวจ 1 ครั้ง: วันที่ (ไม่เกินวันนี้) หัวข้อ คะแนน (TMSE 0–30) รูปไม่เกิน 6 รูป บันทึก · ต้องมีรูป คะแนน หรือบันทึกอย่างน้อย 1 อย่าง
         if (!canRecordDoc(me)) return forbidden("บันทึกผลตรวจได้เฉพาะพยาบาลและนักบำบัด");

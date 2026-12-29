@@ -6,7 +6,7 @@ import { inCase, leftOf, onDate, PhysioBoard, schedOf, timeOn, whoOn } from "@/l
 import Icon from "@/components/Icon";
 import { Modal } from "@/components/ui";
 import { useApp } from "@/lib/app";
-import { ackAlert, thWhen, useAlerts } from "@/lib/care";
+import { ackAlert, thWhen, useAlerts, OPEN_CARE_ALERTS } from "@/lib/care";
 import dynamic from "next/dynamic";
 // หน้าประวัติผู้รับบริการ (โค้ดใหญ่ + แบบฟอร์มพิมพ์) โหลดเมื่อกดเปิดจากกระดิ่ง ไม่โหลดตั้งแต่เปิดเว็บ
 const ResidentProfile = dynamic(() => import("./ResidentProfile"), { ssr: false });
@@ -67,6 +67,11 @@ function PhysioBell({ compact, userId }: { compact: boolean; userId: string }) {
 /** กระดิ่งของพยาบาลและผู้จัดการ: สัญญาณชีพผิดปกติ + คลังยากลาง (ผู้จัดการ) */
 function CareBell({ compact = false }: { compact?: boolean }) {
   const { alerts, reload } = useAlerts();
+  useEffect(() => {
+    const show = () => { setOpen(true); reload(); };
+    window.addEventListener(OPEN_CARE_ALERTS, show);
+    return () => window.removeEventListener(OPEN_CARE_ALERTS, show);
+  }, [reload]);
   const { toast } = useApp();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState<Record<string, string>>({});

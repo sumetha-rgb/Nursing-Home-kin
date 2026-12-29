@@ -741,10 +741,22 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
   };
   const [filter, setFilter] = useState("");
   const toggle = (k: "meals" | "days" | "warn", v: string) => setF({ ...f, [k]: f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v] });
-  const mine = drugs.filter((x) => !filter || x.who === filter);
+  const { residents } = useResidents();
+  const [roomFilter, setRoomFilter] = useState("");
+  const roomKey = (r: (typeof residents)[number]) => {
+    const room = r.room?.trim();
+    return room && room !== "-" ? JSON.stringify([r.branch_name, room]) : "-";
+  };
+  const branches = new Set(residents.map(r => r.branch_name));
+  const rooms = new Map(residents.map(r => [roomKey(r), r]));
+  const roomOptions = [...rooms].map(([value, r]) => ({
+    value, title: value === "-" ? "ยังไม่ระบุห้อง" : "ห้อง " + r.room,
+    sub: branches.size > 1 && value !== "-" ? r.branch_name || undefined : undefined,
+  })).sort((a,b) => a.title.localeCompare(b.title, "th", { numeric: true }));
+  const roomNames = new Set(residents.filter(r => roomKey(r) === roomFilter).map(r => r.full_name));
+  const mine = drugs.filter(x => (!roomFilter || roomNames.has(x.who)) && (!filter || x.who === filter));
   const shown = mine.filter((x) => !lowView || (lowView === "low" ? isLowDrug(x) : x.hold));
   // เบิกจากคลังกลางของศูนย์: ยาที่สาขาของผู้ป่วยมีคงเหลือ
-  const { residents } = useResidents();
   const [central, setCentral] = useState<CDrug[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [refill, setRefill] = useState<{ x: Drug; qty: string } | null>(null);
@@ -787,7 +799,7 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
     } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
   };
   // มาจากหน้าจัดยา: เปิดฟอร์มพร้อมชื่อผู้ป่วย
-  useEffect(() => { if (addFor) { setF({ ...blankForm(), who: addFor }); setFilter(addFor); setOpen(true); onAdded(); } }, [addFor]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (addFor) { setF({ ...blankForm(), who: addFor }); setRoomFilter(""); setFilter(addFor); setOpen(true); onAdded(); } }, [addFor]); // eslint-disable-line react-hooks/exhaustive-deps
   /** ยาน้ำแบบตวงต่อมื้อ: นับเป็น ml (จำนวนขวด × ขนาดบรรจุ) */
   const liquid = f.form === LIQUID && !f.bulk;
   const save = () => {
@@ -810,7 +822,15 @@ function Inventory({ drugs, setDrugs, master, addFor, onAdded, lowView, onLowVie
     <>
       <PageHeader title="ยาของผู้ป่วย" sub="เพิ่มยาใหม่ที่ได้มา แก้วิธีให้ยา และดูคงเหลือของแต่ละคน"
         actions={<><button className="btn-soft" onClick={() => window.print()}><Icon name="print" className="h-4 w-4" /> พิมพ์ใบรับยาเข้า</button><button className="btn-primary" onClick={() => { setF(blankForm()); setOpen(true); }}><Icon name="plus" className="h-4 w-4" /> เพิ่มยาใหม่</button></>} />
-      <Section title="ยาทั้งหมด แยกตามผู้ป่วย" actions={<div className="min-w-52"><Select options={RESIDENTS} placeholder="ผู้ป่วยทุกคน" value={filter} onChange={setFilter} /></div>}>
+      <Section title="ยาทั้งหมด แยกตามผู้ป่วย" actions={
+        <div className="grid w-full min-w-0 gap-2 sm:w-[500px] sm:grid-cols-[160px_minmax(0,1fr)]">
+          <PickList title="เลือกห้อง" aria-label="เลือกห้อง" value={roomFilter}
+            options={[{ value: "", title: "ทุกห้อง" }, ...roomOptions]}
+            onChange={room => { setRoomFilter(room); setFilter(""); }} />
+          <ResidentPicker key={roomFilter} names={roomFilter ? [...roomNames] : RESIDENTS}
+            placeholder="ค้นหาชื่อผู้ป่วย HN หรือเลขห้อง" ariaLabel="ค้นหาผู้ป่วย" value={filter} onChange={setFilter} />
+        </div>
+      }>
         <StatFilter label="กรองยา" value={lowView} onChange={onLowView} items={[
           { k: "", t: "ทั้งหมด", n: mine.length, tone: "all" },
           { k: "low", t: "ใกล้หมด", n: mine.filter(isLowDrug).length, tone: "bad" },

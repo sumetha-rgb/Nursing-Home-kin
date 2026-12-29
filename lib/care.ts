@@ -40,6 +40,7 @@ export const fetchNurses = () => call<{ nurses: string[] }>("/api/care?op=nurses
 export const ackAlert = (id: string, note: string) => call<{ ok: boolean }>("/api/care", { op: "ack", id, note });
 
 /** แจ้งเตือนที่ยังไม่มีคนรับทราบ ดึงใหม่ทุก 1 นาที และเมื่อกลับมาที่หน้านี้ */
+export const OPEN_CARE_ALERTS = "kin-open-care-alerts";
 export function useAlerts() {
   const [alerts, setAlerts] = useState<CareAlert[]>([]);
   const reload = useCallback(() => { call<{ alerts: CareAlert[] }>("/api/care?op=alerts").then((d) => setAlerts(d.alerts)).catch(() => {}); }, []);

@@ -22,7 +22,7 @@ export const fetchCache = "force-no-store";
 type Item = { id: string; data: unknown };
 type Body =
   | { op: "seed"; items: Item[] }
-  | { op: "upsert"; items: Item[] }
+  | { op: "upsert"; items: Item[]; residentId?: string }
   | { op: "delete"; ids: string[] }
   | { op: "replace"; items: Item[] }
   | { op: "clear" };
@@ -584,10 +584,19 @@ export async function POST(req: NextRequest, { params }: { params: { key: string
         if (invGuard) body.items = invGuard.items;
         const fresh = body.items.filter((x) => !prev.has(x.id));
         const changed = body.items.filter((x) => prev.has(x.id));
-        const owners = await ownerBranches(s, fresh, me, false);
+        // Profile entries have an exact resident ID, even when names are duplicated.
+        let pinned: ResidentRow | undefined;
+        if (key === "health" && body.residentId) {
+          if (fresh.length !== 1 || changed.length || !Array.isArray(fresh[0].data)) return bad("ข้อมูลบันทึกไม่ถูกต้อง");
+          [pinned] = await sql`SELECT id, full_name, branch_name FROM residents WHERE id = ${body.residentId}` as ResidentRow[];
+          if (!pinned || (branch && pinned.branch_name !== branch)) return forbidden();
+          fresh[0].data[1] = pinned.full_name;
+          fresh[0].data[8] = me.name;
+        }
+        const owners = pinned ? [pinned.branch_name] : await ownerBranches(s, fresh, me, false);
         const freshBranch = fresh.map((it, i) => owners?.[i] ?? (branchOf(s, it.data) as string | null) ?? me.branch);
         const changedBranch = changed.map((it) => prev.get(it.id)!.branch ?? (branchOf(s, it.data) as string | null));
-        const freshRids = await residentIds(s, fresh, freshBranch);
+        const freshRids = pinned ? [pinned.id] : await residentIds(s, fresh, freshBranch);
         const changedRids = await residentIds(s, changed, changedBranch, await currentResidentIds(s, changed.map((x) => x.id)));
         const roomQs = key === "residents" ? contractRoomQueries(s, changed, prev) : [];
         const queries = [
@@ -696,6 +705,7 @@ export async function POST(req: NextRequest, { params }: { params: { key: string
     return bad("database error", 500);
   }
   await audit(req, me, logs);
+  if (key === "health" && body.op === "upsert" && body.residentId) return NextResponse.json({ ok: true });
   return NextResponse.json(await list(key, s, branch, me));
 }
 
