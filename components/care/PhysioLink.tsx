@@ -6,7 +6,7 @@ import { useApp } from "@/lib/app";
 import { fromText } from "@/components/Toaster";
 import { useResidents } from "@/lib/care";
 import { type PhysioBlock, type PhysioCase } from "@/lib/physio";
-import { carryName, carryWhyNot, lookAlike, NOCOURSE_WHY, PICK_WHY, sheetNo, WAIT_WHY } from "@/lib/rehabSheet";
+import { matchesService, carryName, carryWhyNot, lookAlike, NOCOURSE_WHY, PICK_WHY, sheetNo, WAIT_WHY } from "@/lib/rehabSheet";
 import { WAIT_CONTRACT_MSG, waitContract } from "@/lib/rooms";
 
 const hm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
@@ -31,12 +31,12 @@ export default function PhysioLink({ b, today, cases, onClose, onDone }: {
   const guess = useMemo(() => (a ? lookAlike(a, residents.map((r) => ({ ...r, name: r.full_name })))[0] ?? null : null), [a, residents]);
   useEffect(() => {
     setCid(""); setBusy(false); setRid(b?.ap?.rid ?? "");
-    setName(b?.ap?.total ? carryName(b.ap.unit, b.ap.total) : "");
+    setName(b?.ap?.total ? carryName(b.ap.unit, b.ap.total, b.ap.service) : "");
   }, [b]);
   useEffect(() => { if (b && !b.ap?.rid && guess) setRid((x) => x || guess.id); }, [b, guess]);
   if (!b || !a) return null;
 
-  const who = residents.find((r) => r.id === rid), mine = a.why === NOCOURSE_WHY ? [] : cases.filter((c) => c.resident_id === rid && c.used < c.total), n = sheetNo(a.no);
+  const who = residents.find((r) => r.id === rid), mine = a.why === NOCOURSE_WHY ? [] : cases.filter((c) => c.resident_id === rid && c.used < c.total && matchesService(c, a)), n = sheetNo(a.no);
   const isToday = b.date === today, second = !!a.nth && !!a.course, over = !!a.course && !a.nth;
   const eq = mine.filter((c) => c.total === a.total), auto = a.why === PICK_WHY ? null : eq.length === 1 ? eq[0] : mine.length === 1 ? mine[0] : null, pick = auto ?? mine.find((c) => c.id === cid) ?? null;
   // อยู่ในทะเบียนแล้วแต่แคชเชียร์ยังไม่ได้เปิดสัญญา = ยังผูกคอร์สและตัดคอร์สไม่ได้
@@ -45,7 +45,7 @@ export default function PhysioLink({ b, today, cases, onClose, onDone }: {
   const ready = isToday && !!rid && (mine.length ? !!pick : !no && !!name.trim());
   const save = async () => {
     setBusy(true);
-    const r = await fetch("/api/rehab-sheet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "link", branch: b.branch ?? who?.branch_name ?? undefined, date: b.date, cell: a.cell, name: a.name, residentId: rid, ...(pick ? { courseId: pick.id } : { courseName: name.trim() }) }) }).catch(() => null);
+    const r = await fetch("/api/rehab-sheet", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ op: "link", branch: b.branch ?? who?.branch_name ?? undefined, date: b.date, cell: a.cell, name: a.name, service: a.service, no: a.no, total: a.total, residentId: rid, ...(pick ? { courseId: pick.id } : { courseName: name.trim() }) }) }).catch(() => null);
     const d = await r?.json().catch(() => null);
     setBusy(false);
     if (!r?.ok) return toast({ ...fromText(d?.error || "ผูกคอร์สไม่สำเร็จ ลองใหม่อีกครั้ง"), type: "warn" });
@@ -58,7 +58,7 @@ export default function PhysioLink({ b, today, cases, onClose, onDone }: {
       <div className="form-grid">
         <dl className="pk-kv md:col-span-2">
           <dt>เวลานัด</dt><dd>{b.s == null || b.e == null ? "-" : `${hm(b.s)}–${hm(b.e)} น.`}{b.therapist_name ? ` · ${b.therapist_name}` : ""}</dd>
-          <dt>ครั้งที่ในชีต</dt><dd>{a.no ? `${a.no}${a.total ? ` จาก ${a.total}${n && n <= a.total ? ` · ทำแล้วจะเหลือ ${a.total - n}` : ""}` : ""}` : "ไม่ได้เขียน"}</dd>
+          <dt>ครั้งที่ในชีต</dt><dd>{a.service} {a.no ? `${a.no}${a.total ? ` จาก ${a.total}${n && n <= a.total ? ` · ทำแล้วจะเหลือ ${a.total - n}` : ""}` : ""}` : "ไม่ได้เขียน"}</dd>
           {a.place && <><dt>ทำที่</dt><dd>{a.place}</dd></>}
         </dl>
         {second ? <p className="md:col-span-2 ws-note">{b.done ? "บันทึกแล้ว ✓" : `นัดที่ ${a.nth} ของวันในคอร์สเดียวกัน · นักบำบัดบันทึกแล้วตัดคอร์สอีก 1 ครั้ง`}</p>

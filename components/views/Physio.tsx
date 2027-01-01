@@ -122,13 +122,13 @@ export function Physio() {
   const residentOf = (x: TrackRow) => cases.find((c) => c.id === x.caseId)?.resident_id ?? cases.find((c) => c.resident_name === x.resident)?.resident_id ?? null;
   /** บันทึกแทนนักบำบัดจากตารางได้เลย (ผู้จัดการสาขา ผู้บริหาร หัวหน้าที่มีสิทธิ์บันทึกการฟื้นฟู) */
   const canRec = can(user, "physio.record");
-  const recOk = (c: PhysioCase, date = tIso) => canRec && leftOf(c) > 0 && !courseExpired(c) && date >= tIso && !(date === tIso ? (d?.today ?? []).some((t) => t.course_id === c.id) : c.early?.includes(date)) && !(d?.visits ?? []).some((v) => v.course_id === c.id && v.therapist_id !== user?.id);
+  const recOk = (c: PhysioCase, date = tIso) => canRec && leftOf(c) > 0 && !courseExpired(c) && !(date === tIso ? d?.today.some((t) => t.course_id === c.id) : d?.log?.some((t) => t.course_id === c.id && t.date === date)) && !(d?.visits ?? []).some((v) => v.course_id === c.id && v.therapist_id !== user?.id);
   const openRow = (x: TrackRow) => {
     const c = cases.find((k) => k.id === x.caseId);
-    if (["done", "noRecord"].includes(x.status) && x.caseId) return setHist({ id: x.caseId, name: x.resident });
-    // นัดวันนี้/ข้างหน้าที่ยังไม่ทำ = หน้าต่างนัดเดียว (ให้คนอื่นทำแทนเฉพาะวันนั้น) · นัดที่ผ่านไปแล้ว = แผนทั้งคอร์ส
-    // นัดวันนี้หรือวันข้างหน้าที่มาจากชีต (เวลา/คนทำแก้ที่ชีต) = เปิดแบบบันทึกเลย
-    if (c && d && c.sheet?.includes(x.date) && recOk(c, x.date)) return setRecT(caseTarget(c, tIso, user, d.therapists, undefined, undefined, x.date));
+    if (x.status === "done" && x.caseId) return setHist({ id: x.caseId, name: x.resident });
+    // นัดย้อนหลังเปิดแบบบันทึกโดยตรง ไม่เปิดให้แก้แผนของวันก่อน
+    if (c && d && (!canAssign || x.date < tIso || c.sheet?.includes(x.date)) && recOk(c, x.date)) return setRecT(caseTarget(c, tIso, user, d.therapists, undefined, undefined, x.date));
+    if (x.status === "noRecord" && x.caseId) return setHist({ id: x.caseId, name: x.resident });
     if (c && canAssign) { if (x.date >= (d?.date ?? "")) setSlot({ c, date: x.date }); else setPick(c); }
   };
   const todayIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
@@ -194,7 +194,7 @@ export function Physio() {
 
         {pg === "ตารางงานทีมฟื้นฟู" && <>
         <Section title="ตารางงานทีมฟื้นฟู" sub={canAssign ? "กดช่องว่างเพื่อลงนัด · ลากนัดไปช่องใหม่เพื่อย้ายเวลาหรือเปลี่ยนคนทำทันที · กดนัดเพื่อดูรายละเอียดหรือยกเลิก" : "นัดของนักบำบัดทุกคน"}>
-          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} onOpen={openRow} onlyIds={disc ? new Set([...rows.map((r) => r.id), ...(d.sheets ?? []).flatMap((s) => s.nicks ?? []).filter((n) => unitDisc(n.unit) === disc).map((n) => n.id)]) : null} onBlock={canAssign || canRec ? setLinkB : undefined}
+          <PhysioCalendar d={d} cases={cases} therapists={rows} today={todayIso} canAssign={canAssign} openAll={canRec} onOpen={openRow} onlyIds={disc ? new Set([...rows.map((r) => r.id), ...(d.sheets ?? []).flatMap((s) => s.nicks ?? []).filter((n) => unitDisc(n.unit) === disc).map((n) => n.id)]) : null} onBlock={canAssign || canRec ? setLinkB : undefined}
             onAdd={(date, time, tid) => setBook({ mode: "add", date, time, tid })}
             onMove={moveNow} onBadDrop={(why) => toast({ type: "warn", title: "ย้ายมาตรงนี้ไม่ได้", detail: `${why} · นัดอยู่ที่เดิม` })} />
         </Section>

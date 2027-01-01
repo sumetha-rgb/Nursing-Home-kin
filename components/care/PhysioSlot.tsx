@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Modal } from "../ui";
 import { useApp } from "@/lib/app";
 import { hm, noBad, NoField, noOut, PlacePick, toMin } from "./PhysioFields";
-import { autoNo, blockHit, blockText, busyCases, PhysioBlock, discTag, staffTag, dayLabel, dowOf, DAY_FULL, DAY_TH, minOn, PhysioCase, placeOn, projectDates, sheetNoDiff, Therapist, timeOn, whoOn } from "@/lib/physio";
+import { autoNo, blockHit, blockText, busyCases, PhysioBlock, discTag, staffTag, dayLabel, dowOf, DAY_FULL, DAY_TH, minOn, PhysioCase, placeOn, projectDates, sheetSessionLabel, Therapist, timeOn, whoOn } from "@/lib/physio";
 
 const TH_MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 
@@ -87,7 +87,7 @@ export default function PhysioSlot({ target, cases, therapists, today, blocks, d
         <div className="pa-slothead">
           <b>{DAY_FULL[dowOf(date)]} {dayLabel(date).replace(/^\S+ /, "")} · {span} น.</b>
           <span>{c.name} · ครั้งที่ {noWas || auto} จาก {c.total}{auto <= c.total ? ` · ทำแล้วจะเหลือ ${c.total - auto}` : ""} · {len} นาที</span>
-          {sheetNoDiff(c, date, auto) && <span>ชีตเขียนครั้งที่ {sheetNoDiff(c, date, auto)} · ระบบนับจากที่บันทึกจริง</span>}
+          {c.sheet_slot?.[date]?.no && <span>ตามชีต {sheetSessionLabel(c.sheet_slot[date])} · ยอดคอร์สนับจากที่บันทึกจริง</span>}
           <span>คนทำนัดนี้: <b>{now?.name ?? "-"}</b></span>
           {placeOn(c, date) && <span>ห้องที่ทำ: {placeOn(c, date)}</span>}
           {c.plan_slots?.memo?.[date] && <span>หมายเหตุ: {c.plan_slots.memo[date]}</span>}

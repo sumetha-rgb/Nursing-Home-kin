@@ -17,11 +17,11 @@ import { hasDetail, scoreTest, TESTS } from "@/lib/rehabTests";
 import { ptMeasure } from "@/lib/rehabEval";
 import { cleanExam } from "@/lib/physioExam";
 import { pushTo } from "@/lib/push";
-import { courseLifeMonths, courseMinutes, dayLabel, dowOf, hideReasons, minOn, NO_RE, onDate, packSlots, schedOf, teamOf, thNowText, timeOn, whoOn, type PhysioBlock, type PlanSlots } from "@/lib/physio";
+import { courseLifeMonths, courseMinutes, dayLabel, dowOf, hideReasons, minOn, NO_RE, onDate, packSlots, schedOf, teamOf, thNowText, timeOn, validAppointmentDate, whoOn, type PhysioBlock, type PlanSlots } from "@/lib/physio";
 import { INTAKE_SINCE } from "@/lib/vitalPlan";
 import { AUTO_BY, CARRY_BY, carryBy, carrySql, courseCut, voidQuery, type CourseCut } from "@/lib/physioPackages";
 import { thaiDateStamp } from "@/lib/receiptNo";
-import { applySheets, PICK_WHY, resolve, SHEET_LOCK, sheetNo, sheetPeople, withStarts, type SheetCase, type SheetLogRow } from "@/lib/rehabSheet";
+import { applySheets, sameSheetSlot, PICK_WHY, resolve, SHEET_LOCK, sheetNo, sheetPeople, withStarts, type SheetCase, type SheetLogRow } from "@/lib/rehabSheet";
 import { addCarry, casesOf, loadSheets, sheetCovers, sheetSlots, startsOf } from "@/lib/rehabSheetServer";
 
 export const dynamic = "force-dynamic";
@@ -80,6 +80,12 @@ export const fetchCache = "force-no-store";
  *  POST { op: "doc_settings", key, value }                 ตั้งข้อความในเอกสาร (ผู้จัดการขึ้นไป)
  */
 const bad = (msg: string, status = 400) => NextResponse.json({ error: msg }, { status });
+function imageResponse(src: string | null, missing = "ไม่พบรูป") {
+  const m = src?.match(/^data:(image\/[a-z]+);base64,(.+)$/);
+  if (!m) return bad(missing, 404);
+  const bytes = new Uint8Array(Buffer.from(m[2], "base64"));
+  return new NextResponse(bytes, { headers: { "Content-Type": m[1], "Cache-Control": "private, max-age=86400" } });
+}
 const scoped = (me: SessionUser) => me.role !== "Global Admin";
 const canRead = (me: SessionUser) => can(me, "residents") || can(me, "health_logs") || can(me, "app.staff") || can(me, "careplan");
 const canManage = (me: SessionUser) => can(me, "residents");
@@ -114,10 +120,13 @@ function stripPhysio<T>(x: T): T {
   return o as T;
 }
 const BKK_TODAY = "(now() AT TIME ZONE 'Asia/Bangkok')::date";
-/** วันนัดของบันทึกการฟื้นฟู: บันทึกก่อนวันนัด (data.for_date) = วันนัดนั้น · ปกติ = วันที่บันทึก */
+/** วันนัดของบันทึกการฟื้นฟู: บันทึกย้อนหลังหรือล่วงหน้า (data.for_date) = วันนัดนั้น · ปกติ = วันที่บันทึก */
 const APPT_DAY = (n = "") => `coalesce((${n}data->>'for_date')::date, (${n}created_at AT TIME ZONE 'Asia/Bangkok')::date)`;
-/** วันนัดข้างหน้าที่ขอบันทึกก่อน · ไม่ส่งมาหรือเป็นวันนี้ = "" · ผิดรูปแบบหรือผ่านไปแล้ว = null */
-const earlyDay = (v: unknown, today: string) => { const d = typeof v === "string" ? v : ""; return !d || d === today ? "" : /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && d > today ? d : null; };
+/** แยกวันนัดออกจากเวลาที่กดบันทึกจริง */
+const appointmentDay = (value: unknown, today: string) =>
+  value == null || value === "" ? today : validAppointmentDate(value) ? value : null;
+const appointmentAudit = (day: string, today: string) =>
+  day === today ? "" : ` · ${day < today ? "บันทึกย้อนหลังสำหรับนัด" : "บันทึกก่อนวันนัด"} ${dayLabel(day)}`;
 /** รูปถ่ายจากเครื่อง (data URL ย่อแล้ว) ไม่เกิน ~500KB · ไม่ถูกต้อง = "" */
 const imgOf = (v: unknown) => (typeof v === "string" && v.length <= 700_000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : "");
 /** จำนวนรูปงาน (JSON array หรือรูปเดียวแบบเดิม) */
@@ -345,6 +354,7 @@ export async function GET(req: NextRequest) {
           // by_id = นักบำบัดที่เช็คอินทำครั้งนั้นจริง (ไม่ใช่ผู้รับผิดชอบเคสปัจจุบัน · ย้ายเคสแล้วผลงานเดิมยังเป็นของคนเดิม)
           sql(`SELECT n.id, n.data->>'course_id' AS course_id, n.resident_name, n.author, ${DISC("n")} AS disc, (${APPT_DAY("n.")})::text AS date, ${HM("n.created_at")} AS at, n.title,
                 n.resident_id, n.data->'sheet'->>'cell' AS cell, n.data->'sheet'->>'at' AS slot,
+                n.data->'sheet'->>'service' AS service, n.data->'sheet'->>'no' AS sheet_no, (n.data->'sheet'->>'total')::int AS sheet_total,
                 coalesce(n.data->>'by_id', (SELECT v.therapist_id FROM physio_visits v WHERE v.note_id = n.id LIMIT 1)) AS by_id
               FROM clinical_notes n WHERE n.kind = 'physio' AND n.created_at > now() - interval '42 days' ${wOr("n.branch_name", "n.author")} ${br ? "" : "AND $1::text IS NOT NULL"} ORDER BY n.created_at`, pn),
           sql(`SELECT course_id, resident_name, therapist_name, ((checkin_at AT TIME ZONE 'Asia/Bangkok')::date)::text AS date, ${HM("checkin_at")} AS at
@@ -453,10 +463,8 @@ export async function GET(req: NextRequest) {
         if (scoped(me) && x.branch_name !== me.branch) return forbidden();
         let list: unknown = [];
         try { list = JSON.parse(x.photos ?? "[]"); } catch { list = []; }
-        const src = (await loadFile(Array.isArray(list) ? String(list[Math.max(0, Number(q.get("i")) || 0)] ?? "") : "")) ?? "";
-        const m = src.match(/^data:(image\/[a-z]+);base64,(.+)$/);
-        if (!m) return bad("ไม่พบรูป", 404);
-        return new NextResponse(Buffer.from(m[2], "base64"), { headers: { "Content-Type": m[1], "Cache-Control": "private, max-age=86400" } });
+        const src = Array.isArray(list) ? String(list[Math.max(0, Number(q.get("i")) || 0)] ?? "") : "";
+        return imageResponse(await loadFile(src));
       }
       case "physio_sign": {
         // ลายเซ็นผู้รับบริการ/ญาติของบันทึกการฟื้นฟู · สิทธิ์เดียวกับรูปงาน
@@ -465,9 +473,7 @@ export async function GET(req: NextRequest) {
         const [n] = (await sql`SELECT n.branch_name, n.data->>'sign_img' AS img, c.therapist_id AS owner, c.plan_slots AS slots FROM clinical_notes n LEFT JOIN physio_courses c ON c.id = n.data->>'course_id' WHERE n.id = ${q.get("note") ?? ""} AND n.kind = 'physio'`) as { branch_name: string; img: string | null; owner: string | null; slots: unknown }[];
         if (!n?.img) return bad("ไม่พบลายเซ็น", 404);
         if (scoped(me) && n.branch_name !== me.branch && !inTeam({ therapist_id: n.owner, plan_slots: n.slots }, me.id)) return forbidden();
-        const m = ((await loadFile(n.img)) ?? "").match(/^data:(image\/[a-z]+);base64,(.+)$/);
-        if (!m) return bad("ไม่พบลายเซ็น", 404);
-        return new NextResponse(Buffer.from(m[2], "base64"), { headers: { "Content-Type": m[1], "Cache-Control": "private, max-age=86400" } });
+        return imageResponse(await loadFile(n.img), "ไม่พบลายเซ็น");
       }
       case "physio_photo": {
         if (!canRead(me) && !canPhysio(me)) return forbidden();
@@ -480,10 +486,7 @@ export async function GET(req: NextRequest) {
         // รูปงาน: JSON array (หลายรูป) หรือ data URL เดียว (แบบเดิม) · i = ลำดับรูป
         let src = String((work ? v.work_photo : v.checkin_photo) ?? "");
         if (work && src.startsWith("[")) { try { src = String((JSON.parse(src) as string[])[Math.max(0, Number(q.get("i")) || 0)] ?? ""); } catch { src = ""; } }
-        src = (await loadFile(src)) ?? "";
-        const m = src.match(/^data:(image\/[a-z]+);base64,(.+)$/);
-        if (!m) return bad("ไม่พบรูป", 404);
-        return new NextResponse(Buffer.from(m[2], "base64"), { headers: { "Content-Type": m[1], "Cache-Control": "private, max-age=86400" } });
+        return imageResponse(await loadFile(src));
       }
       case "physio_today": {
         if (!canRead(me) && !canPhysio(me)) return forbidden();
@@ -809,21 +812,44 @@ ${free}` : "") : free).slice(0, 4000);
       }
       case "course_use": {
         if (!can(me, "physio.record")) return forbidden("บันทึกการฟื้นฟูได้เฉพาะนักบำบัด (สิทธิ์ บันทึกการฟื้นฟู)");
-        const [c] = (await sql(`SELECT *, ${unbilledSql("invoice_id")} AS unbilled, to_char(expires_on, 'YYYY-MM-DD') AS exp, ${BKK_TODAY}::text AS today FROM physio_courses WHERE id = $1`, [String(b.courseId ?? "")])) as Record<string, string & number>[];
+        const [c] = (await sql(`SELECT id, name, branch_name, resident_id, resident_name, therapist_id, plan_days, plan_dates, plan_slots, plan_minutes, used, total, created_by,
+          (created_at AT TIME ZONE 'Asia/Bangkok')::date::text AS created_day, to_char(expires_on, 'YYYY-MM-DD') AS exp, ${BKK_TODAY}::text AS today FROM physio_courses WHERE id = $1`, [String(b.courseId ?? "")])) as (Parameters<typeof schedOf>[0] & {
+          id: string; name: string; branch_name: string; resident_id: string; resident_name: string; therapist_id: string | null;
+          exp: string | null; today: string; created_day: string; used: number; total: number; created_by: string | null; plan_minutes: number | null;
+        })[];
         if (!c) return bad("ไม่พบคอร์ส", 404);
         if (scoped(me) && c.branch_name !== me.branch && !inTeam(c, me.id)) return forbidden();
         if (c.exp && c.exp < c.today) return bad(expiredMsg(c.exp), 409);
-        // กดนัดข้างหน้าในตารางแล้วบันทึกเลย (28 ธ.ค. 2569): วันที่ทำ = วันนี้ · นัดวันนั้นขึ้นว่าบันทึกแล้ว ไม่ตัดซ้ำเมื่อถึงวัน
-        const early = earlyDay(b.forDate, c.today), day = early || c.today;
-        if (early === null) return bad("นัดนี้ผ่านไปแล้ว · ปิดแล้วเปิดตารางใหม่");
-        if (early && !onDate(schedOf(c as unknown as Parameters<typeof schedOf>[0]), early) && !(await sheetSlots(c.branch_name, c.id, early))) return bad("ไม่พบนัดวันนั้นของคอร์สนี้ · ปิดแล้วเปิดตารางใหม่", 409);
+        const day = appointmentDay(b.forDate, c.today);
+        if (!day) return bad("วันนัดไม่ถูกต้อง");
+        const otherDay = day !== c.today;
+        // ตรวจช่องนัดอีกครั้งก่อนตัดยอด เผื่อชีตเปลี่ยนบริการระหว่างเปิดแบบบันทึก
+        let sheet;
+        if (b.slot) {
+          const slot = obj(b.slot), [st] = await loadSheets(c.branch_name, day);
+          const days = st?.days.filter((d) => d.date === day) ?? [];
+          const appt = days.length ? resolve(days, st.names, await casesOf(c.branch_name), st.residents, true).placed.find((p) => p.cell === slot.cell) : undefined;
+          if (!appt || appt.course !== c.id || !sameSheetSlot(appt, slot)) return bad("นัดหรือคอร์สในชีตเปลี่ยนแล้ว · ปิดแล้วเปิดตารางใหม่", 409);
+          const duplicate = await sql(`SELECT 1 FROM clinical_notes n WHERE n.kind = 'physio' AND n.resident_id = $1
+            AND ${APPT_DAY("n.")} = $2::date AND n.data->'sheet'->>'cell' = $3 LIMIT 1`, [c.resident_id, day, appt.cell]);
+          if (duplicate.length) return bad("นัดช่องนี้มีบันทึกแล้ว · ไม่ตัดคอร์สซ้ำ", 409);
+          const at = `${String(Math.floor(appt.s / 60)).padStart(2, "0")}:${String(appt.s % 60).padStart(2, "0")}`;
+          sheet = { cell: appt.cell, service: appt.service, no: appt.no, total: appt.total, at };
+        }
+        if (otherDay && b.visitId) return bad("ไม่สามารถใช้เช็คอินของวันนี้กับนัดวันอื่นได้");
+        if (otherDay && !sheet) {
+          const fromSheet = (await sheetCovers(c.branch_name, [day])).has(day);
+          // แผนรายสัปดาห์ไม่ใช่นัดก่อนเปิดคอร์ส ส่วนชีตอาจมีนัดจริงก่อนผูกคอร์ส
+          const scheduled = fromSheet ? await sheetSlots(c.branch_name, c.id, day) : day >= c.created_day && onDate(schedOf(c), day);
+          if (!scheduled) return bad("ไม่พบนัดวันนั้นของคอร์สนี้ · ปิดแล้วเปิดตารางใหม่", 409);
+        }
         /** อายุคอร์ส: ตั้งวันหมดอายุตอนตัดครั้งแรก (คอร์สที่ขาย · คอร์สจากใบไม่มีวันหมดอายุ) */
         const life = !c.exp && Number(c.used) === 0 && !String(c.created_by ?? "").startsWith(AUTO_BY) && !String(c.created_by ?? "").startsWith(`${CARRY_BY} `) ? courseLifeMonths(Number(c.total)) : 0;
         // นักบำบัด: บันทึกได้เลย ไม่ต้องเช็คอินก่อน (22 ธ.ค. 2569) · รูปงานไม่บังคับ (25 ธ.ค. 2569) · เช็คอินค้างไว้ = ผูกกับเช็คอินนั้น
         // รูปงาน 0–10 รูป (เก็บเป็น JSON array ในช่อง work_photo)
         const photos = (Array.isArray(b.photos) ? b.photos : [b.photo]).map(imgOf).filter(Boolean).slice(0, 10);
         let visitId = text(b.visitId, 80);
-        const field = isTherapist(me.role) || !!visitId || b.direct === true;
+        const field = otherDay || isTherapist(me.role) || !!visitId || b.direct === true;
         if (field) {
           if (visitId) {
             const [v] = (await sql`SELECT id FROM physio_visits WHERE id = ${visitId} AND course_id = ${c.id} AND note_id IS NULL AND therapist_id = ${me.id}`) as { id: string }[];
@@ -834,14 +860,14 @@ ${free}` : "") : free).slice(0, 4000);
                 AND (checkin_at AT TIME ZONE 'Asia/Bangkok')::date = ${BKK_TODAY}`, [c.id])) as { id: string; therapist_id: string | null; name: string | null }[];
             const other = live.find((v) => v.therapist_id !== me.id);
             if (other) return bad(`${other.name || "นักบำบัดคนอื่น"} กำลังทำเคสนี้อยู่ (เช็คอินแล้ว ยังไม่บันทึก)`, 409);
-            visitId = early ? "" : live[0]?.id ?? "";
+            visitId = otherDay ? "" : live[0]?.id ?? "";
             // ไม่มีเช็คอิน: กันกดซ้ำ/ส่งซ้ำจนตัดคอร์สเกิน (วันละ 1 ครั้งต่อคอร์ส เหมือนปุ่มใน KinApp)
             if (!visitId) {
               // ชีตลงนัดคอร์สนี้ 2 นัดในวันเดียว (เช่น PT และ OT) = บันทึกได้ครบตามจำนวนนัด · nth = ครั้งที่เท่าไรของวันนี้ที่กำลังบันทึก
               const nth = Number(b.nth) || 1;
               const dups = (await sql(`SELECT author, ${HM("created_at")} AS at FROM clinical_notes WHERE kind = 'physio' AND data->>'course_id' = $1
                   AND ${APPT_DAY()} = $2::date ORDER BY created_at DESC`, [c.id, day])) as { author: string | null; at: string }[], dup = dups[0];
-              if (dup && (nth !== dups.length + 1 || nth > (await sheetSlots(c.branch_name, c.id, day)))) return bad(`${early ? `นัด${dayLabel(early)} บันทึกแล้ว` : "คอร์สนี้บันทึกแล้ววันนี้"} ${dup.at} น.${dup.author ? ` โดย ${dup.author}` : ""} · ไม่ตัดคอร์สซ้ำ`, 409);
+              if (dup && (nth !== dups.length + 1 || nth > (await sheetSlots(c.branch_name, c.id, day)))) return bad(`${otherDay ? `นัด${dayLabel(day)} บันทึกแล้ว` : "คอร์สนี้บันทึกแล้ววันนี้"} ${dup.at} น.${dup.author ? ` โดย ${dup.author}` : ""} · ไม่ตัดคอร์สซ้ำ`, 409);
             }
           }
         }
@@ -853,24 +879,24 @@ ${free}` : "") : free).slice(0, 4000);
         // ลายเซ็นผู้รับบริการ/ญาติ (ไม่บังคับ): ข้อมูลผู้เซ็นอยู่ใน data.sign · รูปอยู่ใน data.sign_img (ไม่ส่งไปกับรายการบันทึก · เปิดดูที่ op=physio_sign)
         const sg = obj(b.sign), signPng = imgOf(sg.img);
         const sign = signPng ? { sign: { by: text(sg.by, 20) === "ญาติ" ? "ญาติ" : "ผู้รับบริการ", name: text(sg.name, 80) || null }, sign_img: await saveFile(signPng, "physio-sign") } : {};
-        // นับต่อจากเลขในชีต: ชีตนำหน้าระบบ (ทำไปแล้วแต่ไม่มีบันทึก) = ขยับตามชีตก่อน แล้วตัดครั้งนี้
-        const before = Math.max(Number(c.used), (await startsOf(c.branch_name, c.today)).get(c.id)?.used ?? 0);
+        // นับยอดตั้งต้นจากชีตถึงก่อนวันนัด เพื่อไม่นับนัดย้อนหลังครั้งนี้ซ้ำ
+        const before = Math.max(Number(c.used), (await startsOf(c.branch_name, day < c.today ? day : c.today)).get(c.id)?.used ?? 0);
         const done = (await sql`UPDATE physio_courses SET used = greatest(used, ${before}::int) + 1, status = CASE WHEN greatest(used, ${before}::int) + 1 >= total THEN 'ครบแล้ว' ELSE status END,
                                   expires_on = CASE WHEN ${life}::int > 0 AND used = 0 AND expires_on IS NULL THEN (${c.today}::date + make_interval(months => ${life}::int))::date ELSE expires_on END
-                                WHERE id = ${c.id} AND greatest(used, ${before}::int) < total AND (expires_on IS NULL OR expires_on >= ${c.today}::date)
+                                WHERE id = ${c.id} AND used = ${c.used}::int AND greatest(used, ${before}::int) < total AND (expires_on IS NULL OR expires_on >= ${c.today}::date)
                                 RETURNING used, total, to_char(expires_on, 'YYYY-MM-DD') AS expires_on`) as { used: number; total: number; expires_on: string | null }[];
-        if (!done.length) return bad("คอร์สนี้ใช้ครบจำนวนครั้งแล้ว หรือหมดอายุแล้ว", 409);
+        if (!done.length) return bad("ยอดคอร์สเปลี่ยนไป ใช้ครบ หรือหมดอายุแล้ว · โหลดตารางใหม่ก่อนบันทึก", 409);
         const skip = done[0].used === before + 1 ? before - Number(c.used) : 0;
         const id = randomUUID();
         await sql`INSERT INTO clinical_notes (id, resident_id, resident_name, branch_name, kind, title, body, data, author)
                   VALUES (${id}, ${c.resident_id}, ${c.resident_name}, ${c.branch_name}, 'physio', ${`${c.name} ครั้งที่ ${done[0].used}/${done[0].total}`}, ${text(b.body, 4000) || null},
-                          ${JSON.stringify({ ...physioData(obj(b.data)), ...(direct ? { minutes: mins } : {}), course_id: c.id, ...(early ? { for_date: early } : {}), session: done[0].used, ...(skip > 0 ? { before: skip } : {}), disc: by.disc, ...sign })}::jsonb, ${me.name})`;
+                          ${JSON.stringify({ ...physioData(obj(b.data)), ...(direct ? { minutes: mins } : {}), course_id: c.id, ...(sheet ? { sheet } : {}), ...(otherDay ? { for_date: day } : {}), session: done[0].used, ...(skip > 0 ? { before: skip } : {}), disc: by.disc, ...sign })}::jsonb, ${me.name})`;
         const an = await numberSession(id).catch((e) => { console.error("numberSession", e); return null; });
         if (visitId) await sql`UPDATE physio_visits SET note_id = ${id}, work_photo = ${workPhoto}, done_at = now() WHERE id = ${visitId} AND note_id IS NULL`;
         // ไม่ได้เช็คอิน: เก็บครั้งนี้ไว้ด้วย (รูปงาน คนทำ นาที) · checkin_photo ว่าง = ไม่มีรูปเช็คอิน
         if (direct) await sql`INSERT INTO physio_visits (id, course_id, resident_id, resident_name, branch_name, therapist_id, therapist_name, checkin_photo, checkin_at, work_photo, note_id, done_at)
             VALUES (${randomUUID()}, ${c.id}, ${c.resident_id}, ${c.resident_name}, ${c.branch_name}, ${by.id}, ${by.name}, '', now() - make_interval(mins => ${mins}::int), ${workPhoto}, ${id}, now())`;
-        await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, summary: `ใช้คอร์ส ${c.name} ครั้งที่ ${done[0].used}/${done[0].total}${skip > 0 ? ` (นับต่อจาก ${before} ครั้งในชีต)` : ""}${early ? ` · บันทึกก่อนวันนัด ${dayLabel(early)}` : ""}${an ? ` · ${an}` : ""} · ${c.resident_name}${life && done[0].expires_on ? ` · เริ่มนับอายุคอร์ส ${life} เดือน ใช้ได้ถึง ${done[0].expires_on}` : ""}`, branch: c.branch_name }]);
+        await audit(req, me, [{ area: "physio", action: "update", recordId: c.id, summary: `ใช้คอร์ส ${c.name} ครั้งที่ ${done[0].used}/${done[0].total}${skip > 0 ? ` (นับต่อจาก ${before} ครั้งในชีต)` : ""}${appointmentAudit(day, c.today)}${an ? ` · ${an}` : ""} · ${c.resident_name}${life && done[0].expires_on ? ` · เริ่มนับอายุคอร์ส ${life} เดือน ใช้ได้ถึง ${done[0].expires_on}` : ""}`, branch: c.branch_name }]);
         return NextResponse.json({ ok: true, used: done[0].used, total: done[0].total, expires_on: done[0].expires_on, an });
       }
       case "physio_checkin": {
@@ -1437,32 +1463,32 @@ ${free}` : "") : free).slice(0, 4000);
         return NextResponse.json({ ok: true, doc: v.doc_no, mode: "void", net: 0 });
       }
       case "physio_free": {
-        // เฉพาะนัดของวันนี้หรือวันข้างหน้าใน Google Sheet ที่ยังไม่มีคอร์ส (ลงงานก่อน แคชเชียร์เปิดคอร์สหรือกำหนดราคาทีหลัง) · นอกนั้นต้องมีคอร์สก่อน
+        // เฉพาะนัดใน Google Sheet ที่ยังไม่มีคอร์ส (ลงงานก่อน แคชเชียร์เปิดคอร์สหรือกำหนดราคาทีหลัง) · นอกนั้นต้องมีคอร์สก่อน
         if (!can(me, "physio.record")) return forbidden("บันทึกการฟื้นฟูได้เฉพาะนักบำบัด (สิทธิ์ บันทึกการฟื้นฟู)");
         const [r] = (await sql(`SELECT id, full_name, branch_name, ${BKK_TODAY}::text AS today FROM residents WHERE id = $1`, [text(b.residentId, 80)])) as { id: string; full_name: string; branch_name: string; today: string }[];
         if (!r) return bad("ไม่พบผู้รับบริการ", 404);
         if (scoped(me) && r.branch_name !== me.branch) return forbidden();
-        const early = earlyDay(b.forDate, r.today), on = early || r.today;
-        if (early === null) return bad("นัดนี้ผ่านไปแล้ว · ปิดแล้วเปิดตารางใหม่");
-        const cell = text(b.cell, 10), [st] = await loadSheets(r.branch_name, r.today), day = st?.days.filter((x) => x.date === on) ?? [];
+        const on = appointmentDay(b.forDate, r.today);
+        if (!on) return bad("วันนัดไม่ถูกต้อง");
+        const cell = text(b.cell, 10), [st] = await loadSheets(r.branch_name, on), day = st?.days.filter((x) => x.date === on) ?? [];
         const mine = day.length ? resolve(day, st.names, await casesOf(r.branch_name), st.residents, true).placed.filter((x) => x.rid === r.id) : [], a = mine.find((x) => x.cell === cell);
-        if (!a || a.name !== text(b.name, 80)) return bad(st ? "นัดนี้ในชีตเพิ่งเปลี่ยน · ปิดแล้วเปิดตารางใหม่" : "ต้องมีคอร์สทีมฟื้นฟูก่อนจึงจะบันทึกได้", 409);
+        if (!a || a.name !== text(b.name, 80) || !sameSheetSlot(a, b)) return bad(st ? "นัดนี้ในชีตเพิ่งเปลี่ยน · ปิดแล้วเปิดตารางใหม่" : "ต้องมีคอร์สทีมฟื้นฟูก่อนจึงจะบันทึกได้", 409);
         if (a.course || a.why === PICK_WHY) return bad("ตอนนี้มีคอร์สแล้ว · ปิดแล้วกดนัดนี้ใหม่เพื่อตัดคอร์ส", 409);
         const photos = (Array.isArray(b.photos) ? b.photos : []).map(imgOf).filter(Boolean).slice(0, 10);
         const mins = Math.min(300, Math.max(1, Math.round(Number(obj(b.data).minutes)) || a.e - a.s || 60)), by = await doneBy(me, b.forId, b.disc);
         const workImg = photos.length ? JSON.stringify(await Promise.all(photos.map((p) => saveFile(p, "physio")))) : "";
         const id = randomUUID(), at = `${String(Math.floor(a.s / 60)).padStart(2, "0")}:${String(a.s % 60).padStart(2, "0")}`, no = sheetNo(a.no);
-        const data = { ...physioData(obj(b.data)), minutes: mins, nocourse: true, ...(early ? { for_date: early } : {}), by_id: by.id, disc: by.disc, sheet: { cell, at, no: a.no, total: a.total }, ...(workImg ? { work_img: workImg } : {}) };
-        // บันทึกได้ไม่เกินจำนวนนัดของคนนี้ในชีตวันนี้ และช่องละ 1 ครั้ง (กันกดซ้ำหรือสองคนกดพร้อมกัน)
+        const data = { ...physioData(obj(b.data)), minutes: mins, nocourse: true, ...(on !== r.today ? { for_date: on } : {}), by_id: by.id, disc: by.disc, sheet: { cell, at, service: a.service, no: a.no, total: a.total }, ...(workImg ? { work_img: workImg } : {}) };
+        // บันทึกได้ไม่เกินจำนวนนัดของคนนี้ในชีตวันนั้น และช่องละ 1 ครั้ง (กันกดซ้ำหรือสองคนกดพร้อมกัน)
         const [, put] = (await sql.transaction([sql(`SELECT pg_advisory_xact_lock(hashtext('physio-free'))`),
           sql(`INSERT INTO clinical_notes (id, resident_id, resident_name, branch_name, kind, title, body, data, author)
             SELECT $1, $2, $3, $4, 'physio', $5, $6, $7::jsonb, $8
             WHERE (SELECT count(*) FROM clinical_notes n WHERE n.kind = 'physio' AND n.resident_id = $2 AND ${APPT_DAY("n.")} = $11::date) < $9::int
               AND NOT EXISTS (SELECT 1 FROM clinical_notes n WHERE n.kind = 'physio' AND n.resident_id = $2 AND n.data->'sheet'->>'cell' = $10 AND ${APPT_DAY("n.")} = $11::date) RETURNING id`,
-            [id, r.id, r.full_name, r.branch_name, `การฟื้นฟู (ยังไม่มีคอร์ส)${no && a.total ? ` · ในชีตครั้งที่ ${no}/${a.total}` : ""}`, text(b.body, 4000) || null, JSON.stringify(data), me.name, mine.length, cell, on])])) as unknown as { id: string }[][];
+            [id, r.id, r.full_name, r.branch_name, `การฟื้นฟู${a.service ? ` ${a.service}` : ""} (ยังไม่มีคอร์ส)${no && a.total ? ` · ในชีตครั้งที่ ${no}/${a.total}` : ""}`, text(b.body, 4000) || null, JSON.stringify(data), me.name, mine.length, cell, on])])) as unknown as { id: string }[][];
         if (!put.length) return bad("นัดนี้บันทึกแล้ว · ไม่บันทึกซ้ำ", 409);
         const an = await numberSession(id).catch((e) => { console.error("numberSession", e); return null; });
-        await audit(req, me, [{ area: "physio", action: "create", recordId: id, summary: `บันทึกการฟื้นฟูโดยยังไม่มีคอร์ส${early ? ` · บันทึกก่อนวันนัด ${dayLabel(early)}` : ""}${an ? ` · ${an}` : ""} · ${r.full_name} · รอแคชเชียร์${by.id !== me.id ? ` · บันทึกแทน ${by.name}` : ""}`, branch: r.branch_name }]);
+        await audit(req, me, [{ area: "physio", action: "create", recordId: id, summary: `บันทึกการฟื้นฟูโดยยังไม่มีคอร์ส${appointmentAudit(on, r.today)}${an ? ` · ${an}` : ""} · ${r.full_name} · รอแคชเชียร์${by.id !== me.id ? ` · บันทึกแทน ${by.name}` : ""}`, branch: r.branch_name }]);
         return NextResponse.json({ ok: true, an, nocourse: true });
       }
       case "supply_item": {

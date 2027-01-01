@@ -5,7 +5,7 @@ import { useFirstLoading } from "@/lib/store";
 import { createPortal } from "react-dom";
 import Icon from "./Icon";
 import { ResidentPicker, SearchSelect } from "./SearchSelect";
-import { clearNotice, closeModal, openModal, useNotice } from "@/lib/notice";
+import { clearNotice, closeModal, isTopModal, openModal, useNotice } from "@/lib/notice";
 
 export function PageHeader({ title, sub, actions }: { title: string; sub?: ReactNode; actions?: ReactNode }) {
   const clean = title.replace(/\s*\([^)]*\)/g, "").trim();
@@ -522,29 +522,30 @@ export function BlankForm({ open, title, lines, onClose }: { open: boolean; titl
   );
 }
 
-export function Modal({ open, title, onClose, children, footer, wide }: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Modal({ open, title, onClose, children, footer, wide, closeOnBackdrop = true }: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; closeOnBackdrop?: boolean }) {
   const titleId=useId();
   const panel=useRef<HTMLDivElement>(null);
   const closeRef=useRef(onClose); closeRef.current=onClose;
   const [stackId,setStackId]=useState<number|null>(null);
   const notice=useNotice(stackId);
-  useEffect(()=>{if(!open)return;const id=openModal();setStackId(id);return()=>{closeModal(id);setStackId(null);};},[open]);
   const noteRef=useRef<HTMLParagraphElement>(null);
   useEffect(()=>{if(notice)noteRef.current?.scrollIntoView({block:"nearest",behavior:"smooth"});},[notice]);
   useEffect(()=>{
     if(!open)return;
+    const id = openModal();
+    setStackId(id);
     const previous=document.activeElement as HTMLElement|null;
     const oldOverflow=document.body.style.overflow;
     document.body.style.overflow="hidden";
     const focusable=()=>Array.from(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href],[tabindex="0"]')||[]).filter(el=>el.getClientRects().length>0);
     (focusable()[0]||panel.current)?.focus();
-    const key=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.stopPropagation();closeRef.current();}if(e.key==="Tab"){const list=focusable();if(!list.length){e.preventDefault();return;}const first=list[0],last=list[list.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};
+    const key=(e:KeyboardEvent)=>{if(!isTopModal(id) || e.defaultPrevented)return;if(e.key==="Escape"){e.stopPropagation();closeRef.current();}if(e.key==="Tab"){const list=focusable();if(!list.length){e.preventDefault();return;}const first=list[0],last=list[list.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus();}}};
     window.addEventListener("keydown",key);
-    return()=>{window.removeEventListener("keydown",key);document.body.style.overflow=oldOverflow;previous?.focus();};
+    return()=>{closeModal(id);window.removeEventListener("keydown",key);document.body.style.overflow=oldOverflow;previous?.focus();};
   },[open]);
   if(!open)return null;
   // แสดงที่ document.body เสมอ: ถ้าอยู่ใต้กล่องที่มี backdrop-filter/transform (เช่นแถบด้านบน) popup จะถูกจำกัดอยู่ในกล่องนั้น
-  const node = <div className="modal-overlay" onClick={onClose}><div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={"modal-panel "+(wide?"is-wide":"")} onClick={e=>e.stopPropagation()}><div className="modal-header"><h3 id={titleId}>{title}</h3><button type="button" className="icon-button" onClick={onClose} aria-label="ปิดหน้าต่าง"><Icon name="close" className="h-4 w-4" /></button></div><div className="modal-body" onInput={clearNotice} onChange={clearNotice}><PrintLetterhead title={title} />{children}<PrintFooter /></div>{notice&&<p ref={noteRef} role="alert" className="modal-notice"><Icon name="alert" className="h-4 w-4 shrink-0" />{notice}</p>}{footer&&<div className="modal-footer">{footer}</div>}</div></div>;
+  const node = <div className="modal-overlay" onClick={closeOnBackdrop ? onClose : undefined}><div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={"modal-panel "+(wide?"is-wide":"")} onClick={e=>e.stopPropagation()}><div className="modal-header"><h3 id={titleId}>{title}</h3><button type="button" className="icon-button" onClick={onClose} aria-label="ปิดหน้าต่าง"><Icon name="close" className="h-4 w-4" /></button></div><div className="modal-body" onInput={clearNotice} onChange={clearNotice}><PrintLetterhead title={title} />{children}<PrintFooter /></div>{notice&&<p ref={noteRef} role="alert" className="modal-notice"><Icon name="alert" className="h-4 w-4 shrink-0" />{notice}</p>}{footer&&<div className="modal-footer">{footer}</div>}</div></div>;
   return typeof document === "undefined" ? node : createPortal(node, document.body);
 }
 

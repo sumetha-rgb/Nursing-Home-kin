@@ -17,13 +17,13 @@ export const SHEET_LOCK = "วันนี้ใช้ตารางจาก G
 
 /** ข้อมูล 1 แท็บที่สคริปต์ในชีตส่งมา · merges = [แถว, คอลัมน์, จำนวนแถว, จำนวนคอลัมน์] (นับจาก 0) · bg = สีพื้นของแต่ละช่อง */
 export type SheetTab = { gid: string; name: string; values: string[][]; merges?: number[][]; bg?: (string | number)[][] };
-export type SheetAppt = { nick: string; unit: string; s: number; e: number; room: string; name: string; no: string; total: number | null; place: string; memo: string; cell: string; /** คนไข้ OPD: ช่องนัดไม่มีเลขห้อง */ opd?: boolean };
+export type SheetAppt = { service?: string; nick: string; unit: string; s: number; e: number; room: string; name: string; no: string; total: number | null; place: string; memo: string; cell: string; /** คนไข้ OPD: ช่องนัดไม่มีเลขห้อง */ opd?: boolean };
 /** s/e ว่าง = ทั้งวัน */
 export type SheetBusy = { nick: string; unit: string; s: number | null; e: number | null; text: string; cell: string };
 export type SheetBad = { cell: string; why: string };
 export type SheetDay = { date: string; appts: SheetAppt[]; busy: SheetBusy[]; bad: SheetBad[]; nicks: { nick: string; unit: string }[]; /** รุ่นของกติกาอ่าน (SHEET_V) */ v?: number };
 /** กติกาอ่านเปลี่ยน = เพิ่มเลขนี้ · วันที่เก็บไว้ด้วยรุ่นเก่าไม่เอามาเทียบเพื่อแจ้งเตือน (ไม่งั้นนัดเดิมจะขึ้นว่าเพิ่งเพิ่ม) */
-export const SHEET_V = 2;
+export const SHEET_V = 3;
 
 const clean = (v: unknown) => String(v ?? "").replace(/[\u200b-\u200d\ufeff]/g, "").replace(/[ \t\u00a0]+/g, " ").replace(/ *\n */g, "\n").trim();
 const one = (v: string) => v.replace(/\n+/g, " ").trim();
@@ -50,6 +50,11 @@ export function tabRange(name: string): [string, string] | null {
 
 const NAME = /^(\d{3}(?:\/\d{1,2})?)\s*([^\d\s/+(][\s\S]*)$/;
 const COUNT = /^([A-Za-z.\s]*?)\s*(\d{1,3}(?:\s*[+,]\s*\d{1,3}){0,3})\s*\/\s*(\d{1,3})(?!\d)\s*([\s\S]*)$/;
+// ประเภทบริการอยู่หน้าเลขครั้ง แยกจากหน่วยงานของนักบำบัด (เช่น IPD)
+const serviceOf = (prefix?: string) => {
+  const label = prefix?.trim().toUpperCase().replace(/\./g, "").replace(/\s+/g, " ");
+  return label?.replace(/\s/g, "") === "PMS" ? "PMS" : label || undefined;
+};
 const PLACE = /^\(|ห้อง|ชั้น|ยิม|ธารา|สระ|เตียง/;
 /** เบอร์โทรที่อยู่ช่องของตัวเอง (081-…) ไม่ใช่ "ห้อง ชื่อ" */
 const isName = (v: string) => NAME.test(v) && !/\n/.test(v) && /[ก-๙a-z]/i.test(v) && !/^0\d[\d\s-]{7,}/.test(v);
@@ -64,7 +69,7 @@ const NOTNAME = /^(ทำ|ลงนัด|ลงคิว|ลงข้อมู�
  * ช่องนัดของคนไข้ OPD (ไม่มีเลขห้อง · 25 ธ.ค. 2569): บรรทัดแรก = ชื่อ แล้วตามด้วย ลงนัด… / 62/75 / OPD / CF / อาการ / เบอร์โทร (ไม่เก็บเบอร์)
  *  ไม่เดา: ต้องขึ้นต้นด้วย คุณ หรือ NEW หรือมีเลขครั้ง / OPD / CF / ลงนัด / เบอร์โทร · ไม่งั้นเป็นงานอื่น (ประชุม ราวน์)
  */
-export function opdCard(raw: string): { name: string; no: string; total: number | null; place: string; memo: string } | null {
+export function opdCard(raw: string): { service?: string; name: string; no: string; total: number | null; place: string; memo: string } | null {
   const L = raw.split("\n").map((x) => x.trim()).filter(Boolean), top = (L[0] ?? "").replace(/^["'\s]*(?:(?:new|opd)\b[\s:]*)*/i, ""), isNew = /^["'\s]*new\b/i.test(L[0] ?? ""), khun = /^(คุณ|นาย|นาง|น\.ส\.|ด\.[ชญ]\.)/.test(top);
   const rest = [top, ...L.slice(1)].join("\n"), counts = [...rest.matchAll(OCOUNT)].filter((m) => Number(m[2] ?? m[1]) <= Number(m[3]) && Number(m[1]) > 0);
   if (!isNew && !khun && (/\d{1,2}[.:]\d{2}(?!\d)/.test(top) || !(counts.length || /\b(OPD|CF)\b/i.test(rest) || /ลงนัด|จาก\s*IPD/.test(rest) || noPhone(rest) !== rest.replace(/\s{2,}/g, " ").trim()))) return null;
@@ -75,8 +80,9 @@ export function opdCard(raw: string): { name: string; no: string; total: number 
   // นามสกุลอยู่บรรทัดถัดไป
   const down = khun && n === 1 && toks.length === 1 && !!L[1] && word(L[1]) && !/ปวด|เสื่อม|อักเสบ|ผ่าตัด|ไหล่|เข่า/.test(L[1]), name = [...toks.slice(0, n), ...(down ? [L[1]] : [])].join(" ");
   const total = counts.length ? Number(counts[0][3]) : null, same = counts.filter((m) => Number(m[3]) === total), no = [...new Set(same.flatMap((m) => [m[1], ...(m[2] ? [m[2]] : [])]))].slice(0, 4).join("+");
-  const more = [...(isNew ? ["NEW"] : []), toks.slice(n).join(" "), ...L.slice(down ? 2 : 1)].map((x) => noPhone(x.replace(OCOUNT, "").replace(/\(\s*\)/g, "")).replace(/^(?:(?:PT|OT|ST|SLP|SS|T?CM|Music|HD|OPD|ทำ)\s*)+$/i, "").trim()).filter(Boolean), pl = more.findIndex((x) => /^\(?\s*(ห้อง|ชั้น|ยิม|สระ|เตียง)/.test(x));
-  return { name: name.slice(0, 80), no, total, place: pl >= 0 ? more[pl].slice(0, 60) : "", memo: more.filter((_, x) => x !== pl).join(" · ").slice(0, 200) };
+  const more = [...(isNew ? ["NEW"] : []), toks.slice(n).join(" "), ...L.slice(down ? 2 : 1)].map((x) => noPhone(x.replace(OCOUNT, "").replace(/\(\s*\)/g, "")).replace(/^(?:(?:PMS|PT|OT|ST|SLP|SS|T?CM|Music|HD|OPD|ทำ)\s*)+$/i, "").trim()).filter(Boolean), pl = more.findIndex((x) => /^\(?\s*(ห้อง|ชั้น|ยิม|สระ|เตียง)/.test(x));
+  const prefix = counts.length ? rest.slice(0, counts[0].index).match(/\b(P\.?\s*M\.?\s*S\.?|PT(?:\s+OT)?|OT|ST|SLP|SS|T?CM|Music|HD)\s*\(?\s*$/i)?.[1] : undefined;
+  return { service: serviceOf(prefix), name: name.slice(0, 80), no, total, place: pl >= 0 ? more[pl].slice(0, 60) : "", memo: more.filter((_, x) => x !== pl).join(" · ").slice(0, 200) };
 }
 
 /** อ่าน 1 แท็บ · ไม่ใช่แท็บตาราง = null · วันที่ไม่ตรงกับชื่อแท็บ (คัดลอกแท็บแล้วยังไม่แก้วันที่) = ไม่รับวันนั้น แจ้งใน bad */
@@ -140,7 +146,7 @@ export function parseTab(tab: SheetTab): { days: SheetDay[]; bad: SheetBad[] } |
           const last = rows[j - 1], cnt = rest.map((x) => COUNT.exec(one(x))).findIndex(Boolean), m = cnt >= 0 ? COUNT.exec(one(rest[cnt]))! : null;
           const more = [...(m?.[4] ? [m[4]] : []), ...rest.filter((_, x) => x !== cnt).map(one)].filter(Boolean);
           const pl = more.findIndex((x) => PLACE.test(x));
-          day.appts.push({ nick, unit, s: T[r]!, e: endOf(last), room, name: noPhone(one(name)).slice(0, 80), no: m ? m[2].replace(/\s+/g, "") : "", total: m ? Number(m[3]) : null,
+          day.appts.push({ nick, unit, service: serviceOf(m?.[1]), s: T[r]!, e: endOf(last), room, name: noPhone(one(name)).slice(0, 80), no: m ? m[2].replace(/\s+/g, "") : "", total: m ? Number(m[3]) : null,
             place: pl >= 0 ? more[pl].slice(0, 60) : "", memo: noPhone(more.filter((_, x) => x !== pl).join(" · ")).slice(0, 200), cell });
           i = j - 1;
         } else {
@@ -157,7 +163,7 @@ export function parseTab(tab: SheetTab): { days: SheetDay[]; bad: SheetBad[] } |
           else {
             day.busy.push({ nick, unit, s: T[r]!, e: endOf(rows[j - 1]), text, cell });
             // มีเลขครั้งแต่บรรทัดแรกไม่ใช่ "ห้อง ชื่อ" = น่าจะเป็นนัดที่พิมพ์ไม่ครบ
-            if (!out && parts.slice(0, 4).some((x) => /^(PT|OT|ST|SLP|SS|T?CM|Music|HD)\b/i.test(one(x)) && COUNT.test(one(x)))) day.bad.push({ cell, why: "น่าจะเป็นนัด แต่ช่องแรกไม่ใช่ \"ห้อง ชื่อ\" · แสดงเป็นช่วงไม่ว่างไว้ก่อน" });
+            if (!out && parts.slice(0, 4).some((x) => /^(PMS|PT|OT|ST|SLP|SS|T?CM|Music|HD)\b/i.test(one(x)) && COUNT.test(one(x)))) day.bad.push({ cell, why: "น่าจะเป็นนัด แต่ช่องแรกไม่ใช่ \"ห้อง ชื่อ\" · แสดงเป็นช่วงไม่ว่างไว้ก่อน" });
           }
           i = j - 1;
         }
@@ -214,13 +220,30 @@ export function unitSeries(rows: UnitRow[], idOf: (name: string) => string): Rec
   }
   return out;
 }
+/** PMS มีเลขครั้งของตัวเอง แม้คนเดียวกัน หน่วยเดียวกัน และจำนวนครั้งเท่ากับ PT */
+export const isPmsCourse = (name: string) => /(?:^|[^a-z])p\.?\s*m\.?\s*s(?![a-z])/i.test(name);
+export const matchesService = (c: { name: string; total: number }, a: { service?: string; total: number | null }) =>
+  a.service === "PMS" ? isPmsCourse(c.name) && c.total === a.total
+    : !isPmsCourse(c.name) && (!!a.service || a.total === null || c.total === a.total);
+/** ตรวจข้อมูลของช่องที่เปิดไว้กับชีตล่าสุดก่อนผูกหรือตัดคอร์ส */
+export function sameSheetSlot(a: Pick<SheetAppt, "service" | "no" | "total">, slot: Record<string, unknown>) {
+  return (slot.service ?? "") === (a.service ?? "") && slot.no === a.no && slot.total === a.total;
+}
+
 export const PICK_WHY = "ยังไม่ได้เลือกคอร์ส", NOCOURSE_WHY = "ไม่มีคอร์สที่เหลือครั้ง";
 /**
  * คอร์สของนัดในชีต (ใช้ที่เดียวกันทั้งตารางและตอนกดบันทึก) · mine = คอร์สที่ยังเหลือครั้งของคนนี้
  *  key = ชื่อที่ใช้จำการจับคู่ · options = ต้องให้คนเลือก · extra = ชีตนับมากกว่าจำนวนคอร์สที่มี (แยกเป็นคอร์สยกมาได้) · units = หน่วยในชุดเดียวกัน
  */
-export function pickCourse<C extends SheetCase>(mine: C[], names: SheetNames, id: string, a: { unit?: string; total: number | null }): { key: string; course: C | null; options: C[]; extra: boolean; units: string[] | null } {
-  const sk = `${id}|${a.total ?? ""}`, sp = names.split?.[sk], main = sp?.[a.unit ?? ""], key = main ? `${sk}|${main}` : sk;
+export function pickCourse<C extends SheetCase>(mine: C[], names: SheetNames, id: string, a: { service?: string; unit?: string; total: number | null }): { key: string; course: C | null; options: C[]; extra: boolean; units: string[] | null } {
+  mine = mine.filter((c) => matchesService(c, a));
+  const sk = `${id}|${a.total ?? ""}`;
+  if (a.service === "PMS") {
+    const key = `${sk}|service:PMS`;
+    const course = mine.find((c) => c.id === names.course[key]) ?? (mine.length === 1 ? mine[0] : null);
+    return { key, course, options: course ? [] : mine, extra: false, units: null };
+  }
+  const sp = names.split?.[sk], main = sp?.[a.unit ?? ""], key = main ? `${sk}|${main}` : sk;
   const eq = mine.filter((c) => a.total !== null && c.total === a.total), set = mine.find((c) => c.id === names.course[key]) ?? null;
   if (sp && main && (eq.length || !mine.length)) {
     const mains = [...new Set(Object.values(sp))], taken = new Set(mains.filter((m) => m !== main).map((m) => names.course[`${sk}|${m}`])), open = eq.filter((c) => !taken.has(c.id)), extra = mains.length > eq.length;
@@ -239,7 +262,7 @@ export type Resolved = {
   dates: string[]; placed: Placed[]; busy: (SheetBusy & { date: string; tid: string; tname: string })[];
   /** ให้หัวหน้าทำต่อ */
   todo: { staff: { nick: string; unit: string; n: number }[]; resident: { key: string; name: string; room: string; n: number }[]; course: { key: string; name: string; total: number | null; options: SheetCase[]; n: number }[];
-    nocourse: { name: string; room: string; n: number }[]; mismatch: { name: string; total: number; course: string; n: number }[]; bad: (SheetBad & { date: string })[] };
+    nocourse: { name: string; room: string; service?: string; total: number | null; n: number }[]; mismatch: { name: string; total: number; course: string; n: number }[]; bad: (SheetBad & { date: string })[] };
 };
 
 /**
@@ -265,18 +288,18 @@ export function resolve(days: SheetDay[], names: SheetNames, cases: SheetCase[],
       if (t === null) continue;
       if (isNote(a.name)) { if (t) out.busy.push({ nick: a.nick, unit: a.unit, s: a.s, e: a.e, text: `${a.room} ${a.name}`.trim(), cell: a.cell, date: d.date, tid: t.id, tname: t.name }); continue; }
       const key = nameKey(a.name), rid = key in names.resident ? names.resident[key] : byKey.get(key) ?? null;
-      let course: string | null = null, why = "", no = a.no, pin = !!rid && !!names.resident[key] && byKey.get(key) !== rid;
+      let course: string | null = null, why = "", pin = !!rid && !!names.resident[key] && byKey.get(key) !== rid;
       if (!rid) { why = names.resident[key] === null ? "" : newWhy(a); if (!(key in names.resident)) add(out.todo.resident, (y) => y.key === key, () => ({ key, name: a.name, room: a.room, n: 1 })); }
       else {
         const mine = cases.filter((c) => c.resident_id === rid), pk = pickCourse(mine, names, rid, a), hit = pk.course, set = hit && names.course[pk.key] === hit.id;
         if (hit) {
           course = hit.id; pin ||= set === true;
-          if (a.total !== null && hit.total !== a.total) { no = ""; if (!set) add(out.todo.mismatch, (y) => y.name === a.name && y.total === a.total, () => ({ name: a.name, total: a.total!, course: `${hit.name} (${hit.total} ครั้ง)`, rid, no: a.no, n: 1 })); }
-        } else if (pk.options.length) { why = PICK_WHY; add(out.todo.course, (y) => y.key === pk.key, () => ({ key: pk.key, name: `${a.name}${pk.units ? ` (${pk.units.join("+")})` : ""}`, total: a.total, options: pk.options, n: 1 })); }
+          if (a.total !== null && hit.total !== a.total && !set) { add(out.todo.mismatch, (y) => y.name === a.name && y.total === a.total, () => ({ name: a.name, total: a.total!, course: `${hit.name} (${hit.total} ครั้ง)`, rid, no: a.no, n: 1 })); }
+        } else if (pk.options.length) { why = PICK_WHY; add(out.todo.course, (y) => y.key === pk.key, () => ({ key: pk.key, name: `${a.name}${a.service ? ` · ${a.service}` : ""}${pk.units ? ` (${pk.units.join("+")})` : ""}`, total: a.total, options: pk.options, n: 1 })); }
         else if (ppl.find((p) => p.id === rid)?.wait) why = WAIT_WHY;
-        else { why = NOCOURSE_WHY; add(out.todo.nocourse, (y) => y.name === a.name, () => ({ name: a.name, room: a.room, rid, total: a.total, no: a.no, n: 1 })); }
+        else { why = NOCOURSE_WHY; add(out.todo.nocourse, (y) => y.name === a.name && y.service === a.service && y.total === a.total, () => ({ name: a.name, service: a.service, room: a.room, rid, total: a.total, no: a.no, n: 1 })); }
       }
-      if (t) out.placed.push({ ...a, no, date: d.date, tid: t.id, tname: t.name, key: rid ?? key, ...(rid ? { rid } : {}), course, ...(why ? { why } : {}), ...(pin ? { pin } : {}) });
+      if (t) out.placed.push({ ...a, date: d.date, tid: t.id, tname: t.name, key: rid ?? key, ...(rid ? { rid } : {}), course, ...(why ? { why } : {}), ...(pin ? { pin } : {}) });
     }
   }
   return out;
@@ -295,7 +318,7 @@ export const carryWhyNot = (a: { no: string; total: number | null }, hadCourse: 
 /** หัวคอลัมน์ในชีต (IPD · OT · SLP · CM = แพทย์แผนจีน · Music …) → สาขาวิชา */
 export const unitDisc = (u?: string): Disc => (/^OT/i.test(u ?? "") ? "OT" : /^(ST|SLP)/i.test(u ?? "") ? "ST" : /^(TCM|CM)\b/i.test(u ?? "") ? "TCM" : /^SS/i.test(u ?? "") ? "SS" : /^PSY/i.test(u ?? "") ? "PSY" : /^MUS/i.test(u ?? "") ? "MUS" : "PT");
 /** ชื่อคอร์สยกมาที่ตั้งให้เอง เช่น กายภาพบำบัด 20 ครั้ง */
-export const carryName = (unit: string | undefined, total: number) => `${DISC_TH[unitDisc(unit)]} ${total} ครั้ง`;
+export const carryName = (unit: string | undefined, total: number, service?: string) => `${service === "PMS" ? "PMS" : DISC_TH[unitDisc(unit)]} ${total} ครั้ง`;
 /** ข้อความที่พิมพ์ทับชื่อในช่องนัด เช่น "แจ้งของด มีฉีดยา" · ไม่ใช่ชื่อคน และไม่ใช่นัดที่ต้องบันทึก */
 export const isNote = (v: string) => /แจ้ง\s?(ของด|งด|ขอ|ว่า|ลา|หยุด|ยกเลิก|เลื่อน)|ขอ(งด|ยกเลิก|เลื่อน)|ยกเลิก|เลื่อน(นัด|วัน|เวลา|เป็น|ไป)|งด(นัด|ทำ|กายภาพ|ฝึก|วันนี้)|ฉีดยา|นัดหมอ|พบแพทย์|หาหมอ|ไป\s?รพ|โรงพยาบาล|แอดมิท|admit|ไม่(ทำ|มา|สบาย|สะดวก|อยู่|ว่าง)|กลับบ้าน/i.test(clean(v)) || /^งด(\s|$)/.test(clean(v));
 /** เป็นชื่อคนที่เพิ่มในทะเบียนได้ (ช่องนัดที่มีตัวเลขหรือเป็นหมายเหตุ = ไม่ใช่) */
@@ -356,7 +379,7 @@ export type SheetStart = { used: number; why?: string };
  *  หน่วยต่างกันใช้เลขซ้ำกัน (IPD ครั้งที่ 14 · OT ครั้งที่ 13–14) = ชีตนับคนละชุด รวมเป็นคอร์สเดียวไม่ได้
  *  เลขต้องไล่ขึ้นตามวัน · กลับไปเริ่มที่ 1 ได้เมื่อรอบก่อนครบแล้วเท่านั้น
  */
-export function sheetStarts(days: { date: string; appts: Pick<SheetAppt, "nick" | "unit" | "name" | "no" | "total" | "s">[] }[], names: SheetNames, cases: SheetCase[], residents: Res[] | undefined, today: string): Map<string, SheetStart> {
+export function sheetStarts(days: { date: string; appts: Pick<SheetAppt, "nick" | "unit" | "service" | "name" | "no" | "total" | "s">[] }[], names: SheetNames, cases: SheetCase[], residents: Res[] | undefined, today: string): Map<string, SheetStart> {
   const out = new Map<string, SheetStart>();
   if (!cases.length) return out;
   // จับคู่แบบเดียวกับตาราง แต่ไม่ต้องรู้ว่านักบำบัดคือใคร
@@ -365,7 +388,7 @@ export function sheetStarts(days: { date: string; appts: Pick<SheetAppt, "nick" 
   const D = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`, gap = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
   for (const c of cases) {
     const isNew = c.used === 0 && c.carry == null;
-    const all = placed.filter((p) => p.course === c.id).map((p) => { const n = (p.no.match(/\d+/g) ?? []).map(Number); return { date: p.date, s: p.s, unit: p.unit, a: n[0] ?? 0, z: n[n.length - 1] ?? 0 }; })
+    const all = placed.filter((p) => p.course === c.id && p.total === c.total).map((p) => { const n = (p.no.match(/\d+/g) ?? []).map(Number); return { date: p.date, s: p.s, unit: p.unit, a: n[0] ?? 0, z: n[n.length - 1] ?? 0 }; })
       .filter((x) => x.a > 0).sort((x, y) => x.date.localeCompare(y.date) || x.a - y.a || x.s - y.s);
     const next = all.find((x) => x.date >= today)?.date;
     let run = all.filter((x) => x.date < today || x.date === next);
@@ -373,9 +396,9 @@ export function sheetStarts(days: { date: string; appts: Pick<SheetAppt, "nick" 
     if (turn > 0) run = run.slice(turn);
     if (!run.length) {
       // 2 คอร์สจำนวนเท่ากัน: ยังไม่รู้ว่าเลขในชีตเป็นของคอร์สไหน จนกว่าจะมีคนเลือก
-      const p = isNew ? placed.filter((x) => x.rid === c.resident_id && !x.course && x.total === c.total && sheetNo(x.no)).sort((x, y) => x.date.localeCompare(y.date)) : [], x = p.find((y) => y.date >= today) ?? p[p.length - 1];
-      const sp = x && names.split?.[`${c.resident_id}|${c.total}`];
-      if (sp) out.set(c.id, { used: 0, why: `ชีตนับแยก ${[...new Set(Object.values(sp))].map((m) => { const l = placed.filter((y) => y.rid === c.resident_id && y.total === c.total && sp[y.unit] === m && sheetNo(y.no)).sort((y, z) => y.date.localeCompare(z.date)), y = l.find((z) => z.date >= today) ?? l[l.length - 1]; return y ? `${Object.keys(sp).filter((u) => sp[u] === m).join("+")} ครั้งที่ ${y.no}` : ""; }).filter(Boolean).join(" · ")} · กดช่องนัดในตารางแล้วเลือกคอร์ส ระบบจะนับต่อจากชีต` });
+      const p = isNew ? placed.filter((x) => x.rid === c.resident_id && !x.course && matchesService(c, x) && x.total === c.total && sheetNo(x.no)).sort((x, y) => x.date.localeCompare(y.date)) : [], x = p.find((y) => y.date >= today) ?? p[p.length - 1];
+      const sp = x && x.service !== "PMS" && names.split?.[`${c.resident_id}|${c.total}`];
+      if (sp) out.set(c.id, { used: 0, why: `ชีตนับแยก ${[...new Set(Object.values(sp))].map((m) => { const l = placed.filter((y) => y.rid === c.resident_id && matchesService(c, y) && y.total === c.total && sp[y.unit] === m && sheetNo(y.no)).sort((y, z) => y.date.localeCompare(z.date)), y = l.find((z) => z.date >= today) ?? l[l.length - 1]; return y ? `${Object.keys(sp).filter((u) => sp[u] === m).join("+")} ครั้งที่ ${y.no}` : ""; }).filter(Boolean).join(" · ")} · กดช่องนัดในตารางแล้วเลือกคอร์ส ระบบจะนับต่อจากชีต` });
       else if (x) out.set(c.id, { used: 0, why: `ชีตเขียนครั้งที่ ${x.no}/${x.total} แต่มีคอร์ส ${c.total} ครั้งมากกว่า 1 คอร์ส · กดช่องนัดในตารางแล้วเลือกคอร์ส ระบบจะนับต่อจากชีต` });
       continue;
     }
@@ -407,17 +430,17 @@ type Plan = Pick<PhysioCase, "id" | "used" | "total" | "therapist_id" | "therapi
  *  นัดที่ลงคอร์สไม่ได้ (ไม่มีคอร์ส · นัดที่ 2 ของวันในคอร์สเดียวกัน · เกินครั้งที่เหลือ) = ช่วงไม่ว่างพร้อมชื่อ ไม่หายไปเงียบ ๆ
  *  done = มีบันทึกแล้ว: "คอร์ส|วันที่" และ "ชื่อผู้รับบริการ|วันที่" (คอร์สที่เพิ่งใช้ครบวันนี้ไม่อยู่ใน cases แล้ว)
  */
-export function overlay<C extends Plan>(cases: C[], r: Resolved, today: string, done: Set<string>, count: Map<string, number> = new Map(), log: SheetLogRow[] = []): { cases: (C & { sheet?: string[]; sheet_no?: Record<string, string>; sheet_pin?: { cell: string; name: string } })[]; blocks: PhysioBlock[] } {
+export function overlay<C extends Plan>(cases: C[], r: Resolved, today: string, done: Set<string>, count: Map<string, number> = new Map(), log: SheetLogRow[] = []): { cases: (C & { sheet?: string[]; sheet_no?: Record<string, string>; sheet_slot?: PhysioCase["sheet_slot"]; sheet_pin?: { cell: string; name: string } })[]; blocks: PhysioBlock[] } {
   const cover = new Set(r.dates), blocks: PhysioBlock[] = [], by = new Map<string, Placed[]>();
   // นัดที่ยังไม่มีคอร์สแต่บันทึกแล้ว (บันทึกขึ้นเป็นรายการ ทำแล้ว อยู่แล้ว) = ไม่แสดงช่องสีฟ้าซ้ำ · บันทึก 1 ครั้งซ่อน 1 นัด: ช่องเดียวกันก่อน แล้วตามเวลา
   const hide = new Set<Placed>(), open = r.placed.filter((p) => !p.course || !cases.some((c) => c.id === p.course)).sort((a, b) => a.date.localeCompare(b.date) || a.s - b.s);
   const left0 = log.filter((l) => !l.course_id || !r.placed.some((p) => p.course === l.course_id && p.date === l.date && cases.some((c) => c.id === p.course)));
-  const his = (l: SheetLogRow, p: Placed) => l.date === p.date && (p.rid && l.resident_id ? l.resident_id === p.rid : nameKey(l.resident_name) === nameKey(p.name));
+  const his = (l: SheetLogRow, p: Placed) => l.date === p.date && (p.service === "PMS") === (l.service === "PMS") && (p.rid && l.resident_id ? l.resident_id === p.rid : nameKey(l.resident_name) === nameKey(p.name));
   for (const byCell of [true, false]) for (let i = left0.length - 1; i >= 0; i--) { const l = left0[i], p = open.find((x) => !hide.has(x) && his(l, x) && (!byCell || (!!l.cell && l.cell === x.cell))); if (p) { hide.add(p); left0.splice(i, 1); } }
   const asBlock = (p: Placed, why: string, nth?: number) => {
     const did = nth ? count.get(`${p.course}|${p.date}`) ?? 0 : 0;
     if (hide.has(p)) return;
-    blocks.push({ id: `sheet:${p.date}:${p.cell}`, therapist_id: p.tid, therapist_name: p.tname, date: p.date, s: p.s, e: p.e, by: null, sheet: true, pt: true, ...(nth && did >= nth ? { done: true } : {}), reason: `${p.room ? `${p.room} ` : ""}${p.name}${p.no && p.total ? ` ${p.no}/${p.total}${!p.course && /^\d+$/.test(p.no) && Number(p.no) <= p.total ? ` (เหลือ ${p.total - Number(p.no)})` : ""}` : ""}${p.place ? ` · ${p.place}` : ""}${p.opd ? " · OPD" : ""}${why ? ` · ${why}` : ""}`, ap: { room: p.room, name: p.name, no: p.no, total: p.total, place: p.place, why, cell: p.cell, unit: p.unit, ...(p.rid ? { rid: p.rid } : {}), ...(p.course ? { course: p.course } : {}), ...(nth ? { nth, did } : {}), ...(p.pin ? { pin: p.pin } : {}) } });
+    blocks.push({ id: `sheet:${p.date}:${p.cell}`, therapist_id: p.tid, therapist_name: p.tname, date: p.date, s: p.s, e: p.e, by: null, sheet: true, pt: true, ...(nth && did >= nth ? { done: true } : {}), reason: `${p.room ? `${p.room} ` : ""}${p.name}${p.service ? ` ${p.service}` : ""}${p.no && p.total ? ` ${p.no}/${p.total}${!p.course && /^\d+$/.test(p.no) && Number(p.no) <= p.total ? ` (เหลือ ${p.total - Number(p.no)})` : ""}` : ""}${p.place ? ` · ${p.place}` : ""}${p.opd ? " · OPD" : ""}${why ? ` · ${why}` : ""}`, ap: { room: p.room, name: p.name, service: p.service, no: p.no, total: p.total, place: p.place, why, cell: p.cell, unit: p.unit, ...(p.rid ? { rid: p.rid } : {}), ...(p.course ? { course: p.course } : {}), ...(nth ? { nth, did } : {}), ...(p.pin ? { pin: p.pin } : {}) } });
   };
   for (const p of r.placed) if (p.course && cases.some((c) => c.id === p.course)) by.set(p.course, [...(by.get(p.course) ?? []), p]); else asBlock(p, p.why ?? "");
   const out = cases.map((c) => {
@@ -429,11 +452,12 @@ export function overlay<C extends Plan>(cases: C[], r: Resolved, today: string, 
     let left = c.total - c.used;
     const keep = [...first.values()].filter((p) => p.date < today || done.has(`${c.id}|${p.date}`) || left-- > 0 || (asBlock(p, "เกินจำนวนครั้งที่เหลือ"), false));
     const cut = <T,>(m?: Record<string, T>) => Object.fromEntries(Object.entries(m ?? {}).filter(([d]) => !cover.has(d))) as Record<string, T>;
-    const s = c.plan_slots ?? {}, date = cut(s.date), at = cut(s.at), placeAt = cut(s.placeAt), memo = cut(s.memo), dur = cut(s.dur), no = cut(s.no), req = cut(s.req), sheetNo: Record<string, string> = {};
+    const s = c.plan_slots ?? {}, date = cut(s.date), at = cut(s.at), placeAt = cut(s.placeAt), memo = cut(s.memo), dur = cut(s.dur), no = cut(s.no), req = cut(s.req), sheetNo: Record<string, string> = {}, sheetSlot: NonNullable<PhysioCase["sheet_slot"]> = {};
     for (const p of keep) {
       date[p.date] = { id: p.tid, name: p.tname, ...(isNick(p.tid) ? { unit: p.unit } : {}) } as Slot; at[p.date] = hm(p.s); dur[p.date] = p.e - p.s; placeAt[p.date] = p.place;
       if (p.memo) memo[p.date] = p.memo;
-      // ครั้งที่: ระบบนับเอง (ตัดคอร์สแล้วเลขขยับ) · เลขที่พิมพ์ในชีตเก็บไว้เทียบเท่านั้น
+      // แสดงตามชีต ส่วนยอดตัดจริงยังคำนวณจากคอร์ส
+      sheetSlot[p.date] = { cell: p.cell, service: p.service, no: p.no, total: p.total };
       if (p.no) sheetNo[p.date] = p.no;
       if (s.req?.[p.date]?.by.id === p.tid) req[p.date] = s.req[p.date];
     }
@@ -444,7 +468,7 @@ export function overlay<C extends Plan>(cases: C[], r: Resolved, today: string, 
     if (Object.keys(placeAt).length) slots.placeAt = placeAt;
     const first1 = keep.find((p) => !isNick(p.tid));
     const dates = weekly ? c.plan_dates : [...new Set([...(c.plan_dates ?? []).filter((d) => !cover.has(d)), ...(c.plan_dates?.length ? [] : (s.add ?? []).filter((d) => !cover.has(d))), ...days])].sort();
-    return { ...c, plan_dates: dates?.length ? dates : null, plan_slots: slots, plan_time: c.plan_time ?? (keep[0] ? hm(keep[0].s) : null), therapist_id: c.therapist_id ?? first1?.tid ?? null, therapist_name: c.therapist_name ?? first1?.tname ?? null, sheet: days, sheet_no: sheetNo, ...(pinned ? { sheet_pin: { cell: pinned.cell, name: pinned.name } } : {}) };
+    return { ...c, plan_dates: dates?.length ? dates : null, plan_slots: slots, plan_time: c.plan_time ?? (keep[0] ? hm(keep[0].s) : null), therapist_id: c.therapist_id ?? first1?.tid ?? null, therapist_name: c.therapist_name ?? first1?.tname ?? null, sheet: days, sheet_no: sheetNo, sheet_slot: sheetSlot, ...(pinned ? { sheet_pin: { cell: pinned.cell, name: pinned.name } } : {}) };
   });
   for (const b of r.busy) blocks.push({ id: `sheet:${b.date}:${b.cell}`, therapist_id: b.tid, therapist_name: b.tname, date: b.date, s: b.s, e: b.e, reason: b.text, by: null, sheet: true });
   return { cases: out, blocks };
@@ -469,6 +493,7 @@ export function diffDays(was: Placed[], now: Placed[], from: string): { tid: str
     else { say(x, `${x.name} ${from1} เปลี่ยนให้ ${y.tname} ทำ`); say(y, `นัดเพิ่ม ${y.name} ${day(y.date)} ${hm(y.s)}`); }
   };
   const same = (x: Placed, y: Placed) => x.date === y.date && x.tid === y.tid && x.s === y.s;
+  pair((x, y) => same(x, y) && x.service !== y.service, (_, y) => say(y, `${y.name} ${day(y.date)} ${hm(y.s)} เปลี่ยนบริการเป็น ${y.service || y.unit}`));
   pair((x, y) => same(x, y) && x.e === y.e && x.place === y.place && x.memo === y.memo, () => {});
   // แก้ตัวสะกดชื่อ (ห้อง เวลา คนทำเดิม) = นัดเดิม ไม่แจ้ง
   pair((x, y) => same(x, y) && x.e === y.e, () => {}, (x, y) => !!x.room && x.room === y.room);
@@ -485,8 +510,8 @@ export function diffDays(was: Placed[], now: Placed[], from: string): { tid: str
 export const pushText = (lines: string[]) => `${lines.slice(0, 3).join(" · ")}${lines.length > 3 ? ` · และอีก ${lines.length - 3} นัด` : ""}`;
 
 /** นัดในชีตก่อนวันที่เริ่มเชื่อม (ใช้อ่านเลขครั้งเท่านั้น ไม่แสดงในตาราง) */
-export type SheetLogRow = { course_id: string | null; resident_id?: string | null; resident_name: string; date: string; /** ช่องในชีตของครั้งที่บันทึกโดยยังไม่มีคอร์ส */ cell?: string | null };
-export type OldDay = { date: string; appts: Pick<SheetAppt, "nick" | "unit" | "name" | "no" | "total" | "s">[] };
+export type SheetLogRow = { course_id: string | null; resident_id?: string | null; resident_name: string; date: string; cell?: string | null; service?: string | null };
+export type OldDay = { date: string; appts: Pick<SheetAppt, "nick" | "unit" | "service" | "name" | "no" | "total" | "s">[] };
 /** ชื่อเล่นที่ยังไม่จับคู่ (หัวคอลัมน์ในตาราง) · unit = หน่วยในชีต เช่น IPD */
 export type SheetNick = { id: string; name: string; unit: string };
 const openNicks = (days: SheetDay[], names: SheetNames): SheetNick[] => {

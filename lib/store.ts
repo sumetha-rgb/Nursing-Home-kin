@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { clearPhysioDrafts } from "./physioDraft";
 
 /**
  * ที่เก็บข้อมูลฝั่งหน้าเว็บ ซิงก์กับฐานข้อมูล Neon ผ่าน /api/data/[key]
@@ -158,6 +159,7 @@ export function useSyncStatus() {
 
 /** ล้างสำเนาและคิวในเครื่อง (เรียกตอนออกจากระบบ) */
 export function clearOfflineData() {
+  clearPhysioDrafts();
   try {
     Object.keys(localStorage).filter((k) => k.startsWith(CACHE)).forEach((k) => localStorage.removeItem(k));
     localStorage.removeItem(OUTBOX);

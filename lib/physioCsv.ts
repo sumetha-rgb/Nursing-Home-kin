@@ -1,4 +1,4 @@
-import { DAY_FULL, dowOf, minOn, monthLabel, placeOn, TRACK_TEXT, type PhysioBlock, type PhysioCase, type TrackRow } from "./physio";
+import { DAY_FULL, dowOf, minOn, monthLabel, placeOn, scheduleLeft, TRACK_TEXT, type PhysioBlock, type PhysioCase, type TrackRow } from "./physio";
 
 /**
  * โหลดตารางทีมฟื้นฟูเป็น CSV (25 ธ.ค. 2569) · ได้ตามช่วงวันและตัวกรองที่เห็นบนจอ
@@ -18,19 +18,19 @@ export const csvSpan = (from: string, to: string, month?: boolean) => (month ? m
 
 function info(s: CsvSrc, x: TrackRow) {
   const c = s.cases.find((k) => k.id === x.caseId), a = min(x.time), len = c ? minOn(c, x.date) : 60;
-  return { c, a, e: a === null ? null : a + len, len, unit: s.unitOf(x.therapistId), place: placeOn(c, x.date).replace(/^\((.*)\)$/, "$1"), memo: c?.plan_slots?.memo?.[x.date] ?? "", no: x.no ?? (x.n ? String(x.n) : ""),
-    left: c && x.n && x.n <= c.total ? String(c.total - x.n) : "" };
+  return { c, a, e: a === null || x.recordedOnly ? null : a + len, len, unit: x.service || s.unitOf(x.therapistId), place: placeOn(c, x.date).replace(/^\((.*)\)$/, "$1"), memo: c?.plan_slots?.memo?.[x.date] ?? "", no: x.no ?? (x.n ? String(x.n) : ""),
+    left: String(scheduleLeft(x, x.sheetTotal ?? c?.total) ?? "") };
 }
 
 export function scheduleList(s: CsvSrc, branches = false): Csv {
   const out: { k: string; r: string[] }[] = [];
   for (const x of s.rows) {
     const i = info(s, x);
-    out.push({ k: `${x.date}${String(i.a ?? 1441).padStart(4, "0")}`, r: [dTxt(x.date), DAY_FULL[dowOf(x.date)], i.a === null ? "" : hm(i.a), i.e === null ? "" : hm(i.e), i.c?.room ?? "", x.resident, ...(branches ? [i.c?.branch_name ?? ""] : []), i.c?.name ?? "", i.no, i.c ? String(i.c.total) : "", i.left,
+    out.push({ k: `${x.date}${String(i.a ?? 1441).padStart(4, "0")}`, r: [dTxt(x.date), DAY_FULL[dowOf(x.date)], i.a === null ? "" : hm(i.a), i.e === null ? "" : hm(i.e), i.c?.room ?? "", x.resident, ...(branches ? [i.c?.branch_name ?? ""] : []), i.c?.name ?? "", i.no, String(x.sheetTotal ?? i.c?.total ?? ""), i.left,
       x.therapist === "-" ? "ยังไม่มีคนทำ" : bare(x.therapist), x.therapistId ? i.unit : "", TRACK_TEXT[x.status], i.place, i.memo] });
   }
-  for (const b of s.blocks) if (b.pt && b.ap) out.push({ k: `${b.date}${String(b.s ?? 1441).padStart(4, "0")}`, r: [dTxt(b.date), DAY_FULL[dowOf(b.date)], b.s == null ? "" : hm(b.s), b.e == null ? "" : hm(b.e), b.ap.room, b.ap.name, ...(branches ? [""] : []), "", b.ap.no, b.ap.total === null ? "" : String(b.ap.total), "",
-    b.therapist_name ?? "", s.unitOf(b.therapist_id), `ยังไม่ผูกคอร์ส${b.ap.why ? ` (${b.ap.why})` : ""}`, b.ap.place.replace(/^\((.*)\)$/, "$1"), ""] });
+  for (const b of s.blocks) if (b.pt && b.ap) out.push({ k: `${b.date}${String(b.s ?? 1441).padStart(4, "0")}`, r: [dTxt(b.date), DAY_FULL[dowOf(b.date)], b.s == null ? "" : hm(b.s), b.e == null ? "" : hm(b.e), b.ap.room, b.ap.name, ...(branches ? [""] : []), b.ap.service ?? "", b.ap.no, b.ap.total === null ? "" : String(b.ap.total), "",
+    b.therapist_name ?? "", b.ap.service || s.unitOf(b.therapist_id), `ยังไม่ผูกคอร์ส${b.ap.why ? ` (${b.ap.why})` : ""}`, b.ap.place.replace(/^\((.*)\)$/, "$1"), ""] });
   return { columns: ["วันที่", "วัน", "เวลาเริ่ม", "เวลาจบ", "ห้อง", "ผู้รับบริการ", ...(branches ? ["สาขา"] : []), "คอร์ส", "ครั้งที่", "จากทั้งหมด", "เหลือหลังทำ", "นักบำบัด", "หน่วย", "สถานะ", "ทำที่", "หมายเหตุ"],
     rows: out.sort((a, b) => a.k.localeCompare(b.k)).map((x) => x.r) };
 }
@@ -45,7 +45,7 @@ export function scheduleGrid(s: CsvSrc): Csv {
   const long = (n: number) => (n === 60 ? "" : ` ${n} นาที`);
   for (const x of s.rows) {
     const i = info(s, x), id = x.therapistId ?? "";
-    put(x.date, i.a ?? 1441, id, `${i.c?.room ? `${i.c.room} ` : ""}${x.resident} · ${i.unit}${i.no && i.c ? ` ${i.no}/${i.c.total}` : ""}${i.place ? ` (${i.place})` : ""}${long(i.len)}${x.status === "done" ? " ✓ ทำแล้ว" : x.status === "missed" ? " ✗ ไม่ได้ทำ" : x.status === "noRecord" ? " ยังไม่บันทึก" : ""}${i.memo ? ` · ${i.memo}` : ""}`);
+    put(x.date, i.a ?? 1441, id, `${i.c?.room ? `${i.c.room} ` : ""}${x.resident} · ${i.unit}${i.no && (i.c || x.sheetTotal) ? ` ${i.no}/${x.sheetTotal ?? i.c?.total}` : ""}${i.place ? ` (${i.place})` : ""}${x.recordedOnly ? " · เวลาบันทึก" : long(i.len)}${x.status === "done" ? " ✓ ทำแล้ว" : x.status === "missed" ? " ✗ ไม่ได้ทำ" : x.status === "noRecord" ? " ยังไม่บันทึก" : ""}${i.memo ? ` · ${i.memo}` : ""}`);
   }
   const ids = new Set(s.cols.map((c) => c.id));
   for (const b of s.blocks) if (!b.wish && ids.has(b.therapist_id)) put(b.date, b.s == null || b.e == null ? -1 : b.s, b.therapist_id, `${b.reason || "ไม่ว่าง"}${b.s == null || b.e == null || b.pt ? "" : ` (${hm(b.s)}–${hm(b.e)})`}`);

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { SessionUser } from "./roles";
 import { clearOfflineData, setOfflineOwner } from "./store";
 import { setBranchScope } from "./branches";
+import { clearPhysioDrafts } from "./physioDraft";
 
 export type { SessionUser };
 
@@ -66,6 +67,7 @@ export function useSession() {
   const [ready, setReady] = useState(false);
   const apply = useCallback((u: SessionUser | null) => {
     if (u) setOfflineOwner(u.id);
+    else clearPhysioDrafts();
     setBranchScope(u);
     remember(u);
     setUserState(u);

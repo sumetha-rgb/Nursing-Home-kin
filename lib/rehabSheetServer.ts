@@ -36,10 +36,10 @@ export async function loadSheets(branch: string | null, from: string, onlyOn = t
   try {
     const rows = (await sql(`SELECT ${COLS},
         coalesce((SELECT json_agg(d.data ORDER BY d.day) FROM rehab_sheet_days d WHERE d.branch = s.branch AND d.day >= greatest($2::date, s.since)), '[]') AS days,
-        coalesce((SELECT json_agg(json_build_object('date', d.day, 'appts', (SELECT coalesce(json_agg(json_build_object('nick', a->'nick', 'unit', a->'unit', 'name', a->'name', 'no', a->'no', 'total', a->'total', 's', a->'s')), '[]') FROM jsonb_array_elements(d.data->'appts') a WHERE a->>'no' ~ '[0-9]')) ORDER BY d.day)
+        coalesce((SELECT json_agg(json_build_object('date', d.day, 'appts', (SELECT coalesce(json_agg(json_build_object('nick', a->'nick', 'unit', a->'unit', 'service', a->'service', 'name', a->'name', 'no', a->'no', 'total', a->'total', 's', a->'s')), '[]') FROM jsonb_array_elements(d.data->'appts') a WHERE a->>'no' ~ '[0-9]')) ORDER BY d.day)
           FROM rehab_sheet_days d WHERE d.branch = s.branch AND d.day >= $2::date AND d.day < s.since), '[]') AS old,
         coalesce((WITH x AS (SELECT d.day::text AS date, a->>'name' AS name, (a->>'total')::int AS total, a->>'unit' AS unit, a->>'no' AS no FROM rehab_sheet_days d, jsonb_array_elements(d.data->'appts') a
-            WHERE d.branch = s.branch AND d.day >= (now() AT TIME ZONE 'Asia/Bangkok')::date - 42 AND a->>'no' ~ '^[0-9]' AND a->>'total' ~ '^[0-9]+$')
+            WHERE d.branch = s.branch AND d.day >= (now() AT TIME ZONE 'Asia/Bangkok')::date - 42 AND a->>'service' IS DISTINCT FROM 'PMS' AND a->>'no' ~ '^[0-9]' AND a->>'total' ~ '^[0-9]+$')
           SELECT json_agg(json_build_array(x.name, x.total, x.unit, x.date, x.no) ORDER BY x.date) FROM x WHERE (x.name, x.total) IN (SELECT y.name, y.total FROM x y GROUP BY 1, 2 HAVING count(DISTINCT y.unit) > 1)), '[]') AS units,
         coalesce((SELECT json_agg(json_build_object('kind', n.kind, 'name', n.name, 'ref', n.ref, 'ref_name', u.full_name)) FROM rehab_sheet_names n LEFT JOIN staff_users u ON n.kind = 'staff' AND u.id = n.ref WHERE n.branch = s.branch), '[]') AS names,
         coalesce((SELECT json_agg(json_build_object('id', r.id, 'name', r.full_name, 'room', nullif(trim(r.room), '-'), 'wait', coalesce(r.status, '') LIKE 'รอเปิดสัญญา%') ORDER BY r.room, r.full_name) FROM residents r WHERE r.branch_name = s.branch AND coalesce(r.status, '') NOT LIKE 'ย้ายออก%'), '[]') AS residents

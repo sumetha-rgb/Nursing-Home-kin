@@ -17,7 +17,7 @@ type Info = {
   sheet: { branch: string; on: boolean; since: string; url: string | null; last_at: string | null; last_tab: string | null; key_hint: string | null; log: { at: string; tab: string; text: string; lines?: string[] }[] } | null;
   staff: { nick: string; units: string[]; n: number; ref?: string | null; guess?: string | null }[];
   todo: { resident: { key: string; name: string; room: string; n: number; guess: string | null }[]; course: { key: string; name: string; total: number | null; options: SheetCase[]; n: number }[];
-    nocourse: { name: string; room: string; rid: string; total: number | null; no: string; n: number }[]; mismatch: { name: string; total: number; course: string; rid: string; no: string; n: number }[]; bad: { cell: string; why: string; date: string }[] };
+    nocourse: { service?: string; name: string; room: string; rid: string; total: number | null; no: string; n: number }[]; mismatch: { name: string; total: number; course: string; rid: string; no: string; n: number }[]; bad: { cell: string; why: string; date: string }[] };
   matched: { key: string; ref: string | null; name: string }[];
   therapists: { id: string; name: string; branch: string; role: string }[]; residents: { id: string; name: string; room: string | null; wait?: boolean }[];
   /** ชื่อในชีตที่เพิ่มเป็นผู้รับบริการใหม่ได้ */ fresh?: { key: string; name: string; room: string }[];
@@ -67,7 +67,7 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
   const linkBox = <label className="ps2-link"><span>ลิงก์ Google Sheet</span>
     <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
     {link && !sheetId && <small role="alert">ลิงก์ไม่ถูกต้อง · คัดลอกจากช่องที่อยู่ตอนเปิดชีต</small>}</label>;
-  const carryOf = (x: { name: string; rid: string; total: number | null; no: string }): CarryTarget => ({ residentId: x.rid, residentName: residents.find((r) => r.value === x.rid)?.label ?? x.name, total: x.total, next: /^\d+$/.test(x.no) && Number(x.no) > 0 ? Number(x.no) : null });
+  const carryOf = (x: { service?: string; name: string; rid: string; total: number | null; no: string }): CarryTarget => ({ name: x.service === "PMS" ? `PMS ${x.total} ครั้ง` : undefined, residentId: x.rid, residentName: residents.find((r) => r.value === x.rid)?.label ?? x.name, total: x.total, next: /^\d+$/.test(x.no) && Number(x.no) > 0 ? Number(x.no) : null });
   const fresh = d.fresh ?? [], waiting = (d.residents ?? []).filter((r) => r.wait).length;
   const addPeople = async (keys: string[]) => { setAsk(""); const j = await post({ op: "people", keys }); if (j) toast(`เพิ่มผู้รับบริการแล้ว ${j.added ?? 0} คน · แจ้งแคชเชียร์เปิดสัญญา`); };
   const personOf = (id?: string | null) => people.find((p) => p.value === id)?.label ?? "บัญชีที่ไม่อยู่ในทีมแล้ว";
@@ -135,7 +135,7 @@ export default function PhysioSheet({ branch, onChanged }: { branch: string; onC
             <span className="ps2-courses" role="group" aria-label={`คอร์สของ ${x.name}`}>{x.options.map((o) => <button key={o.id} type="button" className="btn-soft" disabled={busy} onClick={() => match([{ kind: "course", name: x.key, ref: o.id }], `เลือกคอร์สของ ${x.name} แล้ว`)}>{o.name} · ใช้ไป {o.used}/{o.total}</button>)}</span>
           </li>)}
           {d.todo.mismatch.map((x) => <li key={`m${x.name}${x.total}`}><span className="ps2-who"><b>{x.name}</b><small>{x.n} นัด</small></span><span className="ps2-done">ในชีตเขียน /{x.total} แต่ในระบบมี {x.course} · ใช้คอร์สนี้และนับครั้งตามระบบ</span><span className="ps2-act"><button type="button" className="row-action" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
-          {d.todo.nocourse.map((x) => <li key={`n${x.name}`} className="is-wait"><span className="ps2-who"><b>{x.name}</b><small>{x.room ? `ห้อง ${x.room}` : "OPD"} · {x.n} นัด</small></span><span className="ps2-done">{x.total ? `ในชีตเขียน ${x.no || "-"}/${x.total} · ` : ""}ยังไม่มีคอร์สในระบบ จึงตัดคอร์สไม่ได้</span><span className="ps2-act"><button type="button" className="btn-soft" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
+          {d.todo.nocourse.map((x) => <li key={`n${x.name}-${x.service}-${x.total}`} className="is-wait"><span className="ps2-who"><b>{x.name}</b><small>{x.room ? `ห้อง ${x.room}` : "OPD"} · {x.n} นัด</small></span><span className="ps2-done">{x.total ? `ในชีตเขียน ${x.service || ""} ${x.no || "-"}/${x.total} · ` : ""}ยังไม่มีคอร์สในระบบ จึงตัดคอร์สไม่ได้</span><span className="ps2-act"><button type="button" className="btn-soft" onClick={() => setCarry(carryOf(x))}>เพิ่มคอร์สยกมา</button></span></li>)}
         </ul>
       </Section>}
 

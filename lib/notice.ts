@@ -19,6 +19,7 @@ export const isWarning = (m: string) => /^(กรุณา|ต้อง|ไม�
 export function openModal() { const id = ++seq; stack = [...stack, id]; message = null; emit(); return id; }
 export function closeModal(id: number) { stack = stack.filter((x) => x !== id); message = null; emit(); }
 export const hasModal = () => stack.length > 0;
+export const isTopModal = (id: number) => stack[stack.length - 1] === id;
 export function showNotice(m: string) { message = m; emit(); }
 export function clearNotice() { if (message !== null) { message = null; emit(); } }
 

@@ -22,8 +22,9 @@ export type PhysioCase = {
   sheet?: string[];
   /** นัดข้างหน้าที่บันทึกไปแล้วก่อนวันนัด (YYYY-MM-DD) */
   early?: string[];
-  /** เลขครั้งที่ที่พิมพ์ในชีต (วันที่ → เลข) · ใช้เทียบกับที่ระบบนับ ไม่ใช้แสดงแทน */
+  /** เลขที่แสดงในตารางตามชีต แยกจากยอดใช้จริงของคอร์ส */
   sheet_no?: Record<string, string>;
+  sheet_slot?: Record<string, SheetSlot>;
   /** นัดวันนี้ในชีตที่มีคนกดเลือกคน/คอร์สไว้ (ชื่อในชีต) · ฟอร์มบันทึกบอกให้ตรวจ และเลือกใหม่ได้ */
   sheet_pin?: { cell: string; name: string };
   /** ใช้ไปกี่ครั้งก่อนเริ่มบันทึกในระบบ ตามเลขในชีต · sheet_unsure = เลขในชีตใช้ไม่ได้ ต้องให้คนตรวจ */
@@ -164,11 +165,19 @@ export type PhysioVisit = { id: string; course_id: string; therapist_id: string 
 /** บันทึกของฉันย้อนหลัง 90 วัน (ปฏิทิน KinApp) */
 export type PhysioLog = { course_id: string | null; date: string; at: string; title: string | null; resident_name: string };
 /** บันทึกการฟื้นฟู 42 วันล่าสุด (ติดตามการส่งงาน) */
-export type PhysioRecord = { id: string; course_id: string | null; resident_name: string; author: string | null; date: string; at: string; title: string | null; by_id?: string | null; disc?: Disc | null; resident_id?: string | null; /** นัดจากชีตที่บันทึกโดยยังไม่มีคอร์ส: ช่องในชีต · เวลานัด */ cell?: string | null; slot?: string | null };
+export type PhysioRecord = { id: string; course_id: string | null; resident_name: string; author: string | null; date: string; at: string; title: string | null; by_id?: string | null; disc?: Disc | null; resident_id?: string | null; service?: string | null; sheet_no?: string | null; sheet_total?: number | null; cell?: string | null; slot?: string | null };
 /** นักบำบัดที่ทำบันทึกนั้นจริง (รหัสจากเช็คอิน · ไม่มี = เทียบชื่อผู้บันทึก) · ไม่ผูกกับผู้รับผิดชอบเคสปัจจุบัน */
 export const recBy = (d: Pick<PhysioBoard, "therapists">, r: Pick<PhysioRecord, "by_id" | "author">) => r.by_id ?? d.therapists.find((t) => t.name === r.author)?.id ?? null;
 /** นัดจากชีตที่ยังลงคอร์สไม่ได้ · cell = ช่องในชีต · rid = ผู้รับบริการที่รู้แล้ว · course = คอร์สที่รู้แล้ว (นัดที่ nth ของวันในคอร์สเดียวกัน · did = วันนั้นบันทึกคอร์สนี้ไปแล้วกี่ครั้ง) */
-export type SheetAp = { room: string; name: string; no: string; total: number | null; place: string; why: string; cell?: string; unit?: string; rid?: string; course?: string; nth?: number; did?: number; pin?: true };
+export type SheetSlot = { cell: string; service?: string; no: string; total: number | null };
+/** นัดที่สองใช้ช่องที่กดเสมอ ไม่ดึงครั้งที่ของนัดแรกในวันเดียวกัน */
+export function recordSlot(c: Pick<PhysioCase, "sheet_slot">, date: string, ap?: SheetAp): SheetSlot | undefined {
+  if (!ap) return c.sheet_slot?.[date];
+  return ap.cell ? { cell: ap.cell, service: ap.service, no: ap.no, total: ap.total } : undefined;
+}
+export const sheetSessionLabel = (slot?: Pick<SheetSlot, "service" | "no" | "total">) =>
+  slot?.no && slot.total ? [slot.service, `${slot.no}/${slot.total}`].filter(Boolean).join(" ") : "";
+export type SheetAp = { service?: string; room: string; name: string; no: string; total: number | null; place: string; why: string; cell?: string; unit?: string; rid?: string; course?: string; nth?: number; did?: number; pin?: true };
 /** นักบำบัดไม่ว่าง (ลา ป่วย ประชุม) · s/e = นาทีของวัน · ว่าง = ทั้งวัน */
 export type PhysioBlock = { id: string; therapist_id: string; therapist_name: string | null; date: string; s: number | null; e: number | null; reason: string | null; by?: string | null;
   /** งานทั่วไปที่มอบให้คนนี้ (ตาราง daily_tasks · แก้หรือยกเลิกที่หน้า มอบหมายและตรวจงาน) */ task?: boolean; /** ส่งงานแล้ว */ done?: boolean;
@@ -218,8 +227,13 @@ export function boardFor(d: PhysioBoard, t: { id: string; name: string; branch: 
 
 /** สถานะนัดทีมฟื้นฟู (ติดตามการส่งงาน) */
 export type TrackStatus = "done" | "missed" | "noRecord" | "live" | "todo" | "planned";
+/** ยอดคงเหลือบนตารางใช้เลขเดียวกับที่แสดง ไม่เปลี่ยนยอดตัดจริง */
+export const scheduleLeft = (x: TrackRow, total?: number) => {
+  const n = x.no ? Number(x.no) : x.n;
+  return total && n && n > 0 && n <= total ? total - n : undefined;
+};
 export const TRACK_TEXT: Record<TrackStatus, string> = { done: "ทำแล้ว", missed: "ไม่ได้ทำ", noRecord: "เช็คอินแล้ว ไม่บันทึก", live: "กำลังทำ (เช็คอินแล้ว)", todo: "รอทำวันนี้", planned: "นัดไว้" };
-export type TrackRow = { date: string; time: string; resident: string; therapist: string; therapistId: string | null; status: TrackStatus; at?: string; author?: string; caseId: string | null;
+export type TrackRow = { recordedOnly?: boolean; service?: string; sheetTotal?: number; date: string; time: string; resident: string; therapist: string; therapistId: string | null; status: TrackStatus; at?: string; author?: string; caseId: string | null;
   /** นัดนี้มีคนทำแทน (เฉพาะวัน) */ cover?: boolean;
   /** นักบำบัดขอคนแทนนัดนี้ (เหตุผล) */ req?: string;
   /** ครั้งที่ของคอร์ส (นัดข้างหน้า = ตามลำดับนัด · ทำแล้ว = นับจากบันทึก) · ไม่ทราบ = ไม่มี */ n?: number;
@@ -229,7 +243,7 @@ export type TrackRow = { date: string; time: string; resident: string; therapist
  *  บันทึกทุกครั้งนับเป็น "ทำแล้ว" (รวมที่ไม่ตรงวันนัด) · ประวัติทุกบันทึกจึงอยู่ในรายการนี้
  *  ครั้งที่ทำแล้ว = ของคนที่ทำจริง (ย้ายเคสไปให้คนอื่น ผลงานเดิมไม่ย้ายตาม) · นัดที่ยังไม่ทำ = ของคนทำนัดวันนั้น (whoOn)
  */
-export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] {
+export function trackRows(d: PhysioBoard, from: string, to: string, byAppointment = false): TrackRow[] {
   const today = d.date, rows: TrackRow[] = [];
   const recs = (d.log ?? []).filter((r) => r.date >= from && r.date <= to);
   const used = new Set<string>();
@@ -251,21 +265,26 @@ export function trackRows(d: PhysioBoard, from: string, to: string): TrackRow[] 
     const pn = new Map(to >= today ? projectDates(c, today, (d.log ?? []).some((r) => r.course_id === c.id && r.date === today)).map((p) => [p.date, p.n]) : []);
     const mine = (d.log ?? []).filter((r) => r.course_id === c.id);
     for (const date of [...dates].sort()) {
-      const rec = recs.find((r) => r.course_id === c.id && r.date === date && !used.has(r.id));
+      const slot = c.sheet_slot?.[date];
+      const records = recs.filter((r) => r.course_id === c.id && r.date === date && !used.has(r.id));
+      const rec = slot ? records.find((r) => r.cell === slot.cell) ?? records.find((r) => !r.cell) : records[0];
       if (rec) used.add(rec.id);
-      // บันทึกก่อนวันนัด: ลำดับวันนัดไม่ตรงกับลำดับที่ทำ ใช้เลขครั้งในบันทึก
-      const told = rec && c.early?.length ? Number(/ครั้งที่ (\d+)\//.exec(rec.title ?? "")?.[1]) : 0;
+      // บันทึกย้อนหลังหรือล่วงหน้า: ลำดับวันนัดไม่ตรงกับลำดับที่ทำ ใช้เลขครั้งในบันทึก
+      const told = rec ? Number(/ครั้งที่ (\d+)\//.exec(rec.title ?? "")?.[1]) : 0;
       const n = rec ? told || c.used - mine.filter((r) => r.date > rec.date || (r.date === rec.date && r.at > rec.at)).length : pn.get(date);
       const stale = (d.stale ?? []).find((v) => v.course_id === c.id && v.date === date);
       const status: TrackStatus = rec ? "done" : date < today ? (stale ? "noRecord" : "missed") : date === today ? (live.has(c.id) ? "live" : "todo") : "planned";
       const w = whoOn(c, date);
+      // ปฏิทินอยู่คอลัมน์เดิมตามชีต แม้บันทึกแทน ส่วนสถิติยังนับตามผู้ทำจริง
+      const useAuthor = rec && !(byAppointment && slot && w);
       // เวลา = เวลานัดเสมอ (บันทึกหลังทำเสร็จ การ์ดไม่เลื่อนไปตามเวลาที่กดบันทึก) · เวลาบันทึกอยู่ที่ at
-      rows.push({ date, time: timeOn(c, date) || (rec?.at ?? ""), resident: c.resident_name, therapist: rec ? rec.author ?? "-" : w?.name ?? "-", therapistId: rec ? recBy(d, rec) : w?.id ?? null, status, cover: !rec && !!c.plan_slots?.date?.[date] && !c.sheet?.includes(date), req: rec ? undefined : c.plan_slots?.req?.[date]?.reason, at: rec?.at ?? stale?.at, author: rec?.author ?? undefined, caseId: c.id, n: n && n > 0 ? n : undefined, no: c.plan_slots?.no?.[date] ?? (n && n > 0 ? undefined : c.sheet_no?.[date]) });
+      rows.push({ date, time: timeOn(c, date) || (rec?.at ?? ""), resident: c.resident_name, therapist: useAuthor ? rec.author ?? "-" : w?.name ?? "-", therapistId: useAuthor ? recBy(d, rec) : w?.id ?? null, status, cover: !rec && !!c.plan_slots?.date?.[date] && !c.sheet?.includes(date), req: rec ? undefined : c.plan_slots?.req?.[date]?.reason, at: rec?.at ?? stale?.at, author: rec?.author ?? undefined, caseId: c.id, n: n && n > 0 ? n : undefined, service: slot?.service ?? rec?.service ?? undefined, sheetTotal: slot?.total ?? undefined, no: c.sheet_no?.[date] ?? c.plan_slots?.no?.[date] });
     }
   }
   for (const r of recs) if (!used.has(r.id)) {
-    const c = d.cases.find((k) => k.id === r.course_id);
-    rows.push({ date: r.date, time: r.slot ?? r.at, resident: r.resident_name, therapist: r.author ?? "-", therapistId: recBy(d, r), status: "done", at: r.at, author: r.author ?? undefined, caseId: r.course_id ?? (r.cell ? `note:${r.id}` : null) });
+    // บันทึกนอกแผนมีเพียงเวลาบันทึก ไม่ควรแสดงเป็นเวลานัดย้อนหลัง
+    const session = /ครั้งที่ (\d+)\/(\d+)/.exec(r.title ?? "");
+    rows.push({ recordedOnly: !r.slot, service: r.service ?? undefined, no: r.sheet_no || session?.[1], sheetTotal: r.sheet_total ?? (session ? Number(session[2]) : undefined), date: r.date, time: r.slot ?? r.at, resident: r.resident_name, therapist: r.author ?? "-", therapistId: recBy(d, r), status: "done", at: r.at, author: r.author ?? undefined, caseId: r.course_id ?? (r.cell ? `note:${r.id}` : null) });
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 }
@@ -351,6 +370,13 @@ export const schedOf = (c: { plan_days: number[] | null; plan_dates?: string[] |
 const explicit = (s: Sched) => !!s.dates?.length;
 /** มีนัดวันที่ date ไหม (เลือกวันเอง = ตรงวันที่ · ทุกสัปดาห์ = ตรงวันในสัปดาห์) */
 export const onDate = (s: Sched, date: string) => !s.skip?.includes(date) && (explicit(s) ? s.dates!.includes(date) : !!s.days?.includes(dowOf(date)) || !!s.add?.includes(date));
+/** ตรวจวันนัดจริง ป้องกันวันที่ถูกเลื่อนไปเดือนถัดไปโดยอัตโนมัติ */
+export function validAppointmentDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return false;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value;
+}
+
 /** สองแผนมีวันที่อาจตรงกันไหม (ใช้หาเวลาชน) */
 function sharesDay(a: Sched, b: Sched) {
   // นัดเพิ่มเฉพาะวัน: เทียบวันที่นั้นกับอีกแผน
@@ -422,8 +448,6 @@ export function projectDates(c: { used: number; total: number; plan_days: number
   }
   return out;
 }
-/** เลขครั้งที่ในชีตที่ไม่ตรงกับที่ระบบนับ (n) · ตรงกันหรือเทียบไม่ได้ = "" */
-export const sheetNoDiff = (c: { sheet_no?: Record<string, string> } | undefined, date: string, n?: number) => { const s = c?.sheet_no?.[date] ?? ""; return n && /^\d+$/.test(s) && Number(s) !== n ? s : ""; };
 /** ครั้งที่ของนัดวันที่ date ที่ระบบนับให้ (ครั้งที่ใช้แล้ว + นัดก่อนหน้า) · except = ไม่นับนัดวันนี้ (กำลังย้าย) */
 export const autoNo = (c: Parameters<typeof projectDates>[0], date: string, today: string, doneToday = false, except?: string) =>
   c.used + 1 + projectDates(c, today, doneToday).filter((p) => p.date < date && p.date !== except).length;

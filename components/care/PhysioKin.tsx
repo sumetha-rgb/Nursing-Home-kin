@@ -1,5 +1,6 @@
 "use client";
 import { usePushRefresh } from "@/lib/pushRefresh";
+import { usePhysioOverdue } from "./usePhysioOverdue";
 import { fromText } from "@/components/Toaster";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { usePoll } from "@/lib/autoRefresh";
@@ -15,7 +16,7 @@ import PhysioTap, { caseTarget } from "./PhysioTap";
 import { useSession } from "@/lib/session";
 import { can } from "@/lib/perms";
 import { hm, toMin } from "./PhysioFields";
-import { addDays, sheetNoDiff, minOn, placeOn, courseMinutes, courseExpired, courseLifeText, inCase, timeOn, whoOn, trackRows, TRACK_TEXT, type PhysioBlock, type TrackRow } from "@/lib/physio";
+import { addDays, sheetSessionLabel, minOn, placeOn, courseMinutes, courseExpired, courseLifeText, inCase, timeOn, whoOn, trackRows, TRACK_TEXT, type PhysioBlock, type TrackRow } from "@/lib/physio";
 import { addMonth, DAY_FULL, DAY_TH, dayLabel, dowOf, monthCells, monthLabel, projectDates, WEEK, leftOf, recorded, loadOf, onDate, PAY_TEXT, payOf, PhysioBoard, PhysioCase, PhysioHistory, PhysioVisit, photoUrl, schedOf, vitalsText, weekDates } from "@/lib/physio";
 
 export type PhysioView = "ptoday" | "pweek" | "pcases";
@@ -56,7 +57,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const [cal, setCal] = useState<"week" | "month" | "team">("team");
   const [ym, setYm] = useState(() => new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 7));
   const [pick, setPick] = useState("");
-  /** แท็บวันนี้: ค้นหา (ชื่อ ห้อง HN คอร์ส นักบำบัด) · ช่วงวันที่ (วันนี้ = บันทึกได้ · ช่วงอื่น = ดูนัด/ผลงาน) · นัดของฉัน / ทั้งทีม */
+  /** แท็บวันนี้: ค้นหา (ชื่อ ห้อง HN คอร์ส นักบำบัด) · ช่วงวันที่ · นัดของฉัน / ทั้งทีม */
   const [fq, setFq] = useState("");
   const [rng, setRng] = useState<"today" | "tomorrow" | "7d" | "custom">("today");
   const [rf, setRf] = useState(""), [rt, setRt] = useState("");
@@ -83,6 +84,9 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const dow = d?.date ? dowOf(d.date) : new Date().getDay();
   const done = new Map((d?.today ?? []).filter((x) => x.course_id).map((x) => [x.course_id!, x]));
   const tIso = d?.date ?? new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10);
+  const overdue = usePhysioOverdue();
+  const lateCase = (c: PhysioCase, date: string) => overdue(date, toMin(timeOn(c, date)) + minOn(c, date));
+  const alreadyRecorded = (c: PhysioCase, date: string) => date === tIso ? done.has(c.id) : d?.log?.some((r) => r.course_id === c.id && r.date === date);
   // นัดวันนี้ (ทุกสัปดาห์ หรือเลือกวันเอง)
   const queue = mine.filter((c) => onDate(schedOf(c), tIso) && myDay(c, tIso)).sort((a, b) => timeOn(a, tIso).localeCompare(timeOn(b, tIso)));
   const pending = queue.filter((c) => !done.has(c.id)).length;
@@ -208,16 +212,17 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
     const other = !dn && onDate(schedOf(c), tIso) && !myDay(c, tIso) ? whoOn(c, tIso)?.name : null;
     // อายุคอร์ส: หมดอายุแล้วบันทึกไม่ได้ (ผู้จัดการสาขาต่ออายุได้ที่ระบบจัดการ)
     const life = left > 0 ? courseLifeText(c) : null, expired = left > 0 && courseExpired(c), canGo = canRec && left > 0 && !dn && !expired;
+    const late = !dn && onDate(schedOf(c), tIso) && lateCase(c, tIso);
     return (
-      <li key={c.id} className={`pk-card ${dn && !v ? "is-done" : ""} ${v ? "is-live" : ""}`}>
+      <li key={c.id} className={`pk-card ${dn && !v ? "is-done" : ""} ${late ? "is-late" : v ? "is-live" : ""}`}>
         <div className="pk-top">
           {opts.time && <span className="pk-time is-range">{timeOn(c, tIso) || "--:--"}{endOn(c, tIso) && <small>ถึง {endOn(c, tIso)}</small>}</span>}
           <div className="pk-who"><b>{c.resident_name}{cover && <em className="pk-cover">ทำแทน</em>}</b><small>{c.branch_name !== user.branch && <em className="pk-away">📍 {c.branch_name}</em>}{c.room ? `ห้อง ${c.room}${c.bed ? ` · เตียง ${c.bed}` : ""}` : "ยังไม่มีห้อง"}{opts.who ? ` · ${c.therapist_name ?? "ยังไม่มีผู้รับผิดชอบ"}` : ""}</small></div>
-          {dn ? <span className="pk-st is-done">✓ {dn.at}</span> : expired ? <span className="pk-st is-warn">หมดอายุ</span> : left <= 2 ? <span className="pk-st is-warn">เหลือ {left}</span> : null}
+          {dn ? <span className="pk-st is-done">✓ {dn.at}</span> : expired ? <span className="pk-st is-warn">หมดอายุ</span> : late ? <span className="pk-st is-late">เลยเวลา</span> : left <= 2 ? <span className="pk-st is-warn">เหลือ {left}</span> : null}
         </div>
         {dn && !v
           ? <p className="pk-meta"><b className="pk-donetxt">✓ ทำแล้ว</b> · ครั้งที่ {c.used}/{c.total} · เหลือ {left} · บันทึก {dn.at} น.{dn.author && dn.author !== user.name ? ` โดย ${dn.author}` : ""}</p>
-          : <p className="pk-meta">{c.name} · ครั้งที่ {c.plan_slots?.no?.[tIso] ?? Math.min(c.used + 1, c.total)} จาก {c.total}{left > 0 ? ` · ทำแล้วจะเหลือ ${left - 1}` : ""}{sheetNoDiff(c, tIso, c.used + 1) ? ` (ชีตเขียน ${sheetNoDiff(c, tIso, c.used + 1)})` : ""}{c.plan_minutes ? ` · ${minOn(c, tIso)} นาที` : ""}{other ? ` · นัดวันนี้ของ ${other} ${timeOn(c, tIso)}` : ""}</p>}
+          : <p className="pk-meta">{c.name} · {sheetSessionLabel(c.sheet_slot?.[tIso]) || `ครั้งที่ ${c.plan_slots?.no?.[tIso] ?? Math.min(c.used + 1, c.total)} จาก ${c.total}`}{left > 0 ? ` · คอร์สจะเหลือ ${left - 1}` : ""}{c.plan_minutes ? ` · ${minOn(c, tIso)} นาที` : ""}{other ? ` · นัดวันนี้ของ ${other} ${timeOn(c, tIso)}` : ""}</p>}
         {onDate(schedOf(c), tIso) && !(dn && !v) && slotInfo(c, tIso)}
         {opts.note && <p className="pk-mine">{opts.note}</p>}
         {last && <p className="pk-last">ครั้งก่อน {last.at.slice(0, 5)}: {[last.pain ? `ปวด ${last.pain}` : "", last.mobility ?? ""].filter(Boolean).join(" · ") || "-"}{last.plan ? <><br />แผน: {last.plan}</> : null}</p>}
@@ -247,8 +252,9 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
   const taskId = (b: PhysioBlock) => b.id.replace(/^task:/, "");
   const blkRow = (b: PhysioBlock, you = "") => {
     const all = b.s == null || b.e == null, tm = <b>{all ? "ทั้งวัน" : <>{hm(b.s!)}<small>ถึง {hm(b.e!)}</small></>}</b>;
-    if (b.pt && b.ap && canRec) return <li key={`blk${b.id}`} className={`pk-blk is-pt ${b.done ? "is-done" : ""}`}>{tm}<button type="button" className="pk-blk-t" onClick={() => setLinkB(b)}><strong>{b.reason}{b.done ? " ✓" : ""}</strong><small>{watch?.team ? `${b.therapist_name ?? "-"} · ` : you}{b.done ? "บันทึกแล้ว" : b.date >= tIso ? "กดเพื่อบันทึก ›" : "กดดูรายละเอียด ›"}</small></button></li>;
-    if (!b.task) return <li key={`blk${b.id}`} className={`pk-blk ${b.pt ? "is-pt" : ""}`}>{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>{watch?.team ? `${b.therapist_name ?? "-"} · ` : you}{b.off ? "ตามตารางเวร KIN HR" : b.pt ? "นัดผู้รับบริการ · จาก Google Sheet" : b.sheet ? "จาก Google Sheet" : "ไม่รับนัดช่วงนี้"}{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
+    const ptLate = b.pt && !b.done && overdue(b.date, b.e);
+    if (b.pt && b.ap && canRec) return <li key={`blk${b.id}`} className={`pk-blk is-pt ${b.done ? "is-done" : ptLate ? "is-late" : ""}`}>{tm}<button type="button" className="pk-blk-t" onClick={() => setLinkB(b)}><strong>{b.reason}{b.done ? " ✓" : ""}</strong><small>{watch?.team ? `${b.therapist_name ?? "-"} · ` : you}{b.done ? "บันทึกแล้ว" : ptLate ? "เลยเวลา · กดเพื่อบันทึก ›" : "กดเพื่อบันทึก ›"}</small></button></li>;
+    if (!b.task) return <li key={`blk${b.id}`} className={`pk-blk ${ptLate ? "is-pt is-late" : b.pt ? "is-pt" : ""}`}>{tm}<span><strong>{b.reason || "ไม่ว่าง"}</strong><small>{watch?.team ? `${b.therapist_name ?? "-"} · ` : you}{b.off ? "ตามตารางเวร KIN HR" : b.pt ? "นัดผู้รับบริการ · จาก Google Sheet" : b.sheet ? "จาก Google Sheet" : "ไม่รับนัดช่วงนี้"}{b.by ? ` · ${b.by} ตั้งไว้` : ""}</small></span></li>;
     // งานทั่วไป: กดชื่องานดูรายละเอียด · กดส่ง = ถ่ายรูปส่งให้หัวหน้าตรวจ (เฉพาะงานของวันนี้)
     const t = taskOf?.(taskId(b)) ?? null, dn = t ? t.done : !!b.done, late = !!t?.late && !dn;
     const body = <><strong>{b.reason}</strong><small>{you}งานทั่วไป{dn ? " · ส่งงานแล้ว ✓" : late ? " · เลยเวลาแล้ว" : t?.send ? " · เสร็จแล้วถ่ายรูปส่ง" : ""}</small></>;
@@ -352,7 +358,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
               <li key={dt} className={dt === tIso ? "is-today" : ""}>
                 <h3>{DAY_FULL[dowOf(dt)]} {Number(dt.slice(8, 10))} {monthLabel(dt.slice(0, 7))}{dt === tIso && <em>วันนี้</em>}<small>{list.length + (watch?.team && showB ? blks(dt).length : 0)} นัด</small></h3>
                 <ul className="pk-appts">{(showB ? (l: { t: string; el: ReactNode }[]) => withBlks(dt, l, rWho === "all" ? "คุณ · " : "") : (l: { t: string; el: ReactNode }[]) => l.map((y) => y.el))(list.map((x, k) => { const c = cases.find((y) => y.id === x.caseId); return { t: x.time, el: (
-                  <li key={`${x.caseId}${k}`}><button type="button" className={`pk-appt ${x.status === "done" ? "is-done" : x.status === "missed" ? "is-miss" : ""}`} onClick={() => openRow(x)}>
+                  <li key={`${x.caseId}${k}`}><button type="button" className={`pk-appt ${x.status === "done" ? "is-done" : c && lateCase(c, x.date) ? "is-miss" : ""}`} onClick={() => openRow(x)}>
                     <b>{x.time || "--:--"}</b>
                     <span><strong>{x.resident}</strong><small>{[c?.room ? `ห้อง ${c.room}` : "", rWho === "me" ? "" : isMe(x) ? "คุณ" : x.therapist, TRACK_TEXT[x.status]].filter(Boolean).join(" · ")}</small>{x.status !== "done" && slotInfo(c, x.date)}</span>
                     <i aria-hidden>{x.status === "done" ? "✓" : x.status === "missed" ? "✗" : "›"}</i>
@@ -362,10 +368,20 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
       })()}
 
       {view === "pweek" && (() => {
-        // นัดของฉันรายวัน: วันที่ผ่านมา = บันทึกจริง (90 วัน) · วันนี้เป็นต้นไป = นัดตามแผนจนครบคอร์ส
+        // นัดของฉันรายวัน รวมทั้งนัดที่เลยเวลาแล้วยังไม่มีบันทึก
         const byDay = new Map<string, { c: PhysioCase; n: number; doneAt?: string }[]>();
         const put = (d: string, x: { c: PhysioCase; n: number; doneAt?: string }) => byDay.set(d, [...(byDay.get(d) ?? []), x]);
         for (const l of d.mylog ?? []) { const c = cases.find((k) => k.id === l.course_id); if (c) put(l.date, { c, n: Number(l.title?.match(/ครั้งที่ (\d+)/)?.[1]) || 0, doneAt: l.at }); }
+        if (!watch?.team && cal !== "team") {
+          const from = cal === "week" ? weekDates(tIso)[0] : `${ym}-01`;
+          const to = cal === "week" ? tIso : `${addMonth(ym, 1)}-01`;
+          const since = addDays(tIso, -42); // ช่วงที่บอร์ดส่งประวัติของทั้งทีมมาให้
+          for (const x of trackRows(d, from < since ? since : from, addDays(to < tIso ? to : tIso, -1))) {
+            if (x.therapistId !== user.id || (x.status !== "missed" && x.status !== "noRecord")) continue;
+            const c = cases.find((k) => k.id === x.caseId);
+            if (c) put(x.date, { c, n: c.used + 1 });
+          }
+        }
         // นัดวันนี้ของฉันที่คนอื่นบันทึกแทนแล้ว (เช่น ผู้จัดการบันทึกจากระบบจัดการ) · ให้ตารางตรงกับแท็บวันนี้
         for (const c of mine) {
           const t = done.get(c.id);
@@ -377,9 +393,9 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
         /** เวลาที่แสดง: ตรงวันนัด = เวลานัด (แม้บันทึกแล้ว) · ทำนอกวันนัด = เวลาที่บันทึก */
         const slotT = (x: { c: PhysioCase; doneAt?: string }, dt: string) => (!x.doneAt || onDate(schedOf(x.c), dt) ? timeOn(x.c, dt) : "") || (x.doneAt ?? "");
         const row = (x: { c: PhysioCase; n: number; doneAt?: string }, date: string) => (
-          <li key={`${x.c.id}${date}${x.n}`}><button type="button" className={`pk-appt ${x.doneAt ? "is-done" : ""}`} onClick={() => tapAppt({ c: x.c, date, n: x.n, doneAt: x.doneAt })}>
+          <li key={`${x.c.id}${date}${x.n}`}><button type="button" className={`pk-appt ${x.doneAt ? "is-done" : lateCase(x.c, date) ? "is-miss" : ""}`} onClick={() => tapAppt({ c: x.c, date, n: x.n, doneAt: x.doneAt })}>
             <b>{slotT(x, date) || "--:--"}</b>
-            <span><strong>{x.c.resident_name}{!x.doneAt && x.c.plan_slots?.date?.[date]?.id === user.id && !x.c.sheet?.includes(date) && <em className="pk-cover">ทำแทน</em>}{!x.doneAt && x.c.plan_slots?.req?.[date]?.by.id === user.id && <em className="pk-req">ขอคนแทนแล้ว</em>}</strong><small>{x.c.room ? `ห้อง ${x.c.room} · ` : ""}ครั้งที่ {x.c.plan_slots?.no?.[date] ?? x.n}/{x.c.total}{x.doneAt ? ` · บันทึก ${x.doneAt} น.` : ` · ${minOn(x.c, date)} นาที`}</small>{!x.doneAt && slotInfo(x.c, date)}</span>
+            <span><strong>{x.c.resident_name}{!x.doneAt && x.c.plan_slots?.date?.[date]?.id === user.id && !x.c.sheet?.includes(date) && <em className="pk-cover">ทำแทน</em>}{!x.doneAt && x.c.plan_slots?.req?.[date]?.by.id === user.id && <em className="pk-req">ขอคนแทนแล้ว</em>}</strong><small>{x.c.room ? `ห้อง ${x.c.room} · ` : ""}{sheetSessionLabel(x.c.sheet_slot?.[date]) || `ครั้งที่ ${x.c.plan_slots?.no?.[date] ?? x.n}/${x.c.total}`}{x.doneAt ? ` · บันทึก ${x.doneAt} น.` : ` · ${minOn(x.c, date)} นาที`}</small>{!x.doneAt && slotInfo(x.c, date)}</span>
             <i aria-hidden>{x.doneAt ? "✓" : "›"}</i>
           </button></li>
         );
@@ -535,7 +551,7 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
       <Modal open={!!appt} title={appt ? appt.c.resident_name : ""} onClose={() => setAppt(null)}
         footer={appt ? <>
           <button className="btn-soft" onClick={() => { const c = appt.c; setAppt(null); appt.doneAt ? openLast(c) : openHist(c); }}>{appt.doneAt ? "ดูสิ่งที่บันทึก" : "ดูบันทึกของทีม"}</button>
-          {canRec && appt.date >= tIso && !appt.doneAt && !(appt.date === tIso && !ro && visitOf(appt.c)) && !liveBy(appt.c) && !courseExpired(appt.c) && leftOf(appt.c) > 0 && <button className="btn-primary" onClick={() => { const { c, date } = appt; setAppt(null); open(c, undefined, date); }}>บันทึกการฟื้นฟู</button>}
+          {canRec && !appt.doneAt && !alreadyRecorded(appt.c, appt.date) && !(appt.date === tIso && !ro && visitOf(appt.c)) && !liveBy(appt.c) && !courseExpired(appt.c) && leftOf(appt.c) > 0 && <button className="btn-primary" onClick={() => { const { c, date } = appt; setAppt(null); open(c, undefined, date); }}>{appt.date < tIso ? "บันทึกย้อนหลัง" : "บันทึกการฟื้นฟู"}</button>}
           {!ro && appt.date === tIso && !appt.doneAt && visitOf(appt.c) && <button className="btn-primary" onClick={() => { const c = appt.c, v = visitOf(c)!; setAppt(null); open(c, v); }}>เขียนบันทึกต่อ</button>}
           <button className="btn-soft" onClick={() => setAppt(null)}>ปิด</button>
         </> : undefined}>
@@ -544,11 +560,13 @@ export default function PhysioKin({ view, user, onCount, onResident, taskOf, oth
           <dl className="pk-kv">
             <dt>วันที่</dt><dd>{dayLabel(appt.date)}{appt.date === tIso ? " (วันนี้)" : ""}</dd>
             <dt>{appt.doneAt ? "บันทึกเมื่อ" : "เวลานัด"}</dt><dd>{appt.doneAt ?? `${timeOn(appt.c, appt.date) || "-"}${endOn(appt.c, appt.date) ? `–${endOn(appt.c, appt.date)}` : ""}`} น.{!appt.doneAt && appt.c.plan_minutes ? ` · ${minOn(appt.c, appt.date)} นาที` : ""}</dd>
+            {!appt.doneAt && !alreadyRecorded(appt.c, appt.date) && lateCase(appt.c, appt.date) && <><dt>สถานะ</dt><dd className="is-late">เลยเวลา · ยังไม่ได้บันทึก</dd></>}
             <dt>ห้อง</dt><dd>{appt.c.room ? `${appt.c.room}${appt.c.bed ? ` · เตียง ${appt.c.bed}` : ""}` : "ยังไม่มีห้อง"}</dd>
             {!appt.doneAt && placeOn(appt.c, appt.date) && <><dt>ทำที่</dt><dd>{placeOn(appt.c, appt.date)}</dd></>}
             {!appt.doneAt && appt.c.plan_slots?.memo?.[appt.date] && <><dt>หมายเหตุ</dt><dd>{appt.c.plan_slots.memo[appt.date]}</dd></>}
             <dt>คอร์ส</dt><dd>{appt.c.name}</dd>
-            <dt>ครั้งที่</dt><dd>{appt.c.plan_slots?.no?.[appt.date] ?? appt.n} จาก {appt.c.total}{appt.n > 0 && appt.n <= appt.c.total ? ` · ${appt.doneAt ? "" : "ทำแล้วจะ"}เหลือ ${appt.c.total - appt.n}` : ""}{!appt.doneAt && sheetNoDiff(appt.c, appt.date, appt.n) ? ` (ชีตเขียน ${sheetNoDiff(appt.c, appt.date, appt.n)})` : ""}{appt.doneAt ? " · บันทึกแล้ว ✓" : appt.date > tIso ? " (ตามแผน)" : ""}</dd>
+            {appt.c.sheet_slot?.[appt.date]?.no && <><dt>ตามชีต</dt><dd>{sheetSessionLabel(appt.c.sheet_slot[appt.date])}</dd></>}
+            <dt>{appt.c.sheet_slot?.[appt.date]?.no ? "ในคอร์ส" : "ครั้งที่"}</dt><dd>{appt.c.plan_slots?.no?.[appt.date] ?? appt.n} จาก {appt.c.total}{appt.n > 0 && appt.n <= appt.c.total ? ` · ${appt.doneAt ? "" : "ทำแล้วจะ"}เหลือ ${appt.c.total - appt.n}` : ""}{appt.doneAt ? " · บันทึกแล้ว ✓" : appt.date > tIso ? " (ตามแผน)" : ""}</dd>
             {appt.c.hn && <><dt>HN</dt><dd>{appt.c.hn}</dd></>}
           </dl>
           {!appt.doneAt && appt.c.recent[0] && <div className="pk-last">
