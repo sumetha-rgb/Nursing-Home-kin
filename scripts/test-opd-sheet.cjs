@@ -24,7 +24,7 @@ function gas(values, merges = []) {
   const props = { KIN_SHEET: "S", KIN_WRITE_KEY: KEY }, writes = [];
   const col = (c) => String.fromCharCode(64 + c);
   const sheet = {
-    getSheetId: () => 7, getName: () => "4 ม.ค. 70 - 5 ม.ค. 70", isSheetHidden: () => false, getLastRow: () => values.length, getLastColumn: () => values[0].length,
+    getSheetId: () => 7, getName: () => "4 ม.ค. 70 - 5 ม.ค. 70", isSheetHidden: () => false, getMaxRows: () => values.length, getMaxColumns: () => values[0].length,
     getRange(r, c, h = 1, w = 1) {
       const map = (f) => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => f(r + i - 1, c + j - 1)));
       return {
@@ -40,7 +40,7 @@ function gas(values, merges = []) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, x) => { props[k] = x; }, deleteProperty: (k) => { delete props[k]; }, getProperties: () => ({ ...props }) }) },
     ContentService: { MimeType: { JSON: "json" }, createTextOutput: (t) => ({ setMimeType: () => t }) } };
   vm.runInNewContext(fs.readFileSync(__dirname + "/kin-opd-sheet-writer.gs", "utf8"), ctx);
-  return { writes, props, values, merges, post: (b) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ key: KEY, ...b }) } })) };
+  return { ctx, writes, props, values, merges, post: (b) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ key: KEY, ...b }) } })) };
 }
 const body = (x = {}) => ({ requestId: "req-0000000000001", date: "2027-01-04", start: "13:00", minutes: 60, therapist: "Nan", patient: "มานี มีสุข", service: "PT", no: 1, total: 10, note: "", ...x });
 const add = (x) => { const a = readAdd(body(x), NOW); assert.ok(!a.error, a.error); return a; };
@@ -56,6 +56,11 @@ test("adds into empty cells only, and KIN Care reads the same appointment back",
   assert.deepEqual([got.nick, got.s, got.e, got.name, got.service, got.no, got.total, got.opd], ["Nan", 780, 840, "คุณ มานี มีสุข", "PT", "1", 10, true]);
   g.values[24][1] = "";
   assert.equal(JSON.stringify(g.values), was);
+});
+
+test("skips a tab only when its name clearly covers other days", () => {
+  const { kinOther } = gas(grid()).ctx, d = [2027, 1, 4];
+  for (const [name, other] of [["3 ม.ค 70 - 9 ม.ค 70", false], ["4 ม.ค. 70 - 5 ม.ค. 70", false], ["10 ม.ค 70 - 16 ม.ค 70", true], ["27 ธ.ค 69 - 2 ม.ค 70", true], ["28 มี.ค 2570 - 3 เม.ย 2570", true], ["31 ม.ค 70", false], ["ตารางรวม", false], ["9 ม.ค 70 - 3 ม.ค 70", false]]) assert.equal(kinOther(name, d), other, name);
 });
 
 test("same requestId is never written twice", () => {
